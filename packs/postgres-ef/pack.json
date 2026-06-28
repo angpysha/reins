@@ -1,0 +1,9 @@
+{
+  "name": "postgres-ef",
+  "description": "PostgreSQL + EF Core data layer. Add-on pack (combine with a runtime pack like dotnet-minimal).",
+  "signals": ["PostgreSQL", "EF Core", "Migrations", "Npgsql"],
+  "rules": ["migration-safety"],
+  "skills": ["ef-migration"],
+  "agent_overlays": [],
+  "manifest_defaults": {}
+}

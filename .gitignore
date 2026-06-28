@@ -1,0 +1,81 @@
+# ---- .NET / F# build output ----
+# NOTE: the repo's own /bin/ holds the agentic-tool wrapper (source), so it is
+# re-included below. Only nested build-output bin/obj folders are ignored.
+[Bb]in/
+[Oo]bj/
+!/bin/
+!/bin/**
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+build/
+artifacts/
+project.lock.json
+project.fragment.lock.json
+*.binlog
+
+# NuGet packages produced locally
+*.nupkg
+*.snupkg
+.nuget/
+
+# ---- Test / coverage output ----
+[Tt]est[Rr]esult*/
+TestResults/
+coverage/
+*.coverage
+*.coveragexml
+*.trx
+
+# ---- IDE / editor ----
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userprefs
+*.swp
+*~
+
+# ---- macOS ----
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+
+# ---- Apple / Xcode (ios-native pack outputs when scripts run here) ----
+DerivedData/
+*.xcresult
+*.xcarchive
+*.ipa
+*.dSYM.zip
+*.dSYM
+xcuserdata/
+*.xcuserstate
+# Signing material must never be committed
+*.p12
+*.mobileprovision
+*.provisionprofile
+*.cer
+*.p8
+AuthKey_*.p8
+
+# ---- Python (toon converter / tooling) ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.mypy_cache/
+.pytest_cache/
+
+# ---- Pipeline local session memory (regenerated, not source) ----
+_code_agent/
+
+# ---- Logs / temp ----
+*.log
+*.tmp
+*.bak

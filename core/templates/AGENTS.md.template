@@ -1,0 +1,40 @@
+<!-- agentic-pipeline:begin -->
+# Agent index
+
+Universal agent-orchestrated SDLC pipeline for this repository.
+
+## Bootstrap
+
+If `pipeline.manifest.json` shows `"status": "needs_adapt"`:
+
+```text
+Run .agents adapt
+```
+
+Adapt skill: [.agents/SKILL.md](.agents/SKILL.md)
+
+## After adapt (`status: ready`)
+
+```text
+Run SDLC for: {your feature}
+```
+
+Coordinator playbook: `.cursor/skills/sdlc-orchestrator/SKILL.md` (or `.agents/skills/sdlc-orchestrator/SKILL.md`)
+
+## Specialist agents
+
+| Agent | Role |
+|-------|------|
+| coordinator | Hub — routing, gates, checkpoints, closeout |
+| ba-analyst | Business grilling + requirements |
+| architect | SDD, TDD, ADR |
+| team-lead | Planning + TL code review |
+| developer | Implementation (one task at a time) |
+| tester | Adversarial testing + report |
+| security-reviewer | Auth/token/storage review (conditional) |
+| devops | Infra planning + IaC (conditional) |
+| tech-writer | Docs sync (Phase 9) |
+| stack-selector | Stack detection during adapt only |
+
+Contract: [pipeline.manifest.json](pipeline.manifest.json)
+<!-- agentic-pipeline:end -->

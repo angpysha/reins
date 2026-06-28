@@ -1,0 +1,12 @@
+{
+  "name": "generic",
+  "description": "Fallback pack when no specific stack is detected. Core agents only; build/test commands must be set manually in pipeline.manifest.json.",
+  "signals": ["*"],
+  "rules": [],
+  "skills": ["editorconfig-install"],
+  "agent_overlays": [],
+  "manifest_defaults": {
+    "build": { "command": "echo 'TODO: set build.command in pipeline.manifest.json'" },
+    "test": { "command": "echo 'TODO: set test.command in pipeline.manifest.json'" }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "helm-k8s",
+  "description": "Helm + Kubernetes deployment. Add-on pack; activates the devops agent.",
+  "signals": ["Helm", "Chart.yaml", "kubernetes", "helmfile", "CI/CD"],
+  "rules": [],
+  "skills": ["helm-expert"],
+  "agents_extra": ["devops"],
+  "manifest_defaults": {}
+}

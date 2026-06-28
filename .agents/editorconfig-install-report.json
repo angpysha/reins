@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "1",
+  "output": ".editorconfig",
+  "stacks": [
+    "csharp"
+  ],
+  "templates": [
+    "base",
+    "csharp"
+  ],
+  "detected": [
+    "csharp",
+    "react"
+  ]
+}

@@ -1,0 +1,569 @@
+module Agentic.Tool.Checkpoint
+
+// Hierarchical, per-step checkpoint storage for SDLC pipeline runs.
+//
+// Design:
+//   - JSON files are the source of truth (writable + re-readable). TOON is encode-only
+//     (Cysharp.AI.ToonEncoder), so it is used only to render token-efficient projections
+//     for resuming a run in another chat.
+//   - Each step lives in its own folder with separate input / output / logs files so the
+//     coordinator can resume from any point across chats.
+
+open System
+open System.IO
+open System.Text
+open System.Text.Json
+open System.Text.Json.Nodes
+open Cysharp.AI
+open Agentic.Tool.ToonEncode
+
+// ---------------------------------------------------------------------------
+// Paths & helpers
+// ---------------------------------------------------------------------------
+
+let private jsonOptions = JsonSerializerOptions(WriteIndented = true)
+
+let private utcNow () =
+    DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
+
+/// Make a string safe to use as a folder name (phase / step ids).
+let private safeName (value: string) =
+    let sb = StringBuilder(value.Length)
+    for ch in value do
+        if Char.IsLetterOrDigit(ch) || ch = '.' || ch = '-' || ch = '_' then
+            sb.Append(ch) |> ignore
+        else
+            sb.Append('-') |> ignore
+    let result = sb.ToString().Trim('-')
+    if String.IsNullOrEmpty(result) then "_" else result
+
+let private root () = Directory.GetCurrentDirectory()
+
+let private sessionDir session =
+    Path.Combine(root (), "_code_agent", session)
+
+let private stepDir session phase step =
+    Path.Combine(sessionDir session, "steps", safeName phase, safeName step)
+
+let private ensureDir (path: string) =
+    Directory.CreateDirectory(path) |> ignore
+
+// ---------------------------------------------------------------------------
+// JSON node helpers
+// ---------------------------------------------------------------------------
+
+let private readObject (path: string) : JsonObject =
+    if File.Exists(path) then
+        match JsonNode.Parse(File.ReadAllText(path)) with
+        | :? JsonObject as o -> o
+        | _ -> JsonObject()
+    else
+        JsonObject()
+
+let private writeNode (path: string) (node: JsonNode) =
+    let dir = Path.GetDirectoryName(path)
+    if not (String.IsNullOrWhiteSpace(dir)) then
+        ensureDir dir
+    File.WriteAllText(path, node.ToJsonString(jsonOptions))
+
+let private appendLine (path: string) (line: string) =
+    let dir = Path.GetDirectoryName(path)
+    if not (String.IsNullOrWhiteSpace(dir)) then
+        ensureDir dir
+    File.AppendAllText(path, line + "\n")
+
+/// Encode any JsonNode to token-efficient TOON via the Cysharp ToonEncoder.
+let private toToon (node: JsonNode) : string =
+    encodeJsonString (node.ToJsonString())
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+
+let private statePath session = Path.Combine(sessionDir session, "state.json")
+let private eventsPath session = Path.Combine(sessionDir session, "events.jsonl")
+let private viewsDir session = Path.Combine(sessionDir session, "views")
+
+let private artifactsDir session = Path.Combine(sessionDir session, "artifacts")
+
+/// Resolve a path under `{session}/artifacts/`; reject traversal outside that root.
+let private resolveArtifactPath session (relative: string) =
+    if String.IsNullOrWhiteSpace(relative) then
+        raise (ArgumentException("artifact path is required"))
+    let rootFull = Path.GetFullPath(artifactsDir session)
+    let combined = Path.GetFullPath(Path.Combine(rootFull, relative.TrimStart('/', '\\')))
+    if not (combined.StartsWith(rootFull, StringComparison.Ordinal)) then
+        raise (ArgumentException($"artifact path escapes session dir: {relative}"))
+    combined
+
+let private artifactRelPath session (fullPath: string) =
+    let rootFull = Path.GetFullPath(artifactsDir session) + Path.DirectorySeparatorChar.ToString()
+    let full = Path.GetFullPath(fullPath)
+    if full.StartsWith(rootFull, StringComparison.Ordinal) then
+        full.Substring(rootFull.Length)
+    else
+        fullPath
+
+let private scanArtifacts session : JsonArray =
+    let arr = JsonArray()
+    let root = artifactsDir session
+    if Directory.Exists(root) then
+        for file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories) do
+            let rel = artifactRelPath session file
+            let row = JsonObject()
+            row["path"] <- JsonValue.Create(rel)
+            let info = FileInfo(file)
+            row["bytes"] <- JsonValue.Create(info.Length)
+            row["updated"] <- JsonValue.Create(info.LastWriteTimeUtc.ToString("yyyy-MM-ddTHH:mm:ssZ"))
+            arr.Add(row)
+    arr
+
+let private initStateIfMissing session =
+    let path = statePath session
+    if not (File.Exists(path)) then
+        let state = JsonObject()
+        state["session_code"] <- JsonValue.Create(session)
+        state["linked_req"] <- null
+        state["title"] <- JsonValue.Create("")
+        state["lane"] <- JsonValue.Create("full")
+        state["current_phase"] <- JsonValue.Create("1")
+        state["current_step"] <- null
+        state["status"] <- JsonValue.Create("in_progress")
+        state["active_task"] <- null
+        state["next_action"] <- JsonValue.Create("")
+        state["updated_at"] <- JsonValue.Create(utcNow ())
+        writeNode path state
+
+let private updateState session (mutate: JsonObject -> unit) =
+    initStateIfMissing session
+    let path = statePath session
+    let state = readObject path
+    mutate state
+    state["updated_at"] <- JsonValue.Create(utcNow ())
+    writeNode path state
+
+let private upsertArtifactIndex session (relative: string) =
+    let full = resolveArtifactPath session relative
+    if not (File.Exists(full)) then
+        raise (FileNotFoundException($"artifact not found: {relative}"))
+    updateState session (fun s ->
+        let index =
+            match s["artifacts_index"] with
+            | :? JsonArray as existing -> existing
+            | _ -> JsonArray()
+        let filtered = JsonArray()
+        for item in index do
+            match item with
+            | :? JsonObject as o ->
+                let p =
+                    match o["path"] with
+                    | null -> ""
+                    | node -> node.GetValue<string>()
+                if p <> relative then filtered.Add(o.DeepClone())
+            | _ -> ()
+        let row = JsonObject()
+        row["path"] <- JsonValue.Create(relative)
+        let info = FileInfo(full)
+        row["bytes"] <- JsonValue.Create(info.Length)
+        row["updated"] <- JsonValue.Create(info.LastWriteTimeUtc.ToString("yyyy-MM-ddTHH:mm:ssZ"))
+        filtered.Add(row)
+        s["artifacts_index"] <- filtered)
+
+let private appendStepArtifact session phase step (relative: string) =
+    let dir = stepDir session phase step
+    ensureDir dir
+    let stepPath = Path.Combine(dir, "step.json")
+    let stepObj = readObject stepPath
+    let artifacts =
+        match stepObj["artifacts"] with
+        | :? JsonArray as existing -> existing
+        | _ -> JsonArray()
+    let already =
+        artifacts
+        |> Seq.exists (fun n ->
+            match n with
+            | :? JsonValue as v -> v.GetValue<string>() = relative
+            | _ -> false)
+    if not already then
+        artifacts.Add(JsonValue.Create(relative))
+    stepObj["artifacts"] <- artifacts
+    writeNode stepPath stepObj
+
+let private appendEvent session (phase: string) (step: string) (agent: string) (event: string) (summary: string) =
+    let line = JsonObject()
+    line["ts"] <- JsonValue.Create(utcNow ())
+    line["phase"] <- JsonValue.Create(phase)
+    line["step"] <- JsonValue.Create(step)
+    line["agent"] <- JsonValue.Create(agent)
+    line["event"] <- JsonValue.Create(event)
+    line["summary"] <- JsonValue.Create(summary)
+    appendLine (eventsPath session) (line.ToJsonString())
+
+// ---------------------------------------------------------------------------
+// Step index & resume projection
+// ---------------------------------------------------------------------------
+
+let private collectSteps session : JsonArray =
+    let arr = JsonArray()
+    let stepsRoot = Path.Combine(sessionDir session, "steps")
+    if Directory.Exists(stepsRoot) then
+        let stepFiles =
+            Directory.GetFiles(stepsRoot, "step.json", SearchOption.AllDirectories)
+            |> Array.sortBy (fun f -> f)
+        for file in stepFiles do
+            let o = readObject file
+            let row = JsonObject()
+            row["phase"] <- (o["phase"] |> Option.ofObj |> Option.map (fun n -> n.DeepClone()) |> Option.toObj)
+            row["step"] <- (o["step"] |> Option.ofObj |> Option.map (fun n -> n.DeepClone()) |> Option.toObj)
+            row["agent"] <- (o["agent"] |> Option.ofObj |> Option.map (fun n -> n.DeepClone()) |> Option.toObj)
+            row["status"] <- (o["status"] |> Option.ofObj |> Option.map (fun n -> n.DeepClone()) |> Option.toObj)
+            row["summary"] <- (o["summary"] |> Option.ofObj |> Option.map (fun n -> n.DeepClone()) |> Option.toObj)
+            arr.Add(row)
+    arr
+
+let private recentEvents session (count: int) : JsonArray =
+    let arr = JsonArray()
+    let path = eventsPath session
+    if File.Exists(path) then
+        let lines = File.ReadAllLines(path)
+        let tail = if lines.Length > count then lines[lines.Length - count ..] else lines
+        for line in tail do
+            if not (String.IsNullOrWhiteSpace(line)) then
+                match JsonNode.Parse(line) with
+                | null -> ()
+                | node -> arr.Add(node)
+    arr
+
+/// Build the resume projection (state + step index + recent events) and persist its TOON.
+let private buildResumeProjection session : JsonObject =
+    initStateIfMissing session
+    let projection = JsonObject()
+    let state = readObject (statePath session)
+    if isNull state["artifacts_index"] then
+        state["artifacts_index"] <- scanArtifacts session
+    projection["state"] <- state.DeepClone()
+    projection["steps"] <- collectSteps session
+    projection["recent_events"] <- recentEvents session 10
+    projection
+
+let private writeResumeView session =
+    let projection = buildResumeProjection session
+    let dir = viewsDir session
+    ensureDir dir
+    File.WriteAllText(Path.Combine(dir, "resume.toon"), toToon projection)
+
+// ---------------------------------------------------------------------------
+// Commands
+// ---------------------------------------------------------------------------
+
+let private cmdStart (session: string) (phase: string) (step: string) (agent: string) (summary: string) =
+    initStateIfMissing session
+    let dir = stepDir session phase step
+    ensureDir dir
+
+    let stepObj = readObject (Path.Combine(dir, "step.json"))
+    stepObj["phase"] <- JsonValue.Create(phase)
+    stepObj["step"] <- JsonValue.Create(step)
+    stepObj["agent"] <- JsonValue.Create(agent)
+    stepObj["status"] <- JsonValue.Create("in_progress")
+    stepObj["summary"] <- JsonValue.Create(summary)
+    if isNull stepObj["started_at"] then
+        stepObj["started_at"] <- JsonValue.Create(utcNow ())
+    stepObj["ended_at"] <- null
+    if isNull stepObj["artifacts"] then
+        stepObj["artifacts"] <- JsonArray()
+    writeNode (Path.Combine(dir, "step.json")) stepObj
+
+    // Ensure the per-step files exist so the coordinator can fill them in.
+    for fileName in [ "input.md"; "output.md"; "logs.md" ] do
+        let p = Path.Combine(dir, fileName)
+        if not (File.Exists(p)) then
+            File.WriteAllText(p, sprintf "# %s — %s/%s\n\n" (Path.GetFileNameWithoutExtension(fileName)) phase step)
+
+    appendEvent session phase step agent "started" summary
+    updateState session (fun s ->
+        s["current_phase"] <- JsonValue.Create(phase)
+        s["current_step"] <- JsonValue.Create(step)
+        s["status"] <- JsonValue.Create("in_progress")
+        s["next_action"] <- JsonValue.Create(summary))
+    writeResumeView session
+    printfn "checkpoint started: %s %s/%s" session phase step
+    0
+
+let private cmdDone (session: string) (phase: string) (step: string) (summary: string) (artifacts: string list) =
+    let dir = stepDir session phase step
+    ensureDir dir
+    let stepObj = readObject (Path.Combine(dir, "step.json"))
+    stepObj["phase"] <- JsonValue.Create(phase)
+    stepObj["step"] <- JsonValue.Create(step)
+    stepObj["status"] <- JsonValue.Create("completed")
+    stepObj["summary"] <- JsonValue.Create(summary)
+    stepObj["ended_at"] <- JsonValue.Create(utcNow ())
+    let artifactsArray = JsonArray()
+    for a in artifacts do
+        artifactsArray.Add(JsonValue.Create(a))
+    stepObj["artifacts"] <- artifactsArray
+    writeNode (Path.Combine(dir, "step.json")) stepObj
+
+    let agent =
+        match stepObj["agent"] with
+        | null -> "coordinator"
+        | node -> node.GetValue<string>()
+
+    appendEvent session phase step agent "completed" summary
+    updateState session (fun s ->
+        s["current_phase"] <- JsonValue.Create(phase)
+        s["current_step"] <- JsonValue.Create(step)
+        s["next_action"] <- JsonValue.Create(""))
+    writeResumeView session
+    printfn "checkpoint done: %s %s/%s" session phase step
+    0
+
+let private appendToFile (session: string) (phase: string) (step: string) (fileName: string) (text: string) =
+    let dir = stepDir session phase step
+    ensureDir dir
+    let p = Path.Combine(dir, fileName)
+    let stamp = sprintf "\n<!-- %s -->\n%s\n" (utcNow ()) text
+    File.AppendAllText(p, stamp)
+
+let private cmdLog session phase step text =
+    appendToFile session phase step "logs.md" text
+    appendEvent session phase step "coordinator" "log" text
+    printfn "checkpoint log: %s %s/%s" session phase step
+    0
+
+let private cmdInput session phase step text =
+    appendToFile session phase step "input.md" text
+    printfn "checkpoint input: %s %s/%s" session phase step
+    0
+
+let private cmdOutput session phase step text =
+    appendToFile session phase step "output.md" text
+    printfn "checkpoint output: %s %s/%s" session phase step
+    0
+
+let private cmdGate (session: string) (result: string) (gate: string) (task: string option) =
+    initStateIfMissing session
+    let event = if result = "fail" then "gate_fail" else "gate_pass"
+    let summary = sprintf "%s %s%s" gate result (match task with Some t -> sprintf " (%s)" t | None -> "")
+    appendEvent session "gate" gate "coordinator" event summary
+    writeResumeView session
+    printfn "checkpoint gate %s: %s" result gate
+    0
+
+let private cmdResume session =
+    let projection = buildResumeProjection session
+    writeResumeView session
+    // Print the TOON projection — token-efficient context for a fresh chat.
+    printfn "%s" (toToon projection)
+    0
+
+let private truncateText (text: string) (maxChars: int) =
+    if text.Length <= maxChars then
+        text, false
+    else
+        text.Substring(0, maxChars), true
+
+let private cmdView session (phase: string option) (step: string option) (includeBodies: bool) (maxChars: int) =
+    match phase, step with
+    | Some p, Some s ->
+        let dir = stepDir session p s
+        let stepObj = readObject (Path.Combine(dir, "step.json"))
+        let readMeta name =
+            let path = Path.Combine(dir, name)
+            let row = JsonObject()
+            row["path"] <- JsonValue.Create(path)
+            if File.Exists(path) then
+                let info = FileInfo(path)
+                row["bytes"] <- JsonValue.Create(info.Length)
+            else
+                row["bytes"] <- JsonValue.Create(0L)
+            row
+        let view = JsonObject()
+        view["step"] <- stepObj.DeepClone()
+        if includeBodies then
+            let readText name =
+                let path = Path.Combine(dir, name)
+                if File.Exists(path) then File.ReadAllText(path) else ""
+            let inputText, inputTrunc = truncateText (readText "input.md") maxChars
+            let outputText, outputTrunc = truncateText (readText "output.md") maxChars
+            let logsText, logsTrunc = truncateText (readText "logs.md") maxChars
+            view["input"] <- JsonValue.Create(inputText)
+            view["output"] <- JsonValue.Create(outputText)
+            view["logs"] <- JsonValue.Create(logsText)
+            view["truncated"] <-
+                JsonValue.Create(inputTrunc || outputTrunc || logsTrunc)
+        else
+            view["input"] <- readMeta "input.md"
+            view["output"] <- readMeta "output.md"
+            view["logs"] <- readMeta "logs.md"
+        printfn "%s" (toToon view)
+        0
+    | _ ->
+        cmdResume session
+
+let private cmdSave session relative mode args =
+    let dest = resolveArtifactPath session relative
+    ensureDir (Path.GetDirectoryName(dest))
+    match mode with
+    | "from" ->
+        let src = List.head args
+        if not (File.Exists(src)) then
+            raise (FileNotFoundException($"source not found: {src}"))
+        File.Copy(src, dest, true)
+    | "text" ->
+        let text = String.Join(" ", args)
+        File.WriteAllText(dest, text)
+    | _ ->
+        raise (ArgumentException("save mode must be --from or --text"))
+    upsertArtifactIndex session relative
+    let info = FileInfo(dest)
+    printfn "saved artifact: artifacts/%s (%d bytes)" relative info.Length
+    0
+
+let private cmdRead session relative maxChars =
+    let full = resolveArtifactPath session relative
+    if not (File.Exists(full)) then
+        raise (FileNotFoundException($"artifact not found: {relative}"))
+    let text = File.ReadAllText(full)
+    let body, truncated = truncateText text maxChars
+    let view = JsonObject()
+    view["path"] <- JsonValue.Create(relative)
+    view["bytes"] <- JsonValue.Create(int64 text.Length)
+    view["truncated"] <- JsonValue.Create(truncated)
+    view["content"] <- JsonValue.Create(body)
+    printfn "%s" (toToon view)
+    0
+
+let private cmdLs session prefix =
+    let arr = JsonArray()
+    let root = artifactsDir session
+    if Directory.Exists(root) then
+        for file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories) do
+            let rel = artifactRelPath session file
+            if String.IsNullOrWhiteSpace(prefix) || rel.StartsWith(prefix, StringComparison.Ordinal) then
+                let row = JsonObject()
+                row["path"] <- JsonValue.Create(rel)
+                let info = FileInfo(file)
+                row["bytes"] <- JsonValue.Create(info.Length)
+                row["updated"] <- JsonValue.Create(info.LastWriteTimeUtc.ToString("yyyy-MM-ddTHH:mm:ssZ"))
+                arr.Add(row)
+    let view = JsonObject()
+    view["artifacts"] <- arr
+    printfn "%s" (toToon view)
+    0
+
+let private cmdLink session phase step relative =
+    upsertArtifactIndex session relative
+    appendStepArtifact session phase step relative
+    appendEvent session phase step "coordinator" "artifact" relative
+    writeResumeView session
+    printfn "linked artifact: %s -> %s/%s" relative phase step
+    0
+
+let private cmdMetrics session =
+    let path = eventsPath session
+    let counts = System.Collections.Generic.Dictionary<string, int>()
+    if File.Exists(path) then
+        for line in File.ReadAllLines(path) do
+            if not (String.IsNullOrWhiteSpace(line)) then
+                match JsonNode.Parse(line) with
+                | :? JsonObject as o ->
+                    let ev =
+                        match o["event"] with
+                        | null -> "?"
+                        | node -> node.GetValue<string>()
+                    counts[ev] <- (match counts.TryGetValue(ev) with
+                                   | true, v -> v + 1
+                                   | _ -> 1)
+                | _ -> ()
+    let summary = JsonObject()
+    let events = JsonObject()
+    for kv in counts do
+        let count: int = kv.Value
+        events[kv.Key] <- JsonValue.Create(count)
+    summary["events"] <- events
+    let failures: int =
+        match counts.TryGetValue("gate_fail") with
+        | true, v -> v
+        | _ -> 0
+    summary["gate_failures"] <- JsonValue.Create(failures)
+    printfn "%s" (toToon summary)
+    0
+
+// ---------------------------------------------------------------------------
+// Entry
+// ---------------------------------------------------------------------------
+
+let private parseMaxChars (args: string array) =
+    let mutable maxChars = 4096
+    let rest = ResizeArray<string>()
+    let mutable i = 0
+    while i < args.Length do
+        if args.[i] = "--max-chars" && i + 1 < args.Length then
+            maxChars <- Int32.Parse(args.[i + 1])
+            i <- i + 2
+        else
+            rest.Add(args.[i])
+            i <- i + 1
+    maxChars, rest |> Seq.toList
+
+let private usage () =
+    eprintfn "Usage: agentic-tool checkpoint <command> <session> [args...]"
+    eprintfn "Commands:"
+    eprintfn "  start  <session> <phase> <step> <agent> <summary>"
+    eprintfn "  done   <session> <phase> <step> <summary> [artifact...]"
+    eprintfn "  log    <session> <phase> <step> <text>"
+    eprintfn "  input  <session> <phase> <step> <text>"
+    eprintfn "  output <session> <phase> <step> <text>"
+    eprintfn "  save   <session> <artifact-rel> --from <src> | --text <content>"
+    eprintfn "  read   <session> <artifact-rel> [--max-chars N]  (default 4096)"
+    eprintfn "  ls     <session> [prefix]"
+    eprintfn "  link   <session> <phase> <step> <artifact-rel>"
+    eprintfn "  gate   <session> pass|fail <gate> [task]"
+    eprintfn "  resume <session>"
+    eprintfn "  view   <session> [phase] [step] [full] [--max-chars N]"
+    eprintfn "  metrics <session>"
+    1
+
+/// Route `agentic-tool checkpoint ...` subcommands. `args` excludes the leading "checkpoint".
+let run (args: string list) : int =
+    match args with
+    | "start" :: session :: phase :: step :: agent :: rest when not (List.isEmpty rest) ->
+        cmdStart session phase step agent (String.Join(" ", rest))
+    | "done" :: session :: phase :: step :: summary :: artifacts ->
+        cmdDone session phase step summary artifacts
+    | "log" :: session :: phase :: step :: rest when not (List.isEmpty rest) ->
+        cmdLog session phase step (String.Join(" ", rest))
+    | "input" :: session :: phase :: step :: rest when not (List.isEmpty rest) ->
+        cmdInput session phase step (String.Join(" ", rest))
+    | "output" :: session :: phase :: step :: rest when not (List.isEmpty rest) ->
+        cmdOutput session phase step (String.Join(" ", rest))
+    | "gate" :: session :: result :: gate :: rest ->
+        cmdGate session result gate (List.tryHead rest)
+    | "resume" :: session :: _ ->
+        cmdResume session
+    | "save" :: session :: relative :: "--from" :: src :: _ ->
+        cmdSave session relative "from" [ src ]
+    | "save" :: session :: relative :: "--text" :: rest when not (List.isEmpty rest) ->
+        cmdSave session relative "text" rest
+    | "read" :: session :: relative :: rest ->
+        let maxChars, _ = parseMaxChars (List.toArray rest)
+        cmdRead session relative maxChars
+    | "ls" :: session :: prefix :: _ ->
+        cmdLs session prefix
+    | "ls" :: session :: _ ->
+        cmdLs session ""
+    | "link" :: session :: phase :: step :: relative :: _ ->
+        cmdLink session phase step relative
+    | "view" :: session :: phase :: step :: "full" :: rest ->
+        let maxChars, _ = parseMaxChars (List.toArray rest)
+        cmdView session (Some phase) (Some step) true maxChars
+    | "view" :: session :: phase :: step :: _ ->
+        cmdView session (Some phase) (Some step) false 0
+    | "view" :: session :: _ ->
+        cmdView session None None false 0
+    | "metrics" :: session :: _ ->
+        cmdMetrics session
+    | _ ->
+        usage ()

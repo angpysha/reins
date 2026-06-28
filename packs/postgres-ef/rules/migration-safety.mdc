@@ -1,0 +1,19 @@
+---
+description: EF Core migration safety for Postgres metadata store
+globs: src/**/Migrations/**,src/**/*DbContext*.cs
+alwaysApply: false
+---
+
+# Migration Safety
+
+Postgres metadata uses EF Core migrations (ADR-0005). Follow safe-by-default practices.
+
+## Rules
+
+- **Additive first** — prefer new columns/tables over in-place destructive changes
+- **No drop column/table** without explicit human approval and a documented rollback plan
+- Script before apply: `dotnet ef migrations script` — review SQL
+- Helm/job rollout for production migrations — see `docs/deployment/helm-ef-migrations.md`
+- Never apply migrations automatically in the pipeline — human approves
+
+Use the `ef-migration` skill (read/script first). Coordinator records approval in checkpoints.

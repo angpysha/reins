@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>preview</LangVersion>
+    <ImplicitUsings>false</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Agentic.Tool</AssemblyName>
+    <RootNamespace>Agentic.Tool</RootNamespace>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>agentic-tool</ToolCommandName>
+    <PackageId>Agentic.Tool</PackageId>
+    <Version>0.3.0-local</Version>
+    <Authors>ai-dev-pipeline</Authors>
+    <Description>Universal AI dev pipeline installer CLI.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="PipelineHome.fs" />
+    <Compile Include="HostDetect.fs" />
+    <Compile Include="HostProject.fs" />
+    <Compile Include="Apply.fs" />
+    <Compile Include="ToonEncode.fs" />
+    <Compile Include="Checkpoint.fs" />
+    <Compile Include="Program.fs" />
+    <None Include="../../README.md" Pack="true" PackagePath="\" Link="README.md" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ToonEncoder" Version="2.0.0" />
+  </ItemGroup>
+
+  <!-- Ship full catalog inside tool package (not copied to target on install) -->
+  <ItemGroup>
+    <Content Include="../../core/**" Link="core/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="core/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Content Include="../../packs/**" Link="packs/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="packs/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Content Include="../../scripts/**" Link="scripts/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="scripts/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Content Include="../../pipeline.manifest.template.json" Link="pipeline.manifest.template.json" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="pipeline.manifest.template.json" />
+    <Content Include="../../VERSION" Link="VERSION" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="VERSION" />
+  </ItemGroup>
+</Project>

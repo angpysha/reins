@@ -1,0 +1,351 @@
+---
+title: Lanes & Checkpoints — Practical Guide
+status: active
+audience: humans + agents
+parent: docs/agent-workflow.md
+see_also:
+  - docs/reference/pipeline-flows.md
+  - docs/reference/agent-checkpoints.md
+---
+
+# Lanes & Checkpoints — Practical Guide
+
+A readable guide to **which lane to run**, **what gets written where**, and **how to resume
+work without burning tokens**. For the full spec see
+[pipeline-flows.md](reference/pipeline-flows.md) and
+[agent-checkpoints.md](reference/agent-checkpoints.md).
+
+---
+
+## Is this pipeline worth using?
+
+**Yes — if you treat it as a discipline layer, not magic.**
+
+What works well:
+
+- **Lanes** force the cheapest safe path (spike before full SDLC on every typo).
+- **Star topology** (coordinator hub) avoids agents talking past each other.
+- **Gates + human review** keep automation from merging unreviewed work.
+- **Checkpoints** decouple *session memory* from chat context — you can close Cursor and
+  resume tomorrow.
+- **Paths-not-pastes** + TOON resume are a real token win on long features.
+
+What to watch:
+
+- **Overhead on tiny chores** — use **micro**, not full, for one-line fixes.
+- **Checkpoints are local** (`_code_agent/` is git-ignored) — commit session folders only
+  when you need handoff.
+- **Two systems**: beads (`br`) tracks *issues*; checkpoints track *pipeline progress* —
+  don't mix them up.
+- **Adapt first** — `pipeline.manifest.json` must be `ready` before SDLC makes sense.
+
+The pipeline shines on **multi-step features** where you'd otherwise lose context across
+chats. For a one-file rename, say *"micro lane"* and skip the ceremony.
+
+---
+
+## Quick start
+
+```text
+Run SDLC for: add offline cache to the Flutter app
+```
+
+The coordinator will:
+
+1. Pick a lane (or ask you to confirm).
+2. Create a checkpoint session: `_code_agent/20260610-offline-cache/`.
+3. Walk phases, writing artifacts to disk and **paths** in chat.
+4. Pause at each gate for your approval.
+
+To resume later:
+
+```text
+Resume session 20260610-offline-cache
+```
+
+Or run:
+
+```powershell
+pwsh .cursor/skills/checkpoint/scripts/checkpoint.ps1 resume 20260610-offline-cache
+```
+
+---
+
+## Lanes — pick the cheapest safe one
+
+Think of lanes as **how much SDLC you buy** for a piece of work.
+
+```mermaid
+flowchart TD
+  Start([New work]) --> Q0{Exploration only?}
+  Q0 -- yes --> SPIKE[[Spike]]
+  Q0 -- no --> Q1{Bug + repro?}
+  Q1 -- yes --> FAST[[Fast]]
+  Q1 -- no --> Q2{One file / trivial?}
+  Q2 -- yes --> MICRO[[Micro]]
+  Q2 -- no --> Q3{Small, no API/data/auth?}
+  Q3 -- yes --> SHORT[[Short]]
+  Q3 -- no --> FULL[[Full]]
+```
+
+### Lane cheat sheet
+
+| Lane | Say this when… | Phases | Formal docs in `docs/sdlc/` | Tester? |
+|------|------------------|--------|-----------------------------|---------|
+| **Spike** | "Should we use X or Y?" — no shipped code yet | 1 → 2-lite → 5-lite | No — session only | No |
+| **Micro** | One file, typo, config tweak | 7 → 9 → 10 | No | No (dev tests only) |
+| **Short** | Small refactor, unit-testable, no contract change | 6 → 7 → TL → 9 → 10 | Plan + code plan | No |
+| **Fast** | Bug with repro, no API/data change | 1 → 6 → 7 → 8 → 9 → 10 | Intake + plan | Yes |
+| **Full** | Feature, API, DB, infra, auth | 1 → 10 | Everything | Yes |
+
+Tag the lane on the tracker issue and in checkpoint `state.json`: `flow: spike|micro|short|fast|full`.
+
+### Examples
+
+| You say | Lane | Why |
+|---------|------|-----|
+| "Spike: Redis vs in-memory for rate limits" | **Spike** | Exploration, no delivery |
+| "Fix null ref in `LoginController` — repro attached" | **Fast** | Bug + repro |
+| "Rename `GetUser` → `GetUserAsync` in one file" | **Micro** | Single file |
+| "Extract `EmailValidator` to shared lib" | **Short** | Small, testable |
+| "Add OAuth2 login + refresh tokens" | **Full** | Auth + contract |
+
+### What each lane skips (token savings)
+
+| Lane | Skips |
+|------|-------|
+| Spike | Phases 3–4, 6–10 (no implementation) |
+| Micro | Phases 1–6, 8, 8.5 |
+| Short | Phases 1–5, 8, 8.5 |
+| Fast | Phases 2–5 (formal REQ/SDD) |
+| Full | Nothing |
+
+If you ask for **full** but **short** would do, the coordinator **warns once** — you can override.
+
+### Lane → where artifacts go
+
+| Lane | Session folder (`_code_agent/{session}/artifacts/`) | `docs/sdlc/` |
+|------|---------------------------------------------------|--------------|
+| Spike | `spike/options.md`, `recommendation.md` | — |
+| Micro | `tasks/{task-id}/code-plan.md` | — |
+| Short | `tasks/{task-id}/code-plan.md` | `IMPLEMENTATION-PLAN-*.md` |
+| Fast | code plans + gate logs | Intake, plan |
+| Full | code plans + gate logs | REQ, SDD, TDD, plan, TEST, ADR |
+
+**Rule:** bulky working docs live in **checkpoints**; durable project docs live in
+**`docs/sdlc/`** per `pipeline.manifest.json`.
+
+---
+
+## Checkpoints — session memory on disk
+
+Checkpoints answer: *where are we, what's next, where are the files?*
+
+They do **not** replace:
+
+| System | Purpose |
+|--------|---------|
+| **beads** (`br`) | Issue tracker — tasks, deps, close reasons |
+| **graphify** | Repo knowledge graph — stack detection, long-term index |
+| **checkpoints** | Per-run pipeline state — resume in a new chat |
+
+### Folder layout
+
+```text
+_code_agent/{YYYYMMDD-slug}/
+  state.json              # lane, phase, step, next_action, artifacts_index
+  events.jsonl            # audit trail (append-only)
+  artifacts/              # YOUR FILES — code plans, gate logs, spike notes
+    tasks/{task-id}/code-plan.md
+    spike/
+    gates/
+  steps/{phase}/{step}/   # per-step briefs (short text only)
+    step.json
+    input.md | output.md | logs.md
+  views/resume.toon       # token-cheap snapshot for resume
+```
+
+Session name example: `20260610-offline-cache` (date + short slug).
+
+### The golden rule (tokens)
+
+> **Write big things to files. Say paths in chat.**
+
+| Don't | Do |
+|-------|-----|
+| Paste a 200-line code plan in chat | Write `_code_agent/{session}/artifacts/tasks/T/code-plan.md` |
+| Paste `dotnet test` output | `checkpoint save … --from /tmp/test.log` |
+| Paste full REQ in developer brief | Give path: `docs/sdlc/requirements/REQ-0006-*.md` |
+| Load everything on resume | `checkpoint resume` (TOON index) → `read --max-chars 2000` if needed |
+
+---
+
+## Checkpoint commands — daily use
+
+Set once per shell session:
+
+```powershell
+$CP = '.cursor/skills/checkpoint/scripts/checkpoint.ps1'
+# or after minimal install: $CP = '.agents/scripts/checkpoint.ps1'
+$Session = '20260610-offline-cache'
+```
+
+### Lifecycle (coordinator drives this)
+
+```powershell
+# Start a step
+pwsh $CP start  $Session 7 7.3 developer "Draft code plan for task-142"
+
+# Record brief notes (short!)
+pwsh $CP input  $Session 7 7.3 "Brief: task-142, files: lib/cache/*.dart"
+
+# Finish step — cite artifact paths, not content
+pwsh $CP done   $Session 7 7.3 "Code plan approved" tasks/task-142/code-plan.md
+
+# Gate result
+pwsh $CP gate   $Session pass dev-gate task-142
+```
+
+### File artifacts (developers + gates)
+
+```powershell
+# Copy a file into the session
+pwsh $CP save $Session tasks/task-142/code-plan.md --from ./my-draft.md
+
+# Or write with editor, then register
+pwsh $CP link $Session 7 7.3 tasks/task-142/code-plan.md
+
+# List what's in the session (cheap TOON table)
+pwsh $CP ls $Session
+
+# Peek at content without loading all of it
+pwsh $CP read $Session tasks/task-142/code-plan.md --max-chars 3000
+
+# Pipe build output (helper script)
+dotnet test 2>&1 | pwsh .cursor/skills/checkpoint/scripts/save-artifact.ps1 -Session $Session -ArtifactRel gates/test.log -Mode --stdin
+```
+
+### Resume in a new chat
+
+```powershell
+pwsh $CP resume $Session
+```
+
+You get TOON: current lane/phase/step, `next_action`, artifact index (paths + bytes), recent
+events. Then in chat:
+
+```text
+Resume session 20260610-offline-cache — continue from next_action
+```
+
+The coordinator re-runs the **last gate** before advancing.
+
+### Inspect one step (debugging)
+
+```powershell
+# Metadata only (default) — cheap
+pwsh $CP view $Session 7 7.3
+
+# Full bodies, truncated — use sparingly
+pwsh $CP view $Session 7 7.3 full --max-chars 8000
+```
+
+---
+
+## End-to-end walkthrough
+
+### Full lane — new feature
+
+```text
+Run SDLC for: per-user API rate limiting
+```
+
+1. Coordinator creates `SESSION=20260610-rate-limit`, lane `full`.
+2. Phases 1–6 produce `docs/sdlc/` artifacts (INTAKE, REQ, SDD, plan).
+3. Phase 7 — developer writes code plan to
+   `_code_agent/$SESSION/artifacts/tasks/task-142/code-plan.md`, runs `link`, does **not**
+   paste plan in chat.
+4. TL reviews code plan (7.3 critic) → dev implements → dev gate log saved to
+   `artifacts/gates/dev.log`.
+5. Tester → security (if auth) → you approve → PR.
+
+### Micro lane — one-file fix
+
+```text
+Run SDLC for: fix typo in README — micro lane
+```
+
+1. Session created, lane `micro`.
+2. Skip phases 1–6.
+3. Developer: short code plan in session artifacts → fix → dev gate → you approve → PR.
+4. No Tester phase.
+
+### Spike — explore before committing
+
+```text
+Run SDLC for: spike — should we use Riverpod or Bloc for new module?
+```
+
+1. Lane `spike` — no Phase 7.
+2. Coordinator may invoke **`grill-with-docs`** to stress-test options against `CONTEXT.md` and code.
+3. Outputs land in `artifacts/spike/` (options table, recommendation).
+4. You decide: abandon, or open a **new session** as short/full.
+
+---
+
+## Lane × checkpoint map
+
+| Moment | Checkpoint action | Artifact path |
+|--------|-------------------|---------------|
+| Session start | `state.json` created with `lane` | — |
+| Phase 7.3 done | `link` + `done` | `artifacts/tasks/{id}/code-plan.md` |
+| Dev gate | `save` + `gate pass` | `artifacts/gates/dev.log` |
+| Test gate | `save` + `gate pass` | `artifacts/gates/test.log` |
+| Spike complete | `save` / Write tool | `artifacts/spike/recommendation.md` |
+| Resume | `resume` | reads index only |
+
+---
+
+## beads vs checkpoints — when to use which
+
+```bash
+# Issues — what work exists
+br create "Implement rate limit service" --parent epic-id
+br ready
+br close task-142 --reason "Merged in PR 55"
+
+# Pipeline — where the SDLC run is
+$S start $SESSION 7 7.4 developer "Implement RateLimitService"
+$S gate $SESSION pass dev-gate task-142
+```
+
+| Question | Use |
+|----------|-----|
+| What tasks are unblocked? | `br ready` |
+| What phase are we in? | `checkpoint resume` |
+| Close the work item | `br close` |
+| Resume after weekend | `checkpoint resume` + coordinator |
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+|---------|-----|
+| Coordinator lost context | `checkpoint resume {session}` |
+| Chat is huge / expensive | Stop pasting; use `save`/`link` + paths |
+| `agentic-tool` not found | `dotnet tool install -g Agentic.Tool` or set `AI_PIPELINE_HOME` |
+| Manifest `needs_adapt` | Run `.agents adapt` first |
+| Gate scripts missing | `agentic-tool apply` + `sync` |
+| Wrong lane | Say *"switch to short lane"* at intake — coordinator re-scopes |
+
+---
+
+## Further reading
+
+- [agent-workflow.md](agent-workflow.md) — full 10-phase table and gate scripts
+- [reference/pipeline-flows.md](reference/pipeline-flows.md) — parallelism, grilling vs critique
+- [reference/agent-checkpoints.md](reference/agent-checkpoints.md) — schema and command reference
+- [reference/pipeline-spec.md](reference/pipeline-spec.md) — canonical design
+- Checkpoint skill: `core/skills/checkpoint/SKILL.md`
+- Grill with docs: `core/skills/grill-with-docs/SKILL.md` (Phase 2 / 5 / spike)

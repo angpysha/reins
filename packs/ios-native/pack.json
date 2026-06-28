@@ -1,0 +1,44 @@
+{
+  "name": "ios-native",
+  "description": "Native Apple multiplatform app (iOS/iPadOS/macOS/watchOS/visionOS) in Swift 6. SwiftUI-first, MV + @Observable, Swift Package Manager only (no CocoaPods), Swift Testing + XCUITest, SwiftLint + swift-format. CI/CD on Azure DevOps with native Apple signing (Secure Files + App Store Connect API key). Activates the devops agent for pipeline work.",
+  "signals": ["*.xcodeproj", "*.xcworkspace", "Package.swift", "*.swift", "Info.plist", "swift", "SwiftUI", "Xcode"],
+  "rules": ["swift-style", "swiftui-architecture", "ios-signing"],
+  "skills": ["swift-package", "swift-lint", "swift-test", "xcode-build", "ios-azure-pipelines"],
+  "agent_overlays": ["developer"],
+  "agents_extra": ["devops"],
+  "optional_features": {
+    "cocoapods-migration": {
+      "signals": ["Podfile", "Podfile.lock", ".xcworkspace"],
+      "skills": ["swift-package"]
+    }
+  },
+  "manifest_defaults": {
+    "build": {
+      "command": "pwsh .cursor/skills/swift-lint/scripts/swift-lint.ps1 -Mode lint && pwsh .cursor/skills/xcode-build/scripts/xcode-build.ps1 -Action build"
+    },
+    "test": {
+      "command": "pwsh .cursor/skills/swift-test/scripts/swift-test.ps1",
+      "filter": "",
+      "results": {
+        "directory": "TestResults",
+        "junit": "TestResults/junit.xml",
+        "cobertura": "TestResults/coverage/cobertura.xml",
+        "xcresult": "TestResults/Test.xcresult",
+        "summary": "TestResults/azure-devops-results.json"
+      }
+    },
+    "format": {
+      "command": "pwsh .cursor/skills/swift-lint/scripts/swift-lint.ps1 -Mode format"
+    },
+    "ios": {
+      "workspace": "",
+      "project": "",
+      "scheme": "",
+      "configuration": "Release",
+      "destination": "platform=iOS Simulator,name=iPhone 16",
+      "bundleId": "",
+      "deploymentTarget": "18.0",
+      "packageManager": "spm"
+    }
+  }
+}

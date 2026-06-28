@@ -1,0 +1,63 @@
+{
+  "pipeline_version": "1",
+  "status": "needs_adapt",
+  "host": "cursor",
+  "catalog_home": ".agents/pipeline.home",
+  "recommendation": ".agents/pipeline.recommendation.json",
+  "project": {
+    "name": "REPLACE_ME",
+    "default_lane": "full"
+  },
+  "tracker": { "type": "beads", "prefix": "task" },
+  "pr": {
+    "type": "manual",
+    "org": "",
+    "project": "",
+    "repo": "",
+    "target_branch": "main",
+    "branch_prefix": { "feature": "feature/", "fix": "fix/", "chore": "chore/" }
+  },
+  "build": { "command": "" },
+  "test": {
+    "command": "",
+    "filter": "",
+    "results": {
+      "directory": "TestResults",
+      "trx": "TestResults/test-results.trx",
+      "cobertura": "TestResults/coverage/cobertura.xml",
+      "summary": "TestResults/azure-devops-results.json"
+    }
+  },
+  "format": { "command": "" },
+  "dotgraph": { "toolVersion": "0.3.0", "snapshot": ".dotgraph.json" },
+  "artifacts": {
+    "intake": "docs/sdlc/requirements/INTAKE-{id}.md",
+    "requirements": "docs/sdlc/requirements/REQ-{id}-{slug}.md",
+    "sdd": "docs/sdlc/design/SDD-{id}-{slug}.md",
+    "tdd": "docs/sdlc/design/TDD-{id}-{slug}.md",
+    "plan": "docs/sdlc/design/IMPLEMENTATION-PLAN-{id}.md",
+    "adr": "docs/sdlc/adr/{n}-{slug}.md",
+    "test_report": "docs/sdlc/test-reports/TEST-{id}-{slug}.md",
+    "openapi": "docs/sdlc/api/OAPI-{id}-{slug}.yaml",
+    "openapi_brief": "docs/sdlc/api/OAPI-{id}-{slug}-brief.md",
+    "graphql": "docs/sdlc/api/GQL-{id}-{slug}.graphql",
+    "graphql_brief": "docs/sdlc/api/GQL-{id}-{slug}-brief.md",
+    "grpc_proto": "docs/sdlc/api/GRPC-{id}-{slug}.proto",
+    "grpc_brief": "docs/sdlc/api/GRPC-{id}-{slug}-brief.md"
+  },
+  "gates": {
+    "requirements": ".cursor/skills/sdlc-orchestrator/scripts/validate-requirements.ps1",
+    "design": ".cursor/skills/sdlc-orchestrator/scripts/validate-design.ps1",
+    "tasks": ".cursor/skills/sdlc-orchestrator/scripts/validate-tasks.ps1",
+    "dev": ".cursor/skills/sdlc-orchestrator/scripts/run-dev-gate.ps1",
+    "test": ".cursor/skills/sdlc-orchestrator/scripts/run-test-gate.ps1"
+  },
+  "checkpoints": { "dir": "_code_agent" },
+  "packs": [],
+  "packs_extra": [],
+  "agents": [],
+  "agents_extra": [],
+  "agents_disable": [],
+  "features": {},
+  "graphify": { "out": "graphify-out" }
+}

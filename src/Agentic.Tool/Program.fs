@@ -1,0 +1,275 @@
+open System
+open System.IO
+open Agentic.Tool
+open Agentic.Tool.PipelineHome
+open Agentic.Tool.HostDetect
+open Agentic.Tool.HostProject
+
+type CommonOptions =
+    { Target: string
+      Host: string option
+      Force: bool
+      From: string option }
+
+let private log message = printfn "  %s" message
+
+let private ok message =
+    printfn "\u001b[32mOK\u001b[0m %s" message
+
+let private warn message =
+    eprintfn "\u001b[33mWARN\u001b[0m %s" message
+
+let private fail message =
+    eprintfn "\u001b[31mERROR\u001b[0m %s" message
+    1
+
+let private writeManifestStub (target: string) (host: string) (forceWrite: bool) =
+    let manifestPath = Path.Combine(target, "pipeline.manifest.json")
+    if File.Exists(manifestPath) && not forceWrite then
+        warn "pipeline.manifest.json exists — keeping it (use --force to overwrite)"
+    else
+        let templatePath = Path.Combine(resolvePipelineHome (), "pipeline.manifest.template.json")
+        if File.Exists(templatePath) then
+            let content = File.ReadAllText(templatePath).Replace("REPLACE_ME", DirectoryInfo(target).Name)
+            File.WriteAllText(manifestPath, content)
+        else
+            let projectName = DirectoryInfo(target).Name
+            File.WriteAllText(
+                manifestPath,
+                $"""{{
+  "pipeline_version": "1",
+  "status": "needs_adapt",
+  "host": "{host}",
+  "catalog_home": ".agents/pipeline.home",
+  "recommendation": ".agents/pipeline.recommendation.json",
+  "project": {{ "name": "{projectName}", "default_lane": "full" }},
+  "tracker": {{ "type": "beads", "prefix": "task" }},
+  "pr": {{ "type": "manual", "org": "", "project": "", "repo": "", "target_branch": "main", "branch_prefix": {{ "feature": "feature/", "fix": "fix/", "chore": "chore/" }} }},
+  "build": {{ "command": "" }},
+  "test": {{
+    "command": "",
+    "filter": "",
+    "results": {{
+      "directory": "TestResults",
+      "trx": "TestResults/test-results.trx",
+      "cobertura": "TestResults/coverage/cobertura.xml",
+      "summary": "TestResults/azure-devops-results.json"
+    }}
+  }},
+  "format": {{ "command": "" }},
+  "dotgraph": {{ "toolVersion": "0.3.0", "snapshot": ".dotgraph.json" }},
+  "artifacts": {{
+    "intake": "docs/sdlc/requirements/INTAKE-{{id}}.md",
+    "requirements": "docs/sdlc/requirements/REQ-{{id}}-{{slug}}.md",
+    "sdd": "docs/sdlc/design/SDD-{{id}}-{{slug}}.md",
+    "tdd": "docs/sdlc/design/TDD-{{id}}-{{slug}}.md",
+    "plan": "docs/sdlc/design/IMPLEMENTATION-PLAN-{{id}}.md",
+    "adr": "docs/sdlc/adr/{{n}}-{{slug}}.md",
+    "test_report": "docs/sdlc/test-reports/TEST-{{id}}-{{slug}}.md",
+    "openapi": "docs/sdlc/api/OAPI-{{id}}-{{slug}}.yaml",
+    "openapi_brief": "docs/sdlc/api/OAPI-{{id}}-{{slug}}-brief.md",
+    "graphql": "docs/sdlc/api/GQL-{{id}}-{{slug}}.graphql",
+    "graphql_brief": "docs/sdlc/api/GQL-{{id}}-{{slug}}-brief.md",
+    "grpc_proto": "docs/sdlc/api/GRPC-{{id}}-{{slug}}.proto",
+    "grpc_brief": "docs/sdlc/api/GRPC-{{id}}-{{slug}}-brief.md"
+  }},
+  "gates": {{
+    "requirements": ".cursor/skills/sdlc-orchestrator/scripts/validate-requirements.ps1",
+    "design": ".cursor/skills/sdlc-orchestrator/scripts/validate-design.ps1",
+    "tasks": ".cursor/skills/sdlc-orchestrator/scripts/validate-tasks.ps1",
+    "dev": ".cursor/skills/sdlc-orchestrator/scripts/run-dev-gate.ps1",
+    "test": ".cursor/skills/sdlc-orchestrator/scripts/run-test-gate.ps1"
+  }},
+  "checkpoints": {{ "dir": "_code_agent" }},
+  "packs": [],
+  "packs_extra": [],
+  "agents": [],
+  "agents_extra": [],
+  "agents_disable": [],
+  "features": {{}},
+  "graphify": {{ "out": "graphify-out" }}
+}}"""
+            )
+        ok "wrote pipeline.manifest.json (status: needs_adapt)"
+
+let private updateGitignore (target: string) =
+    let gitignorePath = Path.Combine(target, ".gitignore")
+    if not (File.Exists(gitignorePath)) then
+        File.WriteAllText(gitignorePath, String.Empty)
+    let lines = File.ReadAllLines(gitignorePath) |> Array.toList
+    if not (lines |> List.contains "_code_agent/") then
+        File.AppendAllText(gitignorePath, "_code_agent/" + Environment.NewLine)
+
+let private minimalScaffold (target: string) (pipelineHome: string) =
+    log $"minimal install into: {target}"
+
+    let dirs =
+        [ ".agents/scripts"
+          "_code_agent"
+          "docs/sdlc/requirements"
+          "docs/sdlc/design"
+          "docs/sdlc/test-reports"
+          "docs/sdlc/adr" ]
+
+    for dir in dirs do
+        ensureDir (Path.Combine(target, dir))
+
+    copyFileIfExists
+        (Path.Combine(pipelineHome, "core", "SKILL.md"))
+        (Path.Combine(target, ".agents", "SKILL.md"))
+
+    for name in [ "sync-to-host"; "verify-pipeline" ] do
+        copyFileIfExists
+            (Path.Combine(pipelineHome, "scripts", name + scriptExtension ()))
+            (Path.Combine(target, ".agents", "scripts", name + scriptExtension ()))
+
+    let libSrc = Path.Combine(pipelineHome, "scripts", "lib")
+    let libDst = Path.Combine(target, ".agents", "scripts", "lib")
+    if Directory.Exists(libSrc) then
+        recCopyDirectory libSrc libDst
+
+    File.WriteAllText(Path.Combine(target, ".agents", "pipeline.home"), pipelineHome + Environment.NewLine)
+
+let private printNextSteps () =
+    printfn ""
+    printfn "Next steps:"
+    printfn "  1. Run graphify on the repo (stack detection)."
+    printfn "  2. In your agent host, run: Run .agents adapt"
+    printfn "       (stack-selector preselects packs/agents; you confirm; then apply extracts assets)"
+    printfn "  3. Then: \"Run SDLC for: {your feature}\""
+
+let private parseCommonOptions (args: string array) =
+    let mutable i = 0
+    let mutable target = Directory.GetCurrentDirectory()
+    let mutable host: string option = None
+    let mutable forceWrite = false
+    let mutable fromPath: string option = None
+
+    while i < args.Length do
+        match args.[i] with
+        | "--target" ->
+            if i + 1 >= args.Length then
+                raise (ArgumentException("missing value for --target"))
+            target <- normalizePath args.[i + 1]
+            i <- i + 2
+        | "--host" ->
+            if i + 1 >= args.Length then
+                raise (ArgumentException("missing value for --host"))
+            host <- parseHostArg args.[i + 1]
+            i <- i + 2
+        | "--from" ->
+            if i + 1 >= args.Length then
+                raise (ArgumentException("missing value for --from"))
+            fromPath <- Some(normalizePath args.[i + 1])
+            i <- i + 2
+        | "--force" ->
+            forceWrite <- true
+            i <- i + 1
+        | unknown ->
+            raise (ArgumentException($"unknown arg: {unknown}"))
+
+    { Target = target
+      Host = host
+      Force = forceWrite
+      From = fromPath }
+
+let private syncHostArg (options: CommonOptions) (target: string) =
+    match options.Host with
+    | Some "all" -> "all"
+    | Some h -> h
+    | None ->
+        let hosts = detectHosts target
+        if hosts.Length > 1 then "all" else primaryHost hosts
+
+let private cmdSync (options: CommonOptions) (pipelineHome: string) =
+    let scriptPath = resolvePipelineScript options.Target pipelineHome "sync-to-host"
+    let host = syncHostArg options options.Target
+    let exitCode = runPipelineScript scriptPath $"{quote options.Target} {quote host}"
+    if exitCode = 0 then 0 else fail "sync step failed"
+
+let private cmdVerify (options: CommonOptions) (pipelineHome: string) =
+    let scriptPath = resolvePipelineScript options.Target pipelineHome "verify-pipeline"
+    runPipelineScript scriptPath $"{quote options.Target}"
+
+let private cmdInstall (options: CommonOptions) (pipelineHome: string) =
+    let coreDir = Path.Combine(pipelineHome, "core")
+    if not (Directory.Exists(coreDir)) then
+        fail $"package core not found at {coreDir}"
+    else
+        minimalScaffold options.Target pipelineHome
+        let detectedHost = projectHosts options.Target pipelineHome options.Host options.Force
+        writeManifestStub options.Target detectedHost options.Force
+        updateGitignore options.Target
+        ok $"detected host: {detectedHost}"
+        ok "install complete (adapt skill only — run '.agents adapt' to extract catalog)"
+        printNextSteps ()
+        0
+
+let private cmdApply (options: CommonOptions) (pipelineHome: string) =
+    let home = resolveTargetHome options.Target
+    let exitCode = Apply.runApply options.Target home options.From
+    if exitCode <> 0 then
+        exitCode
+    else
+        let syncExit = cmdSync options pipelineHome
+        if syncExit <> 0 then
+            syncExit
+        else
+            cmdVerify options pipelineHome
+
+let private printHelp () =
+    printfn "agentic-tool — universal AI dev pipeline installer."
+    printfn ""
+    printfn "Usage:"
+    printfn "  agentic-tool install [--target DIR] [--host auto|cursor|claude|windsurf|codex|all|manual] [--force]"
+    printfn "  agentic-tool apply   [--target DIR] [--from recommendation.json]"
+    printfn "  agentic-tool sync    [--target DIR] [--host ...]"
+    printfn "  agentic-tool verify  [--target DIR]"
+    printfn "  agentic-tool checkpoint <command> <session> [args...]"
+    printfn "  agentic-tool toon encode [--file PATH | --stdin] [--stats]"
+    printfn "  agentic-tool version"
+    printfn ""
+    printfn "Catalog lives in the tool package. Target repos get adapt skill only until 'apply'."
+
+[<EntryPoint>]
+let main argv =
+    try
+        let pipelineHome = resolvePipelineHome ()
+
+        match argv |> Array.toList with
+        | [] ->
+            printHelp ()
+            0
+        | ("-h" | "--help" | "help") :: _ ->
+            printHelp ()
+            0
+        | "install" :: rest ->
+            let options = parseCommonOptions (rest |> List.toArray)
+            cmdInstall options pipelineHome
+        | "apply" :: rest ->
+            let options = parseCommonOptions (rest |> List.toArray)
+            cmdApply options pipelineHome
+        | "sync" :: rest ->
+            let options = parseCommonOptions (rest |> List.toArray)
+            cmdSync options pipelineHome
+        | "verify" :: rest ->
+            let options = parseCommonOptions (rest |> List.toArray)
+            cmdVerify options pipelineHome
+        | "checkpoint" :: rest ->
+            Checkpoint.run rest
+        | "toon" :: "encode" :: rest ->
+            ToonEncode.runEncode rest
+        | "version" :: _ ->
+            let versionFile = Path.Combine(pipelineHome, "VERSION")
+            if File.Exists(versionFile) then
+                printfn "%s" (File.ReadAllText(versionFile).Trim())
+            else
+                printfn "unknown"
+            0
+        | command :: _ ->
+            fail $"unknown command: {command} (try: install | apply | sync | verify | checkpoint | toon | version)"
+    with
+    | :? ArgumentException as ex -> fail ex.Message
+    | :? InvalidOperationException as ex -> fail ex.Message
+    | :? FileNotFoundException as ex -> fail ex.Message
+    | ex -> fail ex.Message

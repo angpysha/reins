@@ -1,0 +1,21 @@
+---
+description: Flutter code style and architecture — BLoC + Clean Architecture
+globs: ["lib/**/*.dart", "test/**/*.dart"]
+alwaysApply: false
+---
+
+# Flutter Code Style — BLoC
+
+- **State management: always BLoC** (`flutter_bloc`). No `setState` for business state.
+- Clean Architecture layers: `presentation` (widgets + bloc), `domain` (entities, use
+  cases, repository interfaces), `data` (repository impls, data sources).
+- Immutable state/event classes (e.g. `freezed` or `Equatable`).
+- Widgets small and composable; `const` constructors where possible.
+- No business logic in widgets — delegate to BLoC.
+- Dependency injection (e.g. `get_it` / `injectable`).
+- Comments in English; document non-obvious intent only.
+
+## Testing
+
+- `bloc_test` for blocs; widget tests for UI; mock repositories at the domain boundary.
+- Cover state transitions for happy path, edge, and error events.
