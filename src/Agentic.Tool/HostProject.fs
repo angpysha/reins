@@ -38,12 +38,17 @@ let projectAdaptSkill (target: string) (pipelineHome: string) (hosts: HostKind l
     let adaptTarget = Path.Combine(target, ".agents", "SKILL.md")
     copyFileIfExists adaptSource adaptTarget
 
+    let intakeSource = Path.Combine(pipelineHome, "core", "skills", "project-intake", "SKILL.md")
+
     for host in hosts do
         match host with
         | Cursor ->
             let skillDest = Path.Combine(target, ".cursor", "skills", "agents-adapt", "SKILL.md")
             ensureDir (Path.GetDirectoryName(skillDest))
             copyFileIfExists adaptSource skillDest
+            let intakeDest = Path.Combine(target, ".cursor", "skills", "project-intake", "SKILL.md")
+            ensureDir (Path.GetDirectoryName(intakeDest))
+            copyFileIfExists intakeSource intakeDest
         | Claude ->
             let snippet = readTemplate pipelineHome "CLAUDE.md.snippet"
             if not (String.IsNullOrWhiteSpace(snippet)) then

@@ -72,8 +72,9 @@ Run .agents adapt
 
 | Step | Action |
 |------|--------|
-| 1 | `graphify . --no-viz` — stack detection |
-| 2 | `stack-selector` — writes `.agents/pipeline.recommendation.json` |
+| 0 | **project-intake** — ensure `PROJECT.md` (Vision + Stack); ask questions on greenfield |
+| 1 | `graphify . --no-viz` — stack detection (sparse OK on empty repos) |
+| 2 | `stack-selector` — uses `PROJECT.md` + graph → `.agents/pipeline.recommendation.json` |
 | 3 | **Human confirm** packs, agents, features |
 | 4 | `agentic-tool apply` — extract agents, skills, rules into `.agents/` |
 | 5 | `agentic-tool sync` + `agentic-tool verify` — project to host (`.cursor/`, etc.) |

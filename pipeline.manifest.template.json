@@ -6,6 +6,7 @@
   "recommendation": ".agents/pipeline.recommendation.json",
   "project": {
     "name": "REPLACE_ME",
+    "brief": "PROJECT.md",
     "default_lane": "full"
   },
   "tracker": { "type": "beads", "prefix": "task" },

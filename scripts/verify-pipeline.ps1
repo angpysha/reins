@@ -24,6 +24,7 @@ function Write-Warn {
 
 Write-Host "=== Verify pipeline @ $Target ==="
 Test-Check 'adapt skill' '.agents/SKILL.md'
+Test-Check 'project-intake skill' '.agents/skills/project-intake/SKILL.md'
 Test-Check 'pipeline.home' '.agents/pipeline.home'
 Test-Check 'manifest' 'pipeline.manifest.json'
 Test-Check 'checkpoint dir' '_code_agent'
@@ -38,6 +39,9 @@ if (Test-Path 'pipeline.manifest.json') {
 
 if ($status -eq 'needs_adapt') {
     Write-Warn "run 'Run .agents adapt' then 'agentic-tool apply' to reach status: ready"
+    if (-not (Test-Path 'PROJECT.md')) {
+        Write-Warn 'PROJECT.md missing — adapt will run project-intake (vision + stack) before stack detection'
+    }
     if (Test-Path '.agents/pipeline.recommendation.json') {
         Write-Host 'INFO recommendation present (apply pending?)'
     }

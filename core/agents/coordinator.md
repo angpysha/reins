@@ -34,7 +34,8 @@ lanes, grilling/critique map, parallel rules, session artifacts.
 
 ## When invoked
 
-1. Read `pipeline.manifest.json`. If `status != ready`, tell the human to run `.agents adapt`.
+1. Read `pipeline.manifest.json`. If `status != ready`, tell the human to run `.agents adapt`
+   (greenfield repos need `PROJECT.md` — project-intake runs inside adapt).
 2. Micro-intake: feature title, id, **lane**, create checkpoint session.
 3. Follow the phase checklist for the chosen lane.
 4. On resume: `checkpoint resume <session>` (TOON), announce context, re-run last gate.

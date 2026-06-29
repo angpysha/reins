@@ -42,7 +42,7 @@ let private writeManifestStub (target: string) (host: string) (forceWrite: bool)
   "host": "{host}",
   "catalog_home": ".agents/pipeline.home",
   "recommendation": ".agents/pipeline.recommendation.json",
-  "project": {{ "name": "{projectName}", "default_lane": "full" }},
+  "project": {{ "name": "{projectName}", "brief": "PROJECT.md", "default_lane": "full" }},
   "tracker": {{ "type": "beads", "prefix": "task" }},
   "pr": {{ "type": "manual", "org": "", "project": "", "repo": "", "target_branch": "main", "branch_prefix": {{ "feature": "feature/", "fix": "fix/", "chore": "chore/" }} }},
   "build": {{ "command": "" }},
@@ -118,6 +118,11 @@ let private minimalScaffold (target: string) (pipelineHome: string) =
         (Path.Combine(pipelineHome, "core", "SKILL.md"))
         (Path.Combine(target, ".agents", "SKILL.md"))
 
+    let intakeSrc = Path.Combine(pipelineHome, "core", "skills", "project-intake")
+    let intakeDst = Path.Combine(target, ".agents", "skills", "project-intake")
+    if Directory.Exists(intakeSrc) then
+        recCopyDirectory intakeSrc intakeDst
+
     for name in [ "sync-to-host"; "verify-pipeline" ] do
         copyFileIfExists
             (Path.Combine(pipelineHome, "scripts", name + scriptExtension ()))
@@ -133,9 +138,9 @@ let private minimalScaffold (target: string) (pipelineHome: string) =
 let private printNextSteps () =
     printfn ""
     printfn "Next steps:"
-    printfn "  1. Run graphify on the repo (stack detection)."
-    printfn "  2. In your agent host, run: Run .agents adapt"
-    printfn "       (stack-selector preselects packs/agents; you confirm; then apply extracts assets)"
+    printfn "  1. In your agent host, run: Run .agents adapt"
+    printfn "       (greenfield: creates PROJECT.md via project-intake, then stack-selector + apply)"
+    printfn "  2. graphify runs inside adapt when code exists."
     printfn "  3. Then: \"Run SDLC for: {your feature}\""
 
 let private parseCommonOptions (args: string array) =

@@ -119,22 +119,29 @@ Run .agents adapt
 
 ```mermaid
 flowchart TD
-  A[adapt start] --> B[graphify . --no-viz]
+  A[adapt start] --> Z[project-intake: PROJECT.md]
+  Z --> B[graphify . --no-viz]
   B --> C[stack-selector → pipeline.recommendation.json]
   C --> D[Human confirms recommendation]
   D --> E[agentic-tool apply]
   E --> F[sync + verify → status: ready]
 ```
 
+**Step 0 — `PROJECT.md`:** On greenfield or missing brief, adapt asks vision + stack
+questions and writes `PROJECT.md` before stack detection. Re-run `Run .agents adapt --update`
+after editing the brief.
+
 ### Stack detection
 
 | Signal | Pack / action |
 |--------|----------------|
+| `PROJECT.md` Stack section | primary on empty repos; keyword match (weight 2) |
 | `*.csproj`, Minimal API | `dotnet-minimal` |
 | PostgreSQL, EF | `postgres-ef` |
 | Helm, CI/CD | `helm-k8s` |
 | `pubspec.yaml` | `flutter-bloc` |
 | `package.json` + TS | `node-typescript` |
+| `*.xcodeproj`, SwiftUI | `ios-native` |
 | `.beads/` | tracker `beads` |
 
 See `core/agents/stack-selector.md` for scoring rules.

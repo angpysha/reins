@@ -13,11 +13,14 @@ you during adapt (after graphify). Return `pipeline.recommendation.json` to the 
 
 ## Inputs
 
-1. `graphify-out/GRAPH_REPORT.md` (+ `.graphify_labels.json` if present)
-2. Filesystem signals (fallback): `*.csproj`, `pubspec.yaml`, `package.json`, `Chart.yaml`,
-   `.beads/`, `azure-pipelines/`, `.github/workflows/`
-3. Pack registry at `{catalog_home}/core/packs/registry.json` (read via `pipeline.home`)
-4. Existing `pipeline.manifest.json` overrides: `packs_extra`, `agents_extra`, `agents_disable`, `features`
+1. **`PROJECT.md`** at repo root (`pipeline.manifest.json` → `project.brief`, default `PROJECT.md`)
+   — **Vision** and **Stack** sections. On greenfield repos this is the primary signal source.
+2. `graphify-out/GRAPH_REPORT.md` (+ `.graphify_labels.json` if present)
+3. Filesystem signals (fallback): `*.csproj`, `pubspec.yaml`, `package.json`, `Package.swift`,
+   `*.xcodeproj`, `Chart.yaml`, `.beads/`, `azure-pipelines/`, `.github/workflows/`
+4. Pack registry at `{catalog_home}/core/packs/registry.json` (read via `pipeline.home`)
+5. Existing `pipeline.manifest.json` overrides: `packs_extra`, `agents_extra`, `agents_disable`, `features`
+6. `ensure-project-md.ps1` result — if not ready, **do not score**; return to coordinator for intake
 
 ## Scoring (no ML — signal overlap)
 
@@ -27,9 +30,12 @@ For each pack in the registry:
 |-------------|--------|
 | Graphify community / label match | 3 |
 | Filesystem glob match (`*.csproj`, etc.) | 2 |
+| **`PROJECT.md` Stack / Vision keyword match** | 2 |
 | Keyword in GRAPH_REPORT | 1 |
 
-- Pick **one runtime pack** (highest score among `dotnet-minimal`, `flutter-bloc`, `node-typescript`, `generic`).
+- On **greenfield** (no runtime files, `ensure-project-md` exit `3`): rely on `PROJECT.md` +
+  human manifest overrides; set `confidence: medium` unless stack is unambiguous.
+- Pick **one runtime pack** (highest score among `dotnet-minimal`, `flutter-bloc`, `node-typescript`, `ios-native`, `generic`).
 - Add **add-on packs** when score ≥ 2 (e.g. `postgres-ef`, `helm-k8s`).
 - For `optional_features` (e.g. `native-aot` on `dotnet-minimal`), enable when graph/filesystem signals match.
 
@@ -53,7 +59,8 @@ Write `.agents/pipeline.recommendation.json`:
 
 ```json
 {
-  "detected_signals": ["*.csproj", "Minimal API"],
+  "project_brief": "PROJECT.md",
+  "detected_signals": ["PROJECT.md: Swift", "*.swift"],
   "packs": [
     { "name": "dotnet-minimal", "score": 0.92, "features": [] },
     { "name": "postgres-ef", "score": 0.78, "features": [] }

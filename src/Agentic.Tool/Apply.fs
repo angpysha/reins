@@ -17,7 +17,7 @@ let private coreAgents =
       "tech-writer"
       "stack-selector" ]
 
-let private alwaysSkills = [ "sdlc-orchestrator"; "checkpoint"; "grill-with-docs"; "editorconfig-install"; "openapi-contract"; "graphql-contract"; "grpc-contract"; "azure-devops-cli" ]
+let private alwaysSkills = [ "sdlc-orchestrator"; "checkpoint"; "grill-with-docs"; "editorconfig-install"; "project-intake"; "openapi-contract"; "graphql-contract"; "grpc-contract"; "azure-devops-cli" ]
 
 let private readJsonObject path =
     if File.Exists(path) then

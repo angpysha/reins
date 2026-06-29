@@ -13,6 +13,9 @@ Run .agents adapt
 
 Adapt skill: [.agents/SKILL.md](.agents/SKILL.md)
 
+**Greenfield / empty repo:** adapt runs **project-intake** first — ensures `PROJECT.md`
+(Vision + Stack) exists before recommending packs and agents.
+
 ## After adapt (`status: ready`)
 
 ```text
