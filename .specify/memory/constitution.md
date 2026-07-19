@@ -57,9 +57,9 @@ manifest contract.
 ### IV. Hub-and-Spoke Orchestration
 
 Specialist agents talk only to the **coordinator**. Specialists MUST NOT call each
-other or expand into unbounded multi-agent fan-out. The coordinator picks the lane,
-routes work, runs authoritative gate re-checks at phase boundaries, and owns
-checkpoints under `_code_agent/`.
+other or expand into unbounded multi-agent fan-out. The coordinator proposes the lane
+(Principle V), routes work after human confirm, runs authoritative gate re-checks at
+phase boundaries, and owns checkpoints under `_code_agent/`.
 
 **Rationale:** Hub-and-spoke keeps context small, scoped, and reviewable.
 

@@ -22,6 +22,57 @@ function Write-Warn {
     $script:Warnings++
 }
 
+function Get-PipelineHomePath {
+    if (Test-Path '.agents/pipeline.home') {
+        return (Get-Content '.agents/pipeline.home' -Raw).Trim()
+    }
+    return ''
+}
+
+function Get-PackExpectedSkills {
+    param(
+        [string]$PipelineHome,
+        [string]$PackName,
+        [string[]]$Features
+    )
+    $packJson = Join-Path $PipelineHome "packs/$PackName/pack.json"
+    if (-not (Test-Path $packJson)) { return @() }
+    $pack = Get-Content $packJson -Raw | ConvertFrom-Json
+    $skills = [System.Collections.Generic.List[string]]::new()
+    if ($pack.skills) {
+        foreach ($s in @($pack.skills)) {
+            if (-not [string]::IsNullOrWhiteSpace($s)) { $skills.Add([string]$s) }
+        }
+    }
+    if ($pack.optional_features -and $Features) {
+        foreach ($feature in $Features) {
+            $feat = $pack.optional_features.$feature
+            if ($feat -and $feat.skills) {
+                foreach ($s in @($feat.skills)) {
+                    if (-not [string]::IsNullOrWhiteSpace($s) -and -not $skills.Contains([string]$s)) {
+                        $skills.Add([string]$s)
+                    }
+                }
+            }
+        }
+    }
+    return @($skills)
+}
+
+function Get-RecommendationPackFeatures {
+    param([string]$PackName)
+    $recPath = '.agents/pipeline.recommendation.json'
+    if (-not (Test-Path $recPath)) { return @() }
+    $rec = Get-Content $recPath -Raw | ConvertFrom-Json
+    if (-not $rec.packs) { return @() }
+    foreach ($item in @($rec.packs)) {
+        if ($item.name -eq $PackName -and $item.features) {
+            return @($item.features | ForEach-Object { [string]$_ })
+        }
+    }
+    return @()
+}
+
 Write-Host "=== Verify pipeline @ $Target ==="
 Test-Check 'adapt skill' '.agents/SKILL.md'
 Test-Check 'project-intake skill' '.agents/skills/project-intake/SKILL.md'
@@ -76,6 +127,47 @@ elseif ($status -eq 'ready') {
                 $Errors++
             }
         }
+
+        # Named pack skill presence checks (pack + skill)
+        $pipelineHome = Get-PipelineHomePath
+        if (-not [string]::IsNullOrWhiteSpace($pipelineHome) -and (Test-Path $pipelineHome)) {
+            $packNames = @()
+            if ($manifest.packs) { $packNames = @($manifest.packs | ForEach-Object { [string]$_ }) }
+            foreach ($packName in $packNames) {
+                if ([string]::IsNullOrWhiteSpace($packName)) { continue }
+                $features = Get-RecommendationPackFeatures -PackName $packName
+                $expectedSkills = Get-PackExpectedSkills -PipelineHome $pipelineHome -PackName $packName -Features $features
+                foreach ($skill in $expectedSkills) {
+                    $skillDir = Join-Path '.agents/skills' $skill
+                    if (Test-Path $skillDir) {
+                        Write-Host "OK   pack skill: $packName/$skill"
+                    }
+                    else {
+                        Write-Host "MISS pack skill: $packName/$skill (.agents/skills/$skill)"
+                        $Errors++
+                    }
+                }
+            }
+        }
+        else {
+            Write-Warn 'cannot resolve pipeline.home for pack skill checks'
+        }
+
+        # Primary host projection sample (skills root)
+        $hostName = [string]$manifest.host
+        if ([string]::IsNullOrWhiteSpace($hostName)) { $hostName = 'cursor' }
+        $hostSkillsRoot = switch ($hostName.ToLowerInvariant()) {
+            'claude' { '.claude/skills' }
+            'windsurf' { '.windsurf/skills' }
+            default { '.cursor/skills' }
+        }
+        if (Test-Path $hostSkillsRoot) {
+            Write-Host "OK   host skills projection: $hostSkillsRoot"
+        }
+        else {
+            Write-Host "MISS host skills projection: $hostSkillsRoot (host=$hostName) — run agentic-tool sync --host $hostName"
+            $Errors++
+        }
     }
 }
 
@@ -118,6 +210,9 @@ if (Test-Path 'pipeline.manifest.json') {
     }
     elseif (-not [string]::IsNullOrWhiteSpace($specKitEnabled)) {
         Write-Host 'INFO spec_kit.enabled=false — running in SPEC-KIT DEGRADED mode'
+    }
+    elseif ($status -eq 'ready') {
+        Write-Warn 'spec_kit missing from ready manifest — re-run apply after upgrade (manifest-merge)'
     }
 }
 

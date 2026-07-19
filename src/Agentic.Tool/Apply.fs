@@ -3,6 +3,7 @@ module Agentic.Tool.Apply
 open System
 open System.IO
 open System.Text.Json
+open System.Text.Json.Nodes
 open Agentic.Tool.PipelineHome
 
 let private coreAgents =
@@ -147,109 +148,241 @@ let private readCatalogVersion (pipelineHome: string) =
     else
         "unknown"
 
+let private jsonWriteOptions = JsonSerializerOptions(WriteIndented = true)
+
+let private tryGetObjectProp (root: JsonElement) (name: string) =
+    match root.TryGetProperty(name) with
+    | true, el when el.ValueKind = JsonValueKind.Object -> Some el
+    | _ -> None
+
+let private tryGetStringProp (root: JsonElement) (name: string) =
+    match root.TryGetProperty(name) with
+    | true, el when el.ValueKind = JsonValueKind.String ->
+        match el.GetString() with
+        | null
+        | "" -> None
+        | s -> Some s
+    | _ -> None
+
+let private elementToNode (el: JsonElement) : JsonNode =
+    JsonNode.Parse(el.GetRawText())
+
+let private readTemplateRoot (pipelineHome: string) : JsonElement option =
+    let templatePath = Path.Combine(pipelineHome, "pipeline.manifest.template.json")
+    if File.Exists(templatePath) then
+        Some(readJsonObject templatePath)
+    else
+        None
+
+/// Resolve expected skill and rule names for a pack given enabled optional features.
+/// Used by apply healthcheck consumers (verify-pipeline / lock writers).
+let resolvePackExpectations (pipelineHome: string) (packName: string) (features: string list) =
+    let packJsonPath = Path.Combine(pipelineHome, "packs", packName, "pack.json")
+    if not (File.Exists(packJsonPath)) then
+        {| skills = ([]: string list); rules = ([]: string list) |}
+    else
+        let pack = readJsonObject packJsonPath
+        let baseSkills =
+            match pack.TryGetProperty("skills") with
+            | true, arr when arr.ValueKind = JsonValueKind.Array ->
+                arr.EnumerateArray()
+                |> Seq.choose (fun s -> s.GetString() |> Option.ofObj)
+                |> Seq.toList
+            | _ -> []
+        let baseRules =
+            match pack.TryGetProperty("rules") with
+            | true, arr when arr.ValueKind = JsonValueKind.Array ->
+                arr.EnumerateArray()
+                |> Seq.choose (fun s -> s.GetString() |> Option.ofObj)
+                |> Seq.toList
+            | _ -> []
+        let featureSkills, featureRules =
+            match pack.TryGetProperty("optional_features") with
+            | true, optional when optional.ValueKind = JsonValueKind.Object ->
+                features
+                |> List.fold
+                    (fun (skillsAcc, rulesAcc) feature ->
+                        match optional.TryGetProperty(feature) with
+                        | true, feat when feat.ValueKind = JsonValueKind.Object ->
+                            let sk =
+                                match feat.TryGetProperty("skills") with
+                                | true, arr when arr.ValueKind = JsonValueKind.Array ->
+                                    arr.EnumerateArray()
+                                    |> Seq.choose (fun s -> s.GetString() |> Option.ofObj)
+                                    |> Seq.toList
+                                | _ -> []
+                            let rl =
+                                match feat.TryGetProperty("rules") with
+                                | true, arr when arr.ValueKind = JsonValueKind.Array ->
+                                    arr.EnumerateArray()
+                                    |> Seq.choose (fun s -> s.GetString() |> Option.ofObj)
+                                    |> Seq.toList
+                                | _ -> []
+                            (skillsAcc @ sk, rulesAcc @ rl)
+                        | _ -> (skillsAcc, rulesAcc))
+                    ([], [])
+            | _ -> ([], [])
+        {| skills = List.distinct (baseSkills @ featureSkills)
+           rules = List.distinct (baseRules @ featureRules) |}
+
+let private resolveSpecKit (existing: JsonElement) (template: JsonElement option) : JsonNode =
+    match tryGetObjectProp existing "spec_kit" with
+    | Some el -> elementToNode el
+    | None ->
+        match template with
+        | Some t ->
+            match tryGetObjectProp t "spec_kit" with
+            | Some el -> elementToNode el
+            | None ->
+                JsonNode.Parse(
+                    """{"enabled":true,"integration":"cursor","dir":".specify","specs_dir":"specs","constitution":".specify/memory/constitution.md"}"""
+                )
+        | None ->
+            JsonNode.Parse(
+                """{"enabled":true,"integration":"cursor","dir":".specify","specs_dir":"specs","constitution":".specify/memory/constitution.md"}"""
+            )
+
+let private resolveCodeSearch (existing: JsonElement) (template: JsonElement option) : JsonNode option =
+    match tryGetObjectProp existing "code_search" with
+    | Some el -> Some(elementToNode el)
+    | None ->
+        template
+        |> Option.bind (fun t -> tryGetObjectProp t "code_search")
+        |> Option.map elementToNode
+
+let private resolveProject (existing: JsonElement) (fallbackName: string) : JsonObject =
+    let name =
+        match tryGetObjectProp existing "project" with
+        | Some proj ->
+            match tryGetStringProp proj "name" with
+            | Some n when n <> "REPLACE_ME" -> n
+            | _ -> fallbackName
+        | None -> fallbackName
+    let project = JsonObject()
+    project["name"] <- JsonValue.Create(name)
+    match tryGetObjectProp existing "project" with
+    | Some proj ->
+        match tryGetStringProp proj "brief" with
+        | Some brief -> project["brief"] <- JsonValue.Create(brief)
+        | None -> ()
+        match tryGetStringProp proj "default_lane" with
+        | Some lane -> project["default_lane"] <- JsonValue.Create(lane)
+        | None -> project["default_lane"] <- JsonValue.Create("full")
+        // Preserve any additional non-default project fields from the stub
+        for prop in proj.EnumerateObject() do
+            if prop.Name <> "name" && prop.Name <> "brief" && prop.Name <> "default_lane" then
+                if isNull project[prop.Name] then
+                    project[prop.Name] <- elementToNode prop.Value
+    | None ->
+        project["default_lane"] <- JsonValue.Create("full")
+    project
+
+let private stringPropOr (root: JsonElement) (path: string list) (fallback: string) =
+    let rec walk (cur: JsonElement) (keys: string list) =
+        match keys with
+        | [] ->
+            if cur.ValueKind = JsonValueKind.String then
+                match cur.GetString() with
+                | null -> fallback
+                | s -> s
+            else
+                fallback
+        | k :: rest ->
+            match cur.TryGetProperty(k) with
+            | true, next -> walk next rest
+            | false, _ -> fallback
+    walk root path
+
 let private updateManifestReady (target: string) (pipelineHome: string) (recRoot: JsonElement) (host: string) (packs: string list) (agents: string list) =
     let manifestPath = Path.Combine(target, "pipeline.manifest.json")
     let existing =
         if File.Exists(manifestPath) then readJsonObject manifestPath else JsonDocument.Parse("{}").RootElement
+    let template = readTemplateRoot pipelineHome
 
     let gates = gatePaths host
     let buildCmd =
         if recRoot.TryGetProperty("build") |> fst then
             recRoot.GetProperty("build").GetProperty("command").GetString()
-        elif existing.TryGetProperty("build") |> fst then
-            existing.GetProperty("build").GetProperty("command").GetString()
         else
-            ""
+            stringPropOr existing [ "build"; "command" ] ""
 
     let testCmd =
         if recRoot.TryGetProperty("test") |> fst then
             recRoot.GetProperty("test").GetProperty("command").GetString()
-        elif existing.TryGetProperty("test") |> fst then
-            existing.GetProperty("test").GetProperty("command").GetString()
         else
-            ""
+            stringPropOr existing [ "test"; "command" ] ""
 
     let formatCmd =
         if recRoot.TryGetProperty("format") |> fst then
             recRoot.GetProperty("format").GetProperty("command").GetString()
-        elif existing.TryGetProperty("format") |> fst then
-            existing.GetProperty("format").GetProperty("command").GetString()
         else
-            ""
+            stringPropOr existing [ "format"; "command" ] ""
 
     let trackerType =
         if recRoot.TryGetProperty("tracker") |> fst then
             recRoot.GetProperty("tracker").GetProperty("type").GetString()
         else
-            "beads"
+            stringPropOr existing [ "tracker"; "type" ] "beads"
 
     let prType =
         if recRoot.TryGetProperty("pr") |> fst then
             recRoot.GetProperty("pr").GetProperty("type").GetString()
         else
-            "manual"
+            stringPropOr existing [ "pr"; "type" ] "manual"
 
-    let projectName =
-        if existing.TryGetProperty("project") |> fst then
-            existing.GetProperty("project").GetProperty("name").GetString()
-        else
-            DirectoryInfo(target).Name
-
-    let packsJson = packs |> List.map (fun p -> $"\"{p}\"") |> String.concat ", "
-    let agentsJson = agents |> List.map (fun a -> $"\"{a}\"") |> String.concat ", "
+    let projectName = DirectoryInfo(target).Name
     let lastRun = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
     let catalogVersion = readCatalogVersion pipelineHome
 
-    let content =
-        $"""
-{{
-  "pipeline_version": "1",
-  "catalog_version": "{catalogVersion}",
-  "status": "ready",
-  "host": "{host}",
-  "catalog_home": ".agents/pipeline.home",
-  "recommendation": ".agents/pipeline.recommendation.json",
-  "project": {{ "name": "{projectName}", "default_lane": "full" }},
-  "tracker": {{ "type": "{trackerType}", "prefix": "task" }},
-  "pr": {{ "type": "{prType}", "org": "", "project": "", "repo": "", "target_branch": "main", "branch_prefix": {{ "feature": "feature/", "fix": "fix/", "chore": "chore/" }} }},
-  "build": {{ "command": "{buildCmd}" }},
-  "test": {{ "command": "{testCmd}" }},
-  "format": {{ "command": "{formatCmd}" }},
-  "dotgraph": {{ "toolVersion": "0.3.0", "snapshot": ".dotgraph.json" }},
-  "artifacts": {{
-    "intake": "docs/sdlc/requirements/INTAKE-{{id}}.md",
-    "requirements": "docs/sdlc/requirements/REQ-{{id}}-{{slug}}.md",
-    "sdd": "docs/sdlc/design/SDD-{{id}}-{{slug}}.md",
-    "tdd": "docs/sdlc/design/TDD-{{id}}-{{slug}}.md",
-    "plan": "docs/sdlc/design/IMPLEMENTATION-PLAN-{{id}}.md",
-    "adr": "docs/sdlc/adr/{{n}}-{{slug}}.md",
-    "test_report": "docs/sdlc/test-reports/TEST-{{id}}-{{slug}}.md",
-    "openapi": "docs/sdlc/api/OAPI-{{id}}-{{slug}}.yaml",
-    "openapi_brief": "docs/sdlc/api/OAPI-{{id}}-{{slug}}-brief.md",
-    "graphql": "docs/sdlc/api/GQL-{{id}}-{{slug}}.graphql",
-    "graphql_brief": "docs/sdlc/api/GQL-{{id}}-{{slug}}-brief.md",
-    "grpc_proto": "docs/sdlc/api/GRPC-{{id}}-{{slug}}.proto",
-    "grpc_brief": "docs/sdlc/api/GRPC-{{id}}-{{slug}}-brief.md"
-  }},
-  "gates": {{
-    "requirements": "{gates.requirements}",
-    "design": "{gates.design}",
-    "tasks": "{gates.tasks}",
-    "dev": "{gates.dev}",
-    "test": "{gates.test}"
-  }},
-  "checkpoints": {{ "dir": "_code_agent" }},
-  "packs": [{packsJson}],
-  "packs_extra": [],
-  "agents": [{agentsJson}],
-  "agents_extra": [],
-  "agents_disable": [],
-  "features": {{}},
-  "graphify": {{ "out": "graphify-out" }},
-  "adapt": {{ "last_run": "{lastRun}", "catalog_version": "{catalogVersion}" }}
-}}
-"""
-    File.WriteAllText(manifestPath, content)
+    let packsArr = JsonArray()
+    for p in packs do
+        packsArr.Add(JsonValue.Create(p))
+    let agentsArr = JsonArray()
+    for a in agents do
+        agentsArr.Add(JsonValue.Create(a))
+
+    let ready = JsonObject()
+    ready["pipeline_version"] <- JsonValue.Create("1")
+    ready["catalog_version"] <- JsonValue.Create(catalogVersion)
+    ready["status"] <- JsonValue.Create("ready")
+    ready["host"] <- JsonValue.Create(host)
+    ready["catalog_home"] <- JsonValue.Create(".agents/pipeline.home")
+    ready["recommendation"] <- JsonValue.Create(".agents/pipeline.recommendation.json")
+    ready["project"] <- resolveProject existing projectName
+    ready["tracker"] <- JsonNode.Parse($"""{{"type":"{trackerType}","prefix":"task"}}""")
+    ready["pr"] <-
+        JsonNode.Parse(
+            $"""{{"type":"{prType}","org":"","project":"","repo":"","target_branch":"main","branch_prefix":{{"feature":"feature/","fix":"fix/","chore":"chore/"}}}}"""
+        )
+    ready["build"] <- JsonNode.Parse($"""{{"command":{JsonSerializer.Serialize(buildCmd)}}}""")
+    ready["test"] <- JsonNode.Parse($"""{{"command":{JsonSerializer.Serialize(testCmd)}}}""")
+    ready["format"] <- JsonNode.Parse($"""{{"command":{JsonSerializer.Serialize(formatCmd)}}}""")
+    ready["dotgraph"] <- JsonNode.Parse("""{"toolVersion":"0.3.0","snapshot":".dotgraph.json"}""")
+    ready["artifacts"] <-
+        JsonNode.Parse(
+            """{"intake":"docs/sdlc/requirements/INTAKE-{id}.md","requirements":"docs/sdlc/requirements/REQ-{id}-{slug}.md","sdd":"docs/sdlc/design/SDD-{id}-{slug}.md","tdd":"docs/sdlc/design/TDD-{id}-{slug}.md","plan":"docs/sdlc/design/IMPLEMENTATION-PLAN-{id}.md","adr":"docs/sdlc/adr/{n}-{slug}.md","test_report":"docs/sdlc/test-reports/TEST-{id}-{slug}.md","openapi":"docs/sdlc/api/OAPI-{id}-{slug}.yaml","openapi_brief":"docs/sdlc/api/OAPI-{id}-{slug}-brief.md","graphql":"docs/sdlc/api/GQL-{id}-{slug}.graphql","graphql_brief":"docs/sdlc/api/GQL-{id}-{slug}-brief.md","grpc_proto":"docs/sdlc/api/GRPC-{id}-{slug}.proto","grpc_brief":"docs/sdlc/api/GRPC-{id}-{slug}-brief.md"}"""
+        )
+    ready["gates"] <-
+        JsonNode.Parse(
+            $"""{{"requirements":"{gates.requirements}","design":"{gates.design}","tasks":"{gates.tasks}","dev":"{gates.dev}","test":"{gates.test}"}}"""
+        )
+    ready["checkpoints"] <- JsonNode.Parse("""{"dir":"_code_agent"}""")
+    ready["packs"] <- packsArr
+    ready["packs_extra"] <- JsonArray()
+    ready["agents"] <- agentsArr
+    ready["agents_extra"] <- JsonArray()
+    ready["agents_disable"] <- JsonArray()
+    ready["features"] <- JsonObject()
+    ready["graphify"] <- JsonNode.Parse("""{"out":"graphify-out"}""")
+    // Preserve Spec Kit / code_search / project.brief per contracts/manifest-merge.md
+    ready["spec_kit"] <- resolveSpecKit existing template
+    match resolveCodeSearch existing template with
+    | Some cs -> ready["code_search"] <- cs
+    | None -> ()
+    ready["adapt"] <-
+        JsonNode.Parse($"""{{"last_run":"{lastRun}","catalog_version":"{catalogVersion}"}}""")
+
+    File.WriteAllText(manifestPath, ready.ToJsonString(jsonWriteOptions))
 
 let extractAssets (target: string) (pipelineHome: string) (recommendationPath: string) =
     let recRoot = readJsonObject recommendationPath

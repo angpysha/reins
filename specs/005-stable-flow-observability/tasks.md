@@ -34,8 +34,8 @@ Repo root: `src/Agentic.Tool/`, `scripts/`, `core/`, `docs/`, `specs/005-stable-
 
 **Purpose**: Align working tree and session with plan before code changes
 
-- [ ] T001 Confirm active feature pointer in `.specify/feature.json` is `specs/005-stable-flow-observability` and session `_code_agent/20260719-stable-flow/state.json` references the same `feature_directory`
-- [ ] T002 [P] Skim `specs/005-stable-flow-observability/contracts/manifest-merge.md` and `contracts/session-state.schema.md` before editing Apply.fs / orchestrator
+- [x] T001 Confirm active feature pointer in `.specify/feature.json` is `specs/005-stable-flow-observability` and session `_code_agent/20260719-stable-flow/state.json` references the same `feature_directory`
+- [x] T002 [P] Skim `specs/005-stable-flow-observability/contracts/manifest-merge.md` and `contracts/session-state.schema.md` before editing Apply.fs / orchestrator
 
 ---
 
@@ -45,9 +45,9 @@ Repo root: `src/Agentic.Tool/`, `scripts/`, `core/`, `docs/`, `specs/005-stable-
 
 **⚠️ CRITICAL**: Complete before story implementation that depends on these baselines
 
-- [ ] T003 Verify `.specify/memory/constitution.md` Principle V already states propose + human confirm (v1.2.0+); if drifted, restore wording from plan Complexity Tracking
-- [ ] T004 [P] Document slice-1 vs slice-2 checklist in `_code_agent/20260719-stable-flow/artifacts/sdlc/SLICE-PLAN.md` linking `specs/005-stable-flow-observability/quickstart.md`
-- [ ] T005 Ensure `core/rules/beads.mdc` and `core/templates/AGENTS.md.template` still describe client install projection of `br`-only (fix if regressing)
+- [x] T003 Verify `.specify/memory/constitution.md` Principle V already states propose + human confirm (v1.2.0+); if drifted, restore wording from plan Complexity Tracking
+- [x] T004 [P] Document slice-1 vs slice-2 checklist in `_code_agent/20260719-stable-flow/artifacts/sdlc/SLICE-PLAN.md` linking `specs/005-stable-flow-observability/quickstart.md`
+- [x] T005 Ensure `core/rules/beads.mdc` and `core/templates/AGENTS.md.template` still describe client install projection of `br`-only (fix if regressing)
 
 **Checkpoint**: Foundation ready — US1–US4 can proceed
 
@@ -61,12 +61,12 @@ Repo root: `src/Agentic.Tool/`, `scripts/`, `core/`, `docs/`, `specs/005-stable-
 
 ### Implementation for User Story 1
 
-- [ ] T006 [US1] Change `updateManifestReady` in `src/Agentic.Tool/Apply.fs` to merge/preserve existing `spec_kit` (and prefer `code_search` / `project.brief` when present) per `specs/005-stable-flow-observability/contracts/manifest-merge.md`
-- [ ] T007 [US1] Add helper in `src/Agentic.Tool/Apply.fs` (or nearby module) to resolve expected skill/rule names from `packs/{name}/pack.json` + recommendation features for healthcheck consumers
-- [ ] T008 [US1] Extend `scripts/verify-pipeline.ps1` to, when `status=ready`, check each manifest pack’s expected skills under `.agents/skills/` and emit **named** MISS errors (pack + skill)
-- [ ] T009 [P] [US1] Extend `scripts/verify-pipeline.ps1` to warn/MISS primary host projection gaps (e.g. missing `.cursor/skills` sample when `host=cursor`) without requiring 007 UI
-- [ ] T010 [US1] Keep/confirm `scripts/verify-pipeline.ps1` checks `.agents/rules/beads.mdc` and coordinator `br`/never-`bd` text when ready (already added — regression-test in quickstart)
-- [ ] T011 [US1] Build tool (`pwsh ./scripts/build-tool.ps1` or project build) and run quickstart scenario A+B from `specs/005-stable-flow-observability/quickstart.md` against a temp target dir
+- [x] T006 [US1] Change `updateManifestReady` in `src/Agentic.Tool/Apply.fs` to merge/preserve existing `spec_kit` (and prefer `code_search` / `project.brief` when present) per `specs/005-stable-flow-observability/contracts/manifest-merge.md`
+- [x] T007 [US1] Add helper in `src/Agentic.Tool/Apply.fs` (or nearby module) to resolve expected skill/rule names from `packs/{name}/pack.json` + recommendation features for healthcheck consumers
+- [x] T008 [US1] Extend `scripts/verify-pipeline.ps1` to, when `status=ready`, check each manifest pack’s expected skills under `.agents/skills/` and emit **named** MISS errors (pack + skill)
+- [x] T009 [P] [US1] Extend `scripts/verify-pipeline.ps1` to warn/MISS primary host projection gaps (e.g. missing `.cursor/skills` sample when `host=cursor`) without requiring 007 UI
+- [x] T010 [US1] Keep/confirm `scripts/verify-pipeline.ps1` checks `.agents/rules/beads.mdc` and coordinator `br`/never-`bd` text when ready (already added — regression-test in quickstart)
+- [x] T011 [US1] Build tool (`pwsh ./scripts/build-tool.ps1` or project build) and run quickstart scenario A+B from `specs/005-stable-flow-observability/quickstart.md` against a temp target dir
 
 **Checkpoint**: US1 independently demonstrable via install/apply/verify
 
