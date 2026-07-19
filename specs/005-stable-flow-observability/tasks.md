@@ -115,10 +115,10 @@ Repo root: `src/Agentic.Tool/`, `scripts/`, `core/`, `docs/`, `specs/005-stable-
 
 ### Implementation for User Story 4
 
-- [ ] T021 [US4] Add explicit **Preflight** section to `core/skills/sdlc-orchestrator/SKILL.md`: ready manifest → session bound → lane confirmed → then Spec Kit phase commands
-- [ ] T022 [P] [US4] Mirror preflight checklist in `core/agents/coordinator.md` “When invoked” steps
-- [ ] T023 [P] [US4] Update `docs/agent-workflow.md` with preflight failure messages (point to adapt/apply, create session, confirm lane)
-- [ ] T024 [US4] Run quickstart scenarios C–E from `specs/005-stable-flow-observability/quickstart.md` and record results under `_code_agent/20260719-stable-flow/artifacts/sdlc/QUICKSTART-RESULTS.md`
+- [x] T021 [US4] Add explicit **Preflight** section to `core/skills/sdlc-orchestrator/SKILL.md`: ready manifest → session bound → lane confirmed → then Spec Kit phase commands
+- [x] T022 [P] [US4] Mirror preflight checklist in `core/agents/coordinator.md` “When invoked” steps
+- [x] T023 [P] [US4] Update `docs/agent-workflow.md` with preflight failure messages (point to adapt/apply, create session, confirm lane)
+- [x] T024 [US4] Run quickstart scenarios C–E from `specs/005-stable-flow-observability/quickstart.md` and record results under `_code_agent/20260719-stable-flow/artifacts/sdlc/QUICKSTART-RESULTS.md`
 
 **Checkpoint**: Slice 1 behavior complete for US1–US4
 

@@ -31,11 +31,30 @@ stack-selector, your confirmation, then `agentic-tool apply`. After apply, initi
 
 When `pipeline.manifest.json` has `"status": "ready"`, use the workflow below.
 
-**Before specialists:** every “Run SDLC for: …” creates or resumes
-`_code_agent/{session}/` with `state.json` bound to Spec Kit (`feature_directory` +
-`.specify/feature.json`). See [lanes-and-checkpoints.md](lanes-and-checkpoints.md).
+**Before specialists:** every “Run SDLC for: …” runs **preflight** (ready manifest →
+session bound → lane confirmed), then Spec Kit phase commands. See
+[lanes-and-checkpoints.md](lanes-and-checkpoints.md).
 
 See [install.md](install.md) and [reference/cross-repo-install.md](reference/cross-repo-install.md).
+
+---
+
+## Preflight (blocks SDLC start)
+
+The coordinator **must not** dispatch specialists or advance Spec Kit phase work until
+these pass, in order: **ready manifest → session bound → lane confirmed**.
+
+| Failure | What you see / next action |
+|---------|----------------------------|
+| Manifest missing or `status` ≠ `ready` (e.g. `needs_adapt`) | Stop. Run `agentic-tool install` if needed, then **`.agents adapt`** (or `agentic-tool apply` after stack recommendation). Re-check `pipeline.manifest.json`. |
+| `catalog_version` ≠ `agentic-tool version` | Stop. Run `agentic-tool apply`, then `agentic-tool sync --host auto`, then `agentic-tool verify`. |
+| `spec_kit.enabled` but `.specify/` missing | Stop. Run `specify init . --integration cursor`. |
+| No `_code_agent/{session}/` or incomplete `state.json` | Stop. Coordinator **creates/resumes** the session and binds Spec Kit twin ids (`feature_directory` + `.specify/feature.json`) before specialists. |
+| `lane_status=pending_human_decision` / no `flow` | Stop. Reply with an explicit lane id: `spike` \| `micro` \| `short` \| `fast` \| `full`. Vague “just do it” is not enough — coordinator re-asks. |
+| Verify named MISS (pack skill, beads rule, host projection) | Fix the named gap, re-run verify, then restart SDLC. |
+
+Playbook: `core/skills/sdlc-orchestrator/SKILL.md` (Preflight) · Agent:
+`core/agents/coordinator.md` (When invoked).
 
 ---
 
@@ -51,14 +70,17 @@ Or invoke the **`sdlc-orchestrator`** skill / **`coordinator`** agent.
 
 The coordinator will:
 
-1. **Create or resume** `_code_agent/{YYYYMMDD-slug}/` and bind `state.json` to the Spec Kit
+1. **Preflight** — refuse start until manifest is ready, session is bound, and you confirm
+   a lane (see table above).
+2. **Create or resume** `_code_agent/{YYYYMMDD-slug}/` and bind `state.json` to the Spec Kit
    `feature_directory` (and `.specify/feature.json`) **before** any specialist runs.
-2. Propose the **cheapest safe lane** (full, fast, short, micro, or spike) and wait for your
+3. Propose the **cheapest safe lane** (full, fast, short, micro, or spike) and wait for your
    explicit lane id — never silent `flow`.
-3. Create a **feature branch** `NNN-slug` and drive the matching **`/speckit.*`** commands.
-4. Route work to specialist agents (you approve at each gate).
-5. Run **`/speckit.converge`** before Phase 9; loop to `/speckit.implement` until converged.
-6. Close tracker issues and open a **PR** (manifest `pr.type`) after your final approval.
+4. After confirm: create a **feature branch** `NNN-slug` and drive the matching
+   **`/speckit.*`** commands.
+5. Route work to specialist agents (you approve at each gate).
+6. Run **`/speckit.converge`** before Phase 9; loop to `/speckit.implement` until converged.
+7. Close tracker issues and open a **PR** (manifest `pr.type`) after your final approval.
 
 **Session + Spec Kit bind is mandatory on every SDLC start** (including micro/spike), even in
 SPEC-KIT DEGRADED mode. See [lanes-and-checkpoints.md](lanes-and-checkpoints.md) and
@@ -70,8 +92,9 @@ SPEC-KIT DEGRADED mode. See [lanes-and-checkpoints.md](lanes-and-checkpoints.md)
 
 ## Five lanes — which one runs?
 
-The coordinator picks the **cheapest safe lane**. If you ask for **full** but a lighter lane
-is enough, it **warns you** to save tokens; you can override.
+The coordinator **proposes** the **cheapest safe lane** and waits for your explicit lane id.
+If you ask for **full** but a lighter lane is enough, it **warns you** to save tokens; you
+can override.
 
 **Practical guide:** [lanes-and-checkpoints.md](lanes-and-checkpoints.md) · **Spec:**
 [reference/pipeline-flows.md](reference/pipeline-flows.md)

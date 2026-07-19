@@ -69,23 +69,31 @@ On resume: load session + Spec Kit paths; **do not invent** a prior `flow` or la
 
 ## When invoked
 
-1. Read `pipeline.manifest.json`. If `status != ready`, tell the human to run `.agents adapt`
-   (greenfield repos need `PROJECT.md` — project-intake runs inside adapt).
-2. **Catalog version check:** compare `catalog_version` (manifest) with `agentic-tool version`.
-   If stale or missing, **stop** and tell the human to run `agentic-tool apply`, then
-   `agentic-tool sync --host auto`, then `agentic-tool verify` (`rules/catalog-refresh.mdc`).
-3. Check `spec_kit.enabled`. If true but `.specify/` is missing, tell the human to run
-   `specify init . --integration cursor`. If Spec Kit is unavailable, run in **SPEC-KIT
-   DEGRADED** mode (hand-written SDLC docs, same gates) — **still** create a session.
+**Preflight (FR-008) — block until all pass, in order:** ready manifest → session bound →
+lane confirmed → **then** Spec Kit phase commands. Do not dispatch specialists earlier.
+
+1. **Ready manifest** — read `pipeline.manifest.json`. If missing or `status != ready`
+   (`needs_adapt`, etc.), **stop**: tell the human to run `.agents adapt` (greenfield needs
+   `PROJECT.md` — project-intake runs inside adapt) or `agentic-tool apply` after a
+   recommendation. Prefer `agentic-tool verify` clean (or known WARN only) before continuing.
+2. **Catalog version** — compare `catalog_version` with `agentic-tool version`. If stale or
+   missing, **stop**: `agentic-tool apply` → `agentic-tool sync --host auto` →
+   `agentic-tool verify` (`rules/catalog-refresh.mdc`).
+3. **Spec Kit dir** — if `spec_kit.enabled` but `.specify/` is missing, **stop**:
+   `specify init . --integration cursor`. If Spec Kit is unavailable, run **SPEC-KIT
+   DEGRADED** (hand-written SDLC docs, same gates) — **still** require session + lane.
 4. **Session bind** — create or resume `_code_agent/{session}/` and write required `state.json`
    fields (`session`, `feature_directory`, `branch`, `lane_status=pending_human_decision`,
    `phase`, `owner_agent`, `spec_kit`, `created`) **before** any specialist. Align
-   `.specify/feature.json` with the feature directory. Do **not** set `flow` yet.
-5. Micro-intake: feature title, id; present **lane proposal card**; **stop until** human
-   replies with `spike|micro|short|fast|full`. Vague assent / “just do it” → re-ask.
-6. On confirm: set `lane_status=confirmed`, `flow`, `lane_decision_source`; when beads,
-   `br` tag `flow:{lane}`; then create feature branch `NNN-slug` and seed `/speckit.specify`
-   (or continue Spec Kit `workflow.yml` steps for that lane).
+   `.specify/feature.json` with the feature directory. Do **not** set `flow` yet. If the
+   session folder/state is missing mid-run, **stop** and create it before specialists.
+5. **Lane propose + wait** — micro-intake (feature title, id); present **lane proposal card**;
+   **stop until** human replies with `spike|micro|short|fast|full`. Vague assent /
+   “just do it” → re-ask. While `lane_status=pending_human_decision`, no Spec Kit phase
+   commands past seed intake and no specialists.
+6. **Lane confirm** — set `lane_status=confirmed`, `flow`, `lane_decision_source`; when beads,
+   `br` tag `flow:{lane}` (**never** `bd`); **then** create feature branch `NNN-slug` and
+   seed `/speckit.specify` (or continue Spec Kit `workflow.yml` steps for that lane).
 7. Follow the phase checklist for the confirmed lane only.
 8. On resume: `checkpoint resume <session>` (TOON), announce session + Spec Kit paths,
    re-run last gate — never invent lane/`flow`; if `lane_status` still pending, re-propose.

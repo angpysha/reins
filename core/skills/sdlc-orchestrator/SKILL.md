@@ -17,10 +17,29 @@ disable-model-invocation: true
 Entry: **"Run SDLC for: {feature}"** or **`/sdlc {feature}`**. You are the **coordinator** —
 all specialist agents talk only to you (hub-and-spoke).
 
-**First action:** read `pipeline.manifest.json`. If `status != ready`, tell the human to run
-`agentic-tool install` then `.agents adapt`. If `spec_kit.enabled` and `.specify/` is missing,
-tell them to run `specify init . --integration cursor`. If `catalog_version` ≠ `agentic-tool
-version`, tell them to run `agentic-tool apply` + `sync` + `verify` (`rules/catalog-refresh.mdc`).
+## Preflight (block SDLC until all pass)
+
+**Hard gate (FR-008):** do **not** dispatch specialists or run Spec Kit phase commands past
+seed intake until **all** of the following succeed, in order:
+
+1. **Ready manifest** — `pipeline.manifest.json` is present and healthy
+2. **Session bound** — `_code_agent/{session}/state.json` exists with Spec Kit twin ids
+3. **Lane confirmed** — human named a lane id; `lane_status=confirmed` and `flow` set
+4. **Then** Spec Kit phase commands / confirmed-lane phase checklist
+
+| Check | Pass when | On failure — stop and tell the human |
+|-------|-----------|--------------------------------------|
+| Manifest ready | `status == ready` | Run `agentic-tool install` (if missing) then **`.agents adapt`** (or `agentic-tool apply` after recommendation). Re-run when `status` is `needs_adapt` / not ready. |
+| Catalog current | `catalog_version` matches `agentic-tool version` | Run `agentic-tool apply`, then `agentic-tool sync --host auto`, then `agentic-tool verify` (`rules/catalog-refresh.mdc`). |
+| Spec Kit dir | If `spec_kit.enabled`, `.specify/` exists | Run `specify init . --integration cursor`. If Spec Kit unavailable → **SPEC-KIT DEGRADED** (still require session + lane). |
+| Session bound | `_code_agent/{session}/state.json` with contract fields + twin ids | Create or resume the session (**Session bind** below) before any specialist. |
+| Lane confirmed | `lane_status=confirmed` and `flow` set | Present **lane proposal card**; wait for explicit `spike\|micro\|short\|fast\|full`. Do not invent `flow`. |
+| Verify (prefer) | `agentic-tool verify` / `verify-pipeline.ps1` clean or known WARN only | Fix named MISS errors (pack skills, beads rule, host projection) before advancing. |
+
+**Order:** ready manifest → session bind → lane propose + wait → after confirm update
+session + `br` tag → **then** Spec Kit `workflow.yml` steps for that lane.
+
+Details for steps 2–3: **Session bind** and **Lanes** sections below.
 
 ## Session bind (before any specialist)
 
@@ -342,7 +361,8 @@ Phase 9 approval.
 
 ## Coordinator rules
 
-1. Read `pipeline.manifest.json` first.
+1. **Preflight first** — ready manifest → session bound → lane confirmed → then Spec Kit
+   phase commands (see Preflight). Refuse SDLC with an actionable next step on any miss.
 2. **Session bind before specialists** — `_code_agent/{session}/state.json` with contract
    fields (`feature_directory`, `spec_kit`, `lane_status`, …) before any spoke agent.
 3. Human review mandatory after every gate.
