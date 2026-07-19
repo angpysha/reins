@@ -6,9 +6,9 @@ parent: docs/agent-workflow.md
 
 # SDLC Pipeline — Lanes, Parallelism, Critics & Session Artifacts
 
-Operational guide for **which lane to pick**, **where grilling/critique happens**, **how
-developers run one task at a time in parallel**, and **what lands in the checkpoint session
-folder**.
+Operational guide for **which lane to propose and confirm**, **where grilling/critique
+happens**, **how developers run one task at a time in parallel**, and **what lands in the
+checkpoint session folder**.
 
 Canonical phase table: [pipeline-spec.md](pipeline-spec.md). Day-to-day usage:
 [agent-workflow.md](../agent-workflow.md).
@@ -19,14 +19,22 @@ Canonical phase table: [pipeline-spec.md](pipeline-spec.md). Day-to-day usage:
 
 Every lane runs on **[GitHub Spec Kit](https://github.github.com/spec-kit/)**: each phase
 drives the matching `/speckit.*` command and `spec.md` → `plan.md` → `tasks.md` are canonical.
-Lanes trim the chain:
 
-| Lane | Spec Kit chain |
-|------|----------------|
-| **Full / Fast** | `constitution → specify → clarify → plan → checklist → tasks → analyze → implement → converge` |
-| **Short** | `specify → plan → tasks → implement → converge` (clarify if ambiguous) |
+**Canonical flow YAML:** `.specify/workflows/speckit/workflow.yml` (registry:
+`.specify/workflows/workflow-registry.json`) — Spec Kit’s bundled Full SDD Cycle:
+`specify` → `review-spec` (gate) → `plan` → `review-plan` (gate) → `tasks` → `implement`.
+Do **not** invent a parallel workflow YAML for SDLC lanes. Note: `inputs.scope`
+(`full` / `backend-only` / `frontend-only`) is Spec Kit **feature scope**, not a lane id.
+
+Lanes trim which Spec Kit steps (and pipeline phases) run **after human lane confirm**:
+
+| Lane | Spec Kit `workflow.yml` / chain |
+|------|----------------------------------|
+| **Full** | Full YAML cycle + pipeline extras (`clarify`, `checklist`, `analyze`, `converge`) |
+| **Fast** | Core chain (`specify` → `plan` → `tasks` → `implement` → `converge`) + Tester |
+| **Short** | `specify` → `plan` → `tasks` → `implement` → `converge` (clarify if ambiguous) |
 | **Micro** | minimal `specify` → `implement` (plan optional) |
-| **Spike** | `specify` only (no implement) |
+| **Spike** | `specify` only (no `implement`) |
 
 `/speckit.analyze` + `/speckit.checklist` run **before** the matching pipeline gate as a
 machine pre-check. See `core/skills/spec-kit/SKILL.md`. If Spec Kit is unavailable →
@@ -34,14 +42,20 @@ machine pre-check. See `core/skills/spec-kit/SKILL.md`. If Spec Kit is unavailab
 
 ---
 
-## 1. Lane catalog (token-optimized)
+## 1. Lane catalog (propose + human confirm)
 
-Pick the **cheapest lane that is still safe**. The coordinator warns when a heavier lane is
-requested unnecessarily.
+The coordinator **proposes** the **cheapest lane that is still safe** and **waits** for an
+explicit human lane id. Never silent `flow:` / auto-select (FR-003;
+[`lane-proposal-card.md`](../../specs/005-stable-flow-observability/contracts/lane-proposal-card.md)).
+Warn when a heavier lane is requested unnecessarily; “just do it” without a lane name → re-ask.
 
 ```mermaid
 flowchart TD
-  Start([New work]) --> Q0{Exploration only —<br/>no code delivery?}
+  Start([New work]) --> Prop[Propose lane card]
+  Prop --> Wait{Human names lane id?}
+  Wait -- no --> Reask[Re-ask — stay pending]
+  Wait -- yes --> Confirm[Confirm session + br tag]
+  Confirm --> Q0{Exploration only —<br/>no code delivery?}
   Q0 -- yes --> SPIKE[[Spike lane<br/>1 → 2-lite → 5-lite]]
   Q0 -- no --> Q1{Bug + clear repro,<br/>no contract/data change?}
   Q1 -- yes --> FAST[[Fast<br/>1 → 6 → 7 → 8 → 9 → 10]]
@@ -60,9 +74,13 @@ flowchart TD
 | **Fast** | Bug with repro | 1 → 6 → 7 → 8 → 9 → 10 | 2–5 | Intake + plan |
 | **Full** | Feature, contract, data, infra, auth | 1 → 10 | — | All artifacts |
 
-### Lane tags
+### Lane tags (only after human confirm)
 
-Record on the tracker issue and in `state.json`: `flow: spike|micro|short|fast|full`.
+1. Update `state.json`: `lane_status=confirmed`, `flow: spike|micro|short|fast|full`,
+   `lane_decision_source` (`human_accepted_proposal` | `human_override`).
+2. When tracker is beads: `br` tag `flow:{lane}` on the active issue — never `bd`.
+
+Until confirm, `lane_status` stays `pending_human_decision` and `flow` is absent.
 
 ### Spike lane detail
 
@@ -282,13 +300,15 @@ flowchart LR
 
 ## 6. Token-saving checklist (coordinator)
 
-At intake, verify:
+At intake, verify (then **propose** — do not tag until human names a lane):
 
 1. Could this be **spike** (explore only)?
 2. Could this be **micro** (one file, no contract)?
 3. Could this be **short** (no Tester phase)?
 4. Could this be **fast** (bug with repro)?
-5. If human insists on **full**, warn once, record override, proceed.
+5. Present the proposal card; wait for explicit `spike|micro|short|fast|full`.
+6. If human insists on **full**, warn once, require an explicit lane id, then record
+   override (`lane_decision_source=human_override`) and proceed.
 
 At Phase 6, verify:
 

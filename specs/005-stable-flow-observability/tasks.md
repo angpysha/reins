@@ -98,10 +98,10 @@ Repo root: `src/Agentic.Tool/`, `scripts/`, `core/`, `docs/`, `specs/005-stable-
 
 ### Implementation for User Story 3
 
-- [ ] T017 [US3] Replace “pick lane then tag” language in `core/skills/sdlc-orchestrator/SKILL.md` with propose + wait per `specs/005-stable-flow-observability/contracts/lane-proposal-card.md`
-- [ ] T018 [P] [US3] Update `core/agents/coordinator.md` lane responsibility to propose/alternatives/wait; forbid writing `flow` without human lane id (including “just do it”)
-- [ ] T019 [P] [US3] Update `docs/lanes-and-checkpoints.md` and `docs/reference/pipeline-flows.md` lane decision sections to match propose + explicit confirm
-- [ ] T020 [US3] Define session update steps after confirm (`lane_status=confirmed`, `flow`, `lane_decision_source`) in `core/skills/sdlc-orchestrator/SKILL.md` and require `br` issue tag `flow:{lane}` when tracker is beads
+- [x] T017 [US3] Replace “pick lane then tag” language in `core/skills/sdlc-orchestrator/SKILL.md` with propose + wait per `specs/005-stable-flow-observability/contracts/lane-proposal-card.md`
+- [x] T018 [P] [US3] Update `core/agents/coordinator.md` lane responsibility to propose/alternatives/wait; forbid writing `flow` without human lane id (including “just do it”)
+- [x] T019 [P] [US3] Update `docs/lanes-and-checkpoints.md` and `docs/reference/pipeline-flows.md` lane decision sections to match propose + explicit confirm
+- [x] T020 [US3] Define session update steps after confirm (`lane_status=confirmed`, `flow`, `lane_decision_source`) in `core/skills/sdlc-orchestrator/SKILL.md` and require `br` issue tag `flow:{lane}` when tracker is beads
 
 **Checkpoint**: US3 lane gate works with US2 session state
 

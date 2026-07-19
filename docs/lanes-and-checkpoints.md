@@ -10,8 +10,8 @@ see_also:
 
 # Lanes & Checkpoints — Practical Guide
 
-A readable guide to **which lane to run**, **what gets written where**, and **how to resume
-work without burning tokens**. For the full spec see
+A readable guide to **which lane to run (propose + confirm)**, **what gets written where**,
+and **how to resume work without burning tokens**. For the full spec see
 [pipeline-flows.md](reference/pipeline-flows.md) and
 [agent-checkpoints.md](reference/agent-checkpoints.md).
 
@@ -94,13 +94,24 @@ pwsh .cursor/skills/checkpoint/scripts/checkpoint.ps1 resume 20260610-offline-ca
 
 ---
 
-## Lanes — pick the cheapest safe one
+## Lanes — propose cheapest safe; human confirms
 
-Think of lanes as **how much SDLC you buy** for a piece of work.
+Think of lanes as **how much SDLC you buy** for a piece of work. The coordinator **proposes**;
+you **dispose** with an explicit lane id. Agents never silently pick or tag `flow:`.
+
+**Spec Kit flow YAML (not lanes):** `.specify/workflows/speckit/workflow.yml` defines the
+bundled Full SDD Cycle (`specify` → review gates → `plan` → `tasks` → `implement`). Your
+lane confirm chooses **which subset of that chain** (plus pipeline phases) runs — it does
+not replace Spec Kit’s YAML, and we do not invent a parallel lane YAML.
 
 ```mermaid
 flowchart TD
-  Start([New work]) --> Q0{Exploration only?}
+  Start([New work]) --> Sess[Session bind]
+  Sess --> Prop[Lane proposal card]
+  Prop --> Wait{You name a lane?}
+  Wait -- no --> Reask[Coordinator re-asks]
+  Wait -- yes --> Confirm[state.json + br flow tag]
+  Confirm --> Q0{Exploration only?}
   Q0 -- yes --> SPIKE[[Spike]]
   Q0 -- no --> Q1{Bug + repro?}
   Q1 -- yes --> FAST[[Fast]]
@@ -113,17 +124,35 @@ flowchart TD
 
 ### Lane cheat sheet
 
-| Lane | Say this when… | Phases | Spec Kit chain | Formal docs in `docs/sdlc/` | Tester? |
-|------|------------------|--------|----------------|-----------------------------|---------|
-| **Spike** | "Should we use X or Y?" — no shipped code yet | 1 → 2-lite → 5-lite | `/speckit.specify` only | No — session only | No |
+| Lane | Say this when… | Phases | Spec Kit `workflow.yml` steps | Formal docs in `docs/sdlc/` | Tester? |
+|------|------------------|--------|-------------------------------|-----------------------------|---------|
+| **Spike** | "Should we use X or Y?" — no shipped code yet | 1 → 2-lite → 5-lite | `specify` only | No — session only | No |
 | **Micro** | One file, typo, config tweak | 7 → 9 → 10 | minimal `specify` → `implement` | No | No (dev tests only) |
-| **Short** | Small refactor, unit-testable, no contract change | 6 → 7 → TL → 9 → 10 | `specify` → `plan` → `tasks` → `implement` → `converge` | Plan + code plan | No |
-| **Fast** | Bug with repro, no API/data change | 1 → 6 → 7 → 8 → 9 → 10 | `specify` → `plan` → `tasks` → `implement` → `converge` | Intake + plan | Yes |
-| **Full** | Feature, API, DB, infra, auth | 1 → 10 | full SDD chain (see below) | Everything | Yes |
+| **Short** | Small refactor, unit-testable, no contract change | 6 → 7 → TL → 9 → 10 | `specify` → `plan` → `tasks` → `implement` (+ converge) | Plan + code plan | No |
+| **Fast** | Bug with repro, no API/data change | 1 → 6 → 7 → 8 → 9 → 10 | same core chain as Short (+ Tester) | Intake + plan | Yes |
+| **Full** | Feature, API, DB, infra, auth | 1 → 10 | full SDD chain + Spec Kit review gates | Everything | Yes |
 
-**Full lane Spec Kit chain:** `constitution → specify → clarify → plan → checklist → tasks → analyze → implement → converge`
+**Full lane Spec Kit chain:** aligns with `workflow.yml` plus pipeline extras:
+`constitution → specify → clarify → plan → checklist → tasks → analyze → implement → converge`
 
-Tag the lane on the tracker issue and in checkpoint `state.json`: `flow: spike|micro|short|fast|full`.
+### Propose + confirm (required)
+
+1. Coordinator shows a **lane proposal card** (recommended + alternatives + rationale +
+   relative cost + risks) — see
+   [`contracts/lane-proposal-card.md`](../specs/005-stable-flow-observability/contracts/lane-proposal-card.md).
+2. Reply with **one of:** `spike` | `micro` | `short` | `fast` | `full`.
+3. “Just do it” without a lane name → coordinator **re-asks**; `lane_status` stays
+   `pending_human_decision`.
+4. After you confirm, session updates and the tracker is tagged:
+
+| Field / action | Value |
+|----------------|-------|
+| `state.json` → `lane_status` | `confirmed` |
+| `state.json` → `flow` | your lane id |
+| `state.json` → `lane_decision_source` | `human_accepted_proposal` or `human_override` |
+| beads (`br`) | tag `flow:{lane}` on the active issue |
+
+Until then, **no** `flow:` on the issue and specialists do not start.
 
 ### Examples
 
@@ -145,7 +174,8 @@ Tag the lane on the tracker issue and in checkpoint `state.json`: `flow: spike|m
 | Fast | Phases 2–5 (formal REQ/SDD) |
 | Full | Nothing |
 
-If you ask for **full** but **short** would do, the coordinator **warns once** — you can override.
+If you ask for **full** but **short** would do, the coordinator **warns once** — reply with
+an explicit lane id to override or accept.
 
 ### Lane → where artifacts go
 
@@ -291,9 +321,11 @@ pwsh $CP view $Session 7 7.3 full --max-chars 8000
 Run SDLC for: per-user API rate limiting
 ```
 
-1. Coordinator creates `SESSION=20260610-rate-limit`, lane `full`, branch `010-rate-limit`.
-2. Phases 1–6 drive `/speckit.*` → `specs/010-rate-limit/{spec,plan,tasks}.md` plus session
-   supplements (INTAKE, REQ, SDD) under `_code_agent/$SESSION/artifacts/sdlc/`.
+1. Coordinator creates `SESSION=20260610-rate-limit`, **proposes** lane `full`, waits for your
+   confirm, then writes `flow` / `br` tag and branch `010-rate-limit`.
+2. Phases 1–6 drive `/speckit.*` (per `.specify/workflows/speckit/workflow.yml` + pipeline
+   extras) → `specs/010-rate-limit/{spec,plan,tasks}.md` plus session supplements (INTAKE,
+   REQ, SDD) under `_code_agent/$SESSION/artifacts/sdlc/`.
 3. Phase 7 — developer runs `/speckit.implement` for one task; code plan to
    `_code_agent/$SESSION/artifacts/tasks/task-142/code-plan.md`, runs `link`, does **not**
    paste plan in chat.
@@ -307,7 +339,7 @@ Run SDLC for: per-user API rate limiting
 Run SDLC for: fix typo in README — micro lane
 ```
 
-1. Session created, lane `micro`.
+1. Session created; if you already named `micro`, that is the confirm; otherwise proposal + wait.
 2. Skip phases 1–6.
 3. Developer: short code plan in session artifacts → fix → dev gate → you approve → PR.
 4. No Tester phase.
@@ -318,7 +350,7 @@ Run SDLC for: fix typo in README — micro lane
 Run SDLC for: spike — should we use Riverpod or Bloc for new module?
 ```
 
-1. Lane `spike` — no Phase 7.
+1. Lane `spike` confirmed — no Phase 7 / no Spec Kit `implement` step.
 2. Coordinator may invoke **`grill-with-docs`** to stress-test options against `CONTEXT.md` and code.
 3. Outputs land in `artifacts/spike/` (options table, recommendation).
 4. You decide: abandon, or open a **new session** as short/full.
@@ -371,7 +403,7 @@ $S gate $SESSION pass dev-gate task-142
 | `agentic-tool` not found | `dotnet tool install -g Agentic.Tool` or set `AI_PIPELINE_HOME` |
 | Manifest `needs_adapt` | Run `.agents adapt` first |
 | Gate scripts missing | `agentic-tool apply` + `sync` |
-| Wrong lane | Say *"switch to short lane"* at intake — coordinator re-scopes |
+| Wrong lane | Say an explicit lane id (*"use short"*) — coordinator updates `flow` after confirm |
 
 ---
 
