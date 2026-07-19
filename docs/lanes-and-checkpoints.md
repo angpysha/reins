@@ -56,10 +56,29 @@ Run SDLC for: add offline cache to the Flutter app
 
 The coordinator will:
 
-1. Pick a lane (or ask you to confirm).
-2. Create a checkpoint session: `_code_agent/20260610-offline-cache/`.
-3. Walk phases, writing artifacts to disk and **paths** in chat.
+1. **Bind a session first** — create or resume `_code_agent/{YYYYMMDD-slug}/` with
+   `state.json` linked to the Spec Kit `feature_directory` (before any specialist).
+2. Propose a lane and wait for your explicit confirm (do not assume `flow`).
+3. Walk phases, writing Spec Kit artifacts under `specs/NNN-slug/` and session supplements
+   under `_code_agent/{session}/artifacts/` — **paths** in chat, not pastes.
 4. Pause at each gate for your approval.
+
+### Session-first bootstrap (mandatory)
+
+| Order | What | Where |
+|-------|------|-------|
+| 1 | Session folder + `state.json` | `_code_agent/{session}/` |
+| 2 | Spec Kit feature (canonical) | `specs/NNN-slug/` + `.specify/feature.json` |
+| 3 | Working SDLC supplements | `_code_agent/{session}/artifacts/sdlc/` |
+| 4 | Published docs | `docs/sdlc/` **only after Phase 9** |
+
+**Never** write the run’s only copy of REQ/SDD/plans straight into `docs/sdlc/` while the
+pipeline is in progress. Spec Kit files are canonical; the session holds runtime state
+(`lane_status`, phase, checkpoints). Twin ids: session `feature_directory` ↔ Spec Kit path;
+latest session for a feature = matching `feature_directory` with newest `state.json` mtime.
+
+Minimum `state.json` shape: see
+[`contracts/session-state.schema.md`](../specs/005-stable-flow-observability/contracts/session-state.schema.md).
 
 To resume later:
 
@@ -159,9 +178,10 @@ They do **not** replace:
 
 ```text
 _code_agent/{YYYYMMDD-slug}/
-  state.json              # lane, phase, step, next_action, artifacts_index
+  state.json              # Spec Kit bind + lane/phase (see session-state.schema.md)
   events.jsonl            # audit trail (append-only)
   artifacts/              # YOUR FILES — code plans, gate logs, spike notes
+    sdlc/                 # working REQ/SDD supplements (not docs/sdlc/ yet)
     tasks/{task-id}/code-plan.md
     spike/
     gates/
@@ -172,6 +192,11 @@ _code_agent/{YYYYMMDD-slug}/
 ```
 
 Session name example: `20260610-offline-cache` (date + short slug).
+
+**Checkpoint CLI vs Spec Kit fields:** `agentic-tool checkpoint` owns step/gate/artifact
+commands; the coordinator writes Spec Kit bind fields into `state.json` at session start
+(document-only — no extra CLI subcommand required). See
+[agent-checkpoints.md](reference/agent-checkpoints.md).
 
 ### The golden rule (tokens)
 
@@ -304,12 +329,12 @@ Run SDLC for: spike — should we use Riverpod or Bloc for new module?
 
 | Moment | Checkpoint action | Artifact path |
 |--------|-------------------|---------------|
-| Session start | `state.json` created with `lane` | — |
+| Session start | Create/resume session; write Spec Kit bind fields in `state.json` | — |
 | Phase 7.3 done | `link` + `done` | `artifacts/tasks/{id}/code-plan.md` |
 | Dev gate | `save` + `gate pass` | `artifacts/gates/dev.log` |
 | Test gate | `save` + `gate pass` | `artifacts/gates/test.log` |
 | Spike complete | `save` / Write tool | `artifacts/spike/recommendation.md` |
-| Resume | `resume` | reads index only |
+| Resume | `resume` | reads index + bind fields |
 
 ---
 

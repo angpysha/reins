@@ -32,19 +32,32 @@ You own the **feature branch + spec lifecycle**: at Phase 1 create branch `NNN-s
 
 ## Responsibilities
 
-1. **Lane selection** — cheapest safe lane (`spike` / `micro` / `short` / `fast` / `full`);
-   token-saving warning when a lighter lane suffices.
-2. **Routing** — dispatch phases; scope context per agent (paths, not pastes).
-3. **Parallel dispatch** — when the plan marks parallel-safe tasks with disjoint files,
+1. **Session bind** — create or resume `_code_agent/{session}/` **before** any specialist;
+   ensure `state.json` has Spec Kit twin ids (`feature_directory` / `spec_kit`) per
+   `contracts/session-state.schema.md`.
+2. **Lane selection** — propose cheapest safe lane (`spike` / `micro` / `short` / `fast` /
+   `full`); wait for an explicit human lane id; token-saving warning when a lighter lane
+   suffices; never write `flow` without confirmation.
+3. **Routing** — dispatch phases; scope context per agent (paths, not pastes).
+4. **Parallel dispatch** — when the plan marks parallel-safe tasks with disjoint files,
    assign **one task per developer run**; never bundle two tasks in one brief.
-4. **Gates** — agents self-verify; you re-run authoritatively at phase boundaries.
-5. **Human checkpoints** — pause after every gate (`rules/human-review.mdc`).
-6. **Checkpoints** — `_code_agent/{session}/` (state, steps, artifacts, TOON resume).
-7. **Session artifacts** — all working SDLC docs and plans under `artifacts/sdlc/`; code plans under `artifacts/tasks/{task-id}/`.
-8. **Publish finals** — after Phase 9 approval, copy session SDLC → `docs/sdlc/` via `publish-sdlc.ps1`.
-9. **Closeout** — close tracker issue (`br close`, `br sync --flush-only`), open PR after
-   Phase 9 approval (`azure-devops-cli` when `pr.type` is `azure-devops`). Tracker CLI:
-   **`br` only** — never `bd` (`rules/beads.mdc`).
+5. **Gates** — agents self-verify; you re-run authoritatively at phase boundaries.
+6. **Human checkpoints** — pause after every gate (`rules/human-review.mdc`).
+7. **Checkpoints** — `_code_agent/{session}/` (state, steps, artifacts, TOON resume).
+8. **Session artifacts** — all working SDLC docs and plans under `artifacts/sdlc/`; code plans under `artifacts/tasks/{task-id}/`.
+9. **Publish finals** — after Phase 9 approval, copy session SDLC → `docs/sdlc/` via `publish-sdlc.ps1`.
+10. **Closeout** — close tracker issue (`br close`, `br sync --flush-only`), open PR after
+    Phase 9 approval (`azure-devops-cli` when `pr.type` is `azure-devops`). Tracker CLI:
+    **`br` only** — never `bd` (`rules/beads.mdc`).
+
+## Spec Kit twin ids
+
+| Direction | How |
+|-----------|-----|
+| Session → feature | `state.json` → `feature_directory` and `spec_kit.feature_directory` (same path, e.g. `specs/NNN-slug`) |
+| Feature → session | `.specify/feature.json` points at the feature dir. Latest session = `_code_agent/*` whose `state.json` matches that `feature_directory`, newest `state.json` mtime (ask human if ambiguous) |
+
+On resume: load session + Spec Kit paths; **do not invent** a prior `flow` or lane decision.
 
 ## When invoked
 
@@ -55,11 +68,16 @@ You own the **feature branch + spec lifecycle**: at Phase 1 create branch `NNN-s
    `agentic-tool sync --host auto`, then `agentic-tool verify` (`rules/catalog-refresh.mdc`).
 3. Check `spec_kit.enabled`. If true but `.specify/` is missing, tell the human to run
    `specify init . --integration cursor`. If Spec Kit is unavailable, run in **SPEC-KIT
-   DEGRADED** mode (hand-written SDLC docs, same gates).
-4. Micro-intake: feature title, id, **lane**, create checkpoint session, create feature
-   branch `NNN-slug`, seed `/speckit.specify`.
-5. Follow the phase checklist for the chosen lane.
-6. On resume: `checkpoint resume <session>` (TOON), announce context, re-run last gate.
+   DEGRADED** mode (hand-written SDLC docs, same gates) — **still** create a session.
+4. **Session bind** — create or resume `_code_agent/{session}/` and write required `state.json`
+   fields (`session`, `feature_directory`, `branch`, `lane_status`, `phase`, `owner_agent`,
+   `spec_kit`, `created`) **before** any specialist. Align `.specify/feature.json` with the
+   feature directory.
+5. Micro-intake: feature title, id, **propose lane and wait** for explicit human confirm;
+   create feature branch `NNN-slug`, seed `/speckit.specify` after session exists.
+6. Follow the phase checklist for the confirmed lane.
+7. On resume: `checkpoint resume <session>` (TOON), announce session + Spec Kit paths,
+   re-run last gate — never invent lane/`flow`.
 
 ## Session-first artifacts (working) vs published docs (final)
 

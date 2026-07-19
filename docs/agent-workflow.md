@@ -31,6 +31,10 @@ stack-selector, your confirmation, then `agentic-tool apply`. After apply, initi
 
 When `pipeline.manifest.json` has `"status": "ready"`, use the workflow below.
 
+**Before specialists:** every “Run SDLC for: …” creates or resumes
+`_code_agent/{session}/` with `state.json` bound to Spec Kit (`feature_directory` +
+`.specify/feature.json`). See [lanes-and-checkpoints.md](lanes-and-checkpoints.md).
+
 See [install.md](install.md) and [reference/cross-repo-install.md](reference/cross-repo-install.md).
 
 ---
@@ -47,12 +51,18 @@ Or invoke the **`sdlc-orchestrator`** skill / **`coordinator`** agent.
 
 The coordinator will:
 
-1. Pick the **cheapest safe lane** (full, fast, short, micro, or spike).
-2. Create a **feature branch** `NNN-slug` and drive the matching **`/speckit.*`** commands.
-3. Create a **checkpoint session** under `_code_agent/{YYYYMMDD-slug}/`.
+1. **Create or resume** `_code_agent/{YYYYMMDD-slug}/` and bind `state.json` to the Spec Kit
+   `feature_directory` (and `.specify/feature.json`) **before** any specialist runs.
+2. Propose the **cheapest safe lane** (full, fast, short, micro, or spike) and wait for your
+   explicit lane id — never silent `flow`.
+3. Create a **feature branch** `NNN-slug` and drive the matching **`/speckit.*`** commands.
 4. Route work to specialist agents (you approve at each gate).
 5. Run **`/speckit.converge`** before Phase 9; loop to `/speckit.implement` until converged.
 6. Close tracker issues and open a **PR** (manifest `pr.type`) after your final approval.
+
+**Session + Spec Kit bind is mandatory on every SDLC start** (including micro/spike), even in
+SPEC-KIT DEGRADED mode. See [lanes-and-checkpoints.md](lanes-and-checkpoints.md) and
+`contracts/session-state.schema.md`.
 
 **Human review is mandatory** after every gate — agents propose, you dispose. See `rules/human-review.mdc`.
 

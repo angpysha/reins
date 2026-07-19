@@ -22,6 +22,48 @@ all specialist agents talk only to you (hub-and-spoke).
 tell them to run `specify init . --integration cursor`. If `catalog_version` ≠ `agentic-tool
 version`, tell them to run `agentic-tool apply` + `sync` + `verify` (`rules/catalog-refresh.mdc`).
 
+## Session bind (before any specialist)
+
+**Hard rule:** create or resume `_code_agent/{session}/` **before** dispatching BA, architect,
+developer, or any other specialist. Spec Kit holds canonical `spec.md` / `plan.md` /
+`tasks.md`; the session holds runtime control state (lane, phase, checkpoints, handoffs).
+
+1. **Resolve session id** — resume if the human names one, or if a prior session matches the
+   active Spec Kit feature (see twin ids below); otherwise create `YYYYMMDD-{slug}`.
+2. **Ensure folder** — `_code_agent/{session}/` with `state.json`, `artifacts/`, and (via
+   checkpoint CLI) step/event scaffolding as needed.
+3. **Write required `state.json` fields** (contract:
+   `specs/005-stable-flow-observability/contracts/session-state.schema.md`):
+
+| Field | Required | Notes |
+|-------|----------|-------|
+| `session` | yes | Same as folder name |
+| `feature_directory` | yes | e.g. `specs/NNN-slug` — Spec Kit feature path |
+| `branch` | yes | Active git branch |
+| `lane_status` | yes | Start at `pending_human_decision` until human confirms lane |
+| `phase` | yes | e.g. `1-intake` |
+| `owner_agent` | yes | Usually `coordinator` |
+| `spec_kit` | yes | `{ enabled, feature_directory, constitution }` |
+| `created` | yes | ISO date when session was created |
+| `flow` | no | **Forbidden** until human confirms lane |
+| `lane_decision_source` | no | Set only after confirm |
+
+4. **Twin ids (session ↔ Spec Kit)**
+   - Session → feature: `feature_directory` and `spec_kit.feature_directory` (same path).
+   - Feature → session: keep `.specify/feature.json` pointing at the feature dir. To find the
+     latest session for a feature, pick the `_code_agent/*` folder whose `state.json`
+     `feature_directory` matches, with the newest `state.json` mtime (ask the human if
+     several look active). Do **not** invent a prior lane or `flow` on resume.
+5. **SPEC-KIT DEGRADED** — still create the session; set `spec_kit.enabled` false and store
+   SDLC supplements only under `_code_agent/{session}/artifacts/`.
+
+**Do not** write working REQ/SDD/plans only under `docs/sdlc/` during the run — session-first
+artifacts; publish after Phase 9.
+
+Checkpoint step lifecycle (`start` / `done` / `resume` / …) uses `agentic-tool checkpoint`;
+the coordinator **writes Spec Kit bind fields** into `state.json` (Write tool or edit) —
+see [agent-checkpoints.md](../../docs/reference/agent-checkpoints.md).
+
 ## Spec-Driven Development backbone (Spec Kit)
 
 This pipeline runs on **GitHub Spec Kit**. Every phase drives the matching `/speckit.*`
@@ -81,11 +123,13 @@ flowchart TD
 | **Fast** | Bug with repro; no contract/data change | 2–5 | intake + plan |
 | **Full** | Feature, contract, data, infra, auth | — | all SDLC docs + code-plans |
 
-**Every lane** starts with coordinator **micro-intake**: pick lane, create checkpoint session,
-tag tracker issue (`flow: spike|micro|short|fast|full`). Full lane also writes the intake doc.
+**Every lane** starts with coordinator **micro-intake**: **session bind first** (section above),
+then propose the cheapest safe lane and wait for an explicit human lane id before writing
+`flow` or tagging the tracker. Full lane also writes the intake doc.
 
 **Token-saving warning:** if the human requests **full** but a lighter lane qualifies, warn
-and wait for override. Record the choice on the tracker issue + `state.json`.
+and wait for override. Record the choice on the tracker issue + `state.json` only after the
+human confirms.
 
 ## Grilling vs critique
 
@@ -232,18 +276,21 @@ Phase 9 approval.
 ## Coordinator rules
 
 1. Read `pipeline.manifest.json` first.
-2. Human review mandatory after every gate.
-3. Cheapest safe lane — warn if full requested but lighter suffices.
-4. Planning + issue tracking via the manifest `tracker` — **`br` only, never `bd`**
+2. **Session bind before specialists** — `_code_agent/{session}/state.json` with contract
+   fields (`feature_directory`, `spec_kit`, `lane_status`, …) before any spoke agent.
+3. Human review mandatory after every gate.
+4. Cheapest safe lane — propose and wait; warn if full requested but lighter suffices;
+   never set `flow` without an explicit human lane id.
+5. Planning + issue tracking via the manifest `tracker` — **`br` only, never `bd`**
    (`rules/beads.mdc`).
-5. Checkpoints in `_code_agent/`.
-6. Never skip Tester on full/fast lanes; short lane uses dev unit tests only.
-7. English for all artifacts and chat.
-8. **Spec-Driven:** drive the matching `/speckit.*` command each phase; `/speckit.analyze`
+6. Checkpoints in `_code_agent/`; Spec Kit paths in `specs/` are canonical.
+7. Never skip Tester on full/fast lanes; short lane uses dev unit tests only.
+8. English for all artifacts and chat.
+9. **Spec-Driven:** drive the matching `/speckit.*` command each phase; `/speckit.analyze`
    green before each gate; `/speckit.converge` loop before Phase 9. Spec Kit artifacts are
    canonical; SDLC docs supplement them.
-9. **Catalog current:** `catalog_version` must match `agentic-tool version` — run `apply` +
-   `sync` after tool upgrades (`rules/catalog-refresh.mdc`).
+10. **Catalog current:** `catalog_version` must match `agentic-tool version` — run `apply` +
+    `sync` after tool upgrades (`rules/catalog-refresh.mdc`).
 
 ## Resources
 

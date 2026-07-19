@@ -82,22 +82,53 @@ why those commands emit TOON while writes stay JSON.
 
 ### `state.json` (current snapshot — overwritten each update)
 
+**Slice-1 Spec Kit bind fields** (required at SDLC start — see
+`specs/005-stable-flow-observability/contracts/session-state.schema.md`):
+
 ```json
 {
-  "session_code": "20260610-rate-limiting",
-  "linked_req": "REQ-0006",
+  "session": "20260610-rate-limiting",
+  "feature_directory": "specs/010-rate-limit",
+  "branch": "010-rate-limit",
+  "lane_status": "pending_human_decision",
+  "phase": "1-intake",
+  "owner_agent": "coordinator",
+  "spec_kit": {
+    "enabled": true,
+    "feature_directory": "specs/010-rate-limit",
+    "constitution": ".specify/memory/constitution.md"
+  },
+  "created": "2026-06-10",
   "title": "Per-token publish rate limiting",
-  "lane": "full",
-  "current_phase": "7",
-  "current_step": "7.5",
+  "current_step": null,
   "status": "in_progress",
-  "active_task": "task-142",
-  "next_action": "Finish unit tests for RateLimitService, then run dev gate",
+  "active_task": null,
+  "next_action": "Await human lane confirm",
   "updated_at": "2026-06-10T16:30:00Z"
 }
 ```
 
+After human lane confirm, also set `lane_status`, `flow`, and `lane_decision_source`
+(never set `flow` without confirmation). Checkpoint step commands may also maintain
+legacy keys (`session_code`, `lane`, `current_phase`, `linked_req`) — keep them in sync
+with the contract fields when both are present.
+
 `status` ∈ `in_progress | blocked | awaiting_review | done`.
+
+### Spec Kit bind vs checkpoint CLI (document-only — no new Checkpoint.fs API)
+
+**Decision for 005 US2:** keep `Checkpoint.fs` as-is. The CLI already creates the session
+folder, initializes a baseline `state.json`, updates phase/step on `start`/`done`, and
+surfaces the full JSON on `resume` (including any fields the coordinator wrote).
+
+| Concern | Who writes it |
+|---------|----------------|
+| Spec Kit twin ids (`feature_directory`, `spec_kit`, `branch`, `lane_status`, `created`, …) | **Coordinator** — Write/edit `state.json` at session bind (playbook) |
+| Step lifecycle (`start` / `done` / `gate` / `link` / …) | **`agentic-tool checkpoint`** |
+| Resume projection | `checkpoint resume` reads whatever is in `state.json` |
+
+Do **not** rely on `checkpoint start` alone for Spec Kit bind — after ensuring the session
+exists, the coordinator must set the contract fields before specialist dispatch.
 
 ### `steps/{phase}/{step}/step.json`
 

@@ -80,11 +80,11 @@ Repo root: `src/Agentic.Tool/`, `scripts/`, `core/`, `docs/`, `specs/005-stable-
 
 ### Implementation for User Story 2
 
-- [ ] T012 [US2] Update `core/skills/sdlc-orchestrator/SKILL.md` preflight: create or resume `_code_agent/{session}/` **before** specialist dispatch; require `state.json` fields from `contracts/session-state.schema.md`
-- [ ] T013 [P] [US2] Update `core/agents/coordinator.md` responsibilities to mandate session bind + Spec Kit `feature_directory` / `.specify/feature.json` twin-id behavior (latest session discovery rule from contract)
-- [ ] T014 [US2] Add short session bootstrap guidance to `docs/lanes-and-checkpoints.md` (session-first; Spec Kit canonical; no write-only-to-`docs/sdlc` during run)
-- [ ] T015 [P] [US2] Align `docs/agent-workflow.md` bootstrap/SDLC start section with mandatory session + Spec Kit bind
-- [ ] T016 [US2] Optionally extend `src/Agentic.Tool/Checkpoint.fs` or document-only CLI usage so `agentic-tool checkpoint` flows can write/read the new `state.json` fields (prefer minimal change; document if CLI already sufficient)
+- [x] T012 [US2] Update `core/skills/sdlc-orchestrator/SKILL.md` preflight: create or resume `_code_agent/{session}/` **before** specialist dispatch; require `state.json` fields from `contracts/session-state.schema.md`
+- [x] T013 [P] [US2] Update `core/agents/coordinator.md` responsibilities to mandate session bind + Spec Kit `feature_directory` / `.specify/feature.json` twin-id behavior (latest session discovery rule from contract)
+- [x] T014 [US2] Add short session bootstrap guidance to `docs/lanes-and-checkpoints.md` (session-first; Spec Kit canonical; no write-only-to-`docs/sdlc` during run)
+- [x] T015 [P] [US2] Align `docs/agent-workflow.md` bootstrap/SDLC start section with mandatory session + Spec Kit bind
+- [x] T016 [US2] Optionally extend `src/Agentic.Tool/Checkpoint.fs` or document-only CLI usage so `agentic-tool checkpoint` flows can write/read the new `state.json` fields (prefer minimal change; document if CLI already sufficient)
 
 **Checkpoint**: US2 playbook + docs enforce session↔Spec Kit without US3 lane confirm yet
 
