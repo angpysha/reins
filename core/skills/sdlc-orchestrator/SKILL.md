@@ -18,14 +18,41 @@ Entry: **"Run SDLC for: {feature}"** or **`/sdlc {feature}`**. You are the **coo
 all specialist agents talk only to you (hub-and-spoke).
 
 **First action:** read `pipeline.manifest.json`. If `status != ready`, tell the human to run
-`agentic-tool install` then `.agents adapt`.
+`agentic-tool install` then `.agents adapt`. If `spec_kit.enabled` and `.specify/` is missing,
+tell them to run `specify init . --integration cursor`. If `catalog_version` ≠ `agentic-tool
+version`, tell them to run `agentic-tool apply` + `sync` + `verify` (`rules/catalog-refresh.mdc`).
+
+## Spec-Driven Development backbone (Spec Kit)
+
+This pipeline runs on **GitHub Spec Kit**. Every phase drives the matching `/speckit.*`
+command; `spec.md` / `plan.md` / `tasks.md` and the constitution are **canonical**. Full
+playbook: [spec-kit skill](../spec-kit/SKILL.md); always-on `rules/spec-kit.mdc`.
+
+| Phase | `/speckit` command | Canonical artifact |
+|-------|--------------------|--------------------|
+| adapt / intake | `constitution` | `.specify/memory/constitution.md` |
+| 1 Intake | branch `NNN-slug` + seed `specify` | `specs/NNN-slug/spec.md` |
+| 2 Grilling | `clarify` | `spec.md` |
+| 4 Requirements | `specify` | `spec.md` (+ REQ supplement) |
+| 5 Design | `plan` + `checklist` | `plan.md` (+ SDD/TDD/ADR/contracts) |
+| 6 Planning | `tasks` → `analyze` → `taskstoissues` | `tasks.md` (+ IMPLEMENTATION-PLAN) |
+| 7 Implementation | `implement` (one task) | code |
+| 8 Testing | re-run `analyze` | TEST report |
+| 8→9 Convergence | `converge` (loop to `implement`) | appended tasks until converged |
+
+**Gate coupling:** `/speckit.analyze` (and `/speckit.checklist`) run **before** the matching
+pipeline gate script as a machine pre-check. A gate never passes on a red `analyze`. Our
+gate scripts remain authoritative. If Spec Kit is unavailable, announce **SPEC-KIT DEGRADED**
+and fall back to hand-written SDLC docs with the same gates.
 
 ## Communication model
 
 - **No peer links** between specialist agents. Route work, collect artifacts, run gates.
 - **Context scoping:** hand each agent a minimal brief (paths from `artifacts.json`, not
-  full chat history). Bulky content goes to `_code_agent/{session}/artifacts/` via
-  `checkpoint save` / `link` — never paste code plans or gate logs in chat.
+  full chat history). For codebase discovery use **`code-search`** skill: mcp-codebase-search
+  MCP first, then graphify, then Grep/Glob/Read. Bulky content goes to
+  `_code_agent/{session}/artifacts/` via `checkpoint save` / `link` — never paste code
+  plans or gate logs in chat.
 - **Checkpoints:** write `_code_agent/{YYYYMMDD-slug}/` on every step boundary. Resume with
   `checkpoint resume` (TOON + artifacts index); `read --max-chars` only when needed.
 
@@ -207,10 +234,16 @@ Phase 9 approval.
 1. Read `pipeline.manifest.json` first.
 2. Human review mandatory after every gate.
 3. Cheapest safe lane — warn if full requested but lighter suffices.
-4. Planning + issue tracking via the manifest `tracker`.
+4. Planning + issue tracking via the manifest `tracker` — **`br` only, never `bd`**
+   (`rules/beads.mdc`).
 5. Checkpoints in `_code_agent/`.
 6. Never skip Tester on full/fast lanes; short lane uses dev unit tests only.
 7. English for all artifacts and chat.
+8. **Spec-Driven:** drive the matching `/speckit.*` command each phase; `/speckit.analyze`
+   green before each gate; `/speckit.converge` loop before Phase 9. Spec Kit artifacts are
+   canonical; SDLC docs supplement them.
+9. **Catalog current:** `catalog_version` must match `agentic-tool version` — run `apply` +
+   `sync` after tool upgrades (`rules/catalog-refresh.mdc`).
 
 ## Resources
 

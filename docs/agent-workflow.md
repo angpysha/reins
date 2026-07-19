@@ -1,8 +1,11 @@
-# Agent Workflow — DartPubRepo SDLC
+# Agent Workflow — Universal SDLC Pipeline
 
-How to run features and changes through the **10-phase, coordinator-led** agent pipeline in Cursor (or any agent that reads `AGENTS.md`).
+How to run features and changes through the **10-phase, Spec-Driven, coordinator-led** agent
+pipeline in Cursor (or any agent that reads `AGENTS.md`).
 
-**Canonical design:** [pipeline-refactor.mdc](pipeline-refactor.mdc) · **Checkpoints:** [agent-checkpoints.mdc](agent-checkpoints.mdc) · **Code style:** [dotnet-code-style.mdc](dotnet-code-style.mdc)
+**Spec-Driven backbone:** [GitHub Spec Kit](https://github.github.com/spec-kit/) — every phase
+drives a `/speckit.*` command; `spec.md` / `plan.md` / `tasks.md` are canonical. Playbook:
+`skills/spec-kit/SKILL.md` · **Checkpoints:** [reference/agent-checkpoints.md](reference/agent-checkpoints.md)
 
 ---
 
@@ -16,13 +19,15 @@ cd /path/to/target-repo
 agentic-tool install --host auto
 ```
 
-Then in agent chat (**graphify runs first** inside adapt):
+Then in agent chat:
 
 ```text
 Run .agents adapt
 ```
 
-Adapt runs stack-selector, gets your confirmation, then `agentic-tool apply` extracts the catalog.
+Adapt runs **project-intake** (greenfield `PROJECT.md`), **code-search** (MCP → graphify),
+stack-selector, your confirmation, then `agentic-tool apply`. After apply, initialize
+**Spec Kit** and seed `/speckit.constitution` from `PROJECT.md` (see [install.md](install.md)).
 
 When `pipeline.manifest.json` has `"status": "ready"`, use the workflow below.
 
@@ -42,12 +47,14 @@ Or invoke the **`sdlc-orchestrator`** skill / **`coordinator`** agent.
 
 The coordinator will:
 
-1. Pick the **cheapest safe lane** (full, fast, or short).
-2. Create a **checkpoint session** under `_code_agent/{YYYYMMDD-slug}/`.
-3. Route work to specialist agents (you approve at each gate).
-4. Close beads issues and open an **Azure DevOps PR** after your final approval.
+1. Pick the **cheapest safe lane** (full, fast, short, micro, or spike).
+2. Create a **feature branch** `NNN-slug` and drive the matching **`/speckit.*`** commands.
+3. Create a **checkpoint session** under `_code_agent/{YYYYMMDD-slug}/`.
+4. Route work to specialist agents (you approve at each gate).
+5. Run **`/speckit.converge`** before Phase 9; loop to `/speckit.implement` until converged.
+6. Close tracker issues and open a **PR** (manifest `pr.type`) after your final approval.
 
-**Human review is mandatory** after every gate — agents propose, you dispose. See [.cursor/rules/human-review.mdc](../.cursor/rules/human-review.mdc).
+**Human review is mandatory** after every gate — agents propose, you dispose. See `rules/human-review.mdc`.
 
 ---
 
@@ -115,32 +122,35 @@ flowchart LR
   P9 --> P10[10 PR]
 ```
 
-| # | Phase | Who | You get |
-|---|-------|-----|---------|
-| 1 | **Intake** | Coordinator | `INTAKE-NNNN.md`, lane, checkpoint session |
-| 2 | **Business grilling** | BA | Edge cases + **all functional options** per behavior (chosen + rejected) |
-| 3 | **PO check** *(optional)* | You + coordinator | Go / no-go |
-| 4 | **Requirements** | BA | `REQ-NNNN-*.md` + mermaid diagram |
-| 5 | **Design** | Architect | SDD, TDD, optional ADR + mermaid |
-| 6 | **Planning** | Team Lead + DevOps | `br` tasks, implementation plan, infra, open technical questions |
-| 7 | **Implementation** | Developer | Code (steps 7.1–7.9) + TL code review |
-| 8 | **Testing** | Tester | Adversarial tests + `TEST-NNNN-*.md` |
-| 8.5 | **Security** *(if auth/storage)* | Security reviewer | Sign-off or findings |
-| 9 | **Review** | You + tech-writer | Docs/OpenAPI sync; final approval |
-| 10 | **Closeout & PR** | Coordinator | `br` close, sync, Azure DevOps PR |
+| # | Phase | Who | Spec Kit | You get |
+|---|-------|-----|----------|---------|
+| 1 | **Intake** | Coordinator | branch `NNN-slug` + seed `/speckit.specify` | `INTAKE-NNNN.md`, lane, checkpoint session, `specs/NNN-slug/` |
+| 2 | **Business grilling** | BA | `/speckit.clarify` | Edge cases + **all functional options** per behavior (chosen + rejected); updates `spec.md` |
+| 3 | **PO check** *(optional)* | You + coordinator | — | Go / no-go |
+| 4 | **Requirements** | BA | `/speckit.specify` (finalize) | `spec.md` (canonical) + `REQ-NNNN-*.md` supplement + mermaid |
+| 5 | **Design** | Architect | `/speckit.plan` + `/speckit.checklist` | `plan.md` (canonical) + SDD, TDD, optional ADR + mermaid |
+| 6 | **Planning** | Team Lead + DevOps | `/speckit.tasks` → `/speckit.analyze` → `/speckit.taskstoissues` | `tasks.md` (canonical) + `br` tasks, implementation plan, infra |
+| 7 | **Implementation** | Developer | `/speckit.implement` (one task) | Code (steps 7.1–7.9) + TL code review |
+| 8 | **Testing** | Tester | `/speckit.analyze` + `/speckit.converge` | Adversarial tests + `TEST-NNNN-*.md` |
+| 8.5 | **Security** *(if auth/storage)* | Security reviewer | — | Sign-off or findings |
+| 9 | **Review** | You + tech-writer | — (after `/speckit.converge` green) | Docs/OpenAPI sync; final approval |
+| 10 | **Closeout & PR** | Coordinator | — | `br` close, sync, Azure DevOps PR |
 
-**Pattern at every step:** artifact → gate script PASS → **your approval** → next phase.
+**Pattern at every step:** `/speckit.*` command → artifact → `/speckit.analyze` or `/speckit.checklist` (pre-check) → gate script PASS → **your approval** → next phase.
+
+The **constitution** (`.specify/memory/constitution.md`, seeded from `PROJECT.md` via
+`/speckit.constitution` during adapt) is enforced across all phases.
 
 ### Grilling vs critique
 
-| Stage | Type | Who |
-|-------|------|-----|
-| Phase 2 | **Grill** — edge cases + functional options | `ba-analyst` |
-| Phase 5 | **Grill** — design alternatives | `architect` |
-| Phase 6 | **Critique** — plan + DoR | `team-lead` + human |
-| Phase 7.1–7.3 | **Grill** — code plan + mermaid (session artifact) | `developer` |
-| Phase 7→8 | **Critique** — code review | `team-lead` |
-| Phase 8 | **Critique** — adversarial tests | `tester` |
+| Stage | Type | Who | Spec Kit |
+|-------|------|-----|----------|
+| Phase 2 | **Grill** — edge cases + functional options | `ba-analyst` | `/speckit.clarify` |
+| Phase 5 | **Grill** — design alternatives | `architect` | `/speckit.plan` |
+| Phase 6 | **Critique** — plan + DoR | `team-lead` + human | `/speckit.analyze` before gate |
+| Phase 7.1–7.3 | **Grill** — code plan + mermaid (session artifact) | `developer` | reads `tasks.md` |
+| Phase 7→8 | **Critique** — code review | `team-lead` | — |
+| Phase 8 | **Critique** — adversarial tests | `tester` | `/speckit.analyze`, `/speckit.converge` |
 
 Business grilling (Phase 2) and technical critique (Phase 6+) are **never mixed**.
 
@@ -203,7 +213,8 @@ Code must follow [dotnet-code-style.mdc](dotnet-code-style.mdc).
 
 ## Planning with beads (`br`)
 
-Work items live in **beads_rust**, not in checkpoints:
+Work items live in **beads_rust** (`br`), not in checkpoints. **Never use `bd`** — legacy CLI;
+hard lock: `rules/beads.mdc`.
 
 ```bash
 bv --robot-triage          # what to work on next
@@ -251,22 +262,23 @@ Then tell the coordinator: *"Resume session `20260609-your-slug`"* — it reads 
 
 ## Gate scripts
 
-Run from repo root. **Do not advance if exit code ≠ 0.**
+Run from repo root. **Before each gate**, run the matching `/speckit.analyze` or
+`/speckit.checklist` — a gate never passes on a red analyze. **Do not advance if exit code ≠ 0.**
 
 ```powershell
-# After requirements (Phase 4)
+# After requirements (Phase 4) — run /speckit.analyze first
 pwsh .cursor/skills/sdlc-orchestrator/scripts/validate-requirements.ps1 docs/sdlc/requirements/REQ-NNNN-slug.md
 
-# After design (Phase 5)
+# After design (Phase 5) — run /speckit.checklist first
 pwsh .cursor/skills/sdlc-orchestrator/scripts/validate-design.ps1 NNNN
 
-# After planning (Phase 6)
+# After planning (Phase 6) — run /speckit.analyze first
 pwsh .cursor/skills/sdlc-orchestrator/scripts/validate-tasks.ps1 NNNN
 
 # After implementation (Phase 7)
 pwsh .cursor/skills/sdlc-orchestrator/scripts/run-dev-gate.ps1
 
-# After testing (Phase 8)
+# After testing (Phase 8) — run /speckit.converge before Phase 9
 pwsh .cursor/skills/sdlc-orchestrator/scripts/run-test-gate.ps1
 ```
 
@@ -274,17 +286,24 @@ Agents self-check; the **coordinator re-runs** the gate authoritatively before a
 
 ---
 
-## Artifacts & templates
+## Artifacts — three layers
 
-| Output | Path | Template |
-|--------|------|----------|
-| Intake | `docs/sdlc/requirements/INTAKE-NNNN.md` | `templates/intake.md` |
-| Requirements | `docs/sdlc/requirements/REQ-NNNN-*.md` | `templates/requirements.md` |
-| Design | `docs/sdlc/design/SDD-NNNN-*.md`, `TDD-NNNN-*.md` | `templates/sdd.md`, `tdd.md` |
-| Plan | `docs/sdlc/design/IMPLEMENTATION-PLAN-NNNN.md` | `templates/task-brief.md` |
-| Tests | `docs/sdlc/test-reports/TEST-NNNN-*.md` | `templates/test-plan.md` |
-| Edge cases | (section in REQ / grilling) | `templates/edge-case-checklist.md` |
-| Traceability | (in plan + TEST report) | `templates/traceability-matrix.md` |
+| Layer | Path | Role |
+|-------|------|------|
+| **Spec Kit (canonical)** | `specs/NNN-slug/{spec,plan,tasks}.md` | SDD backbone — keyed to feature git branch |
+| **Session (working)** | `_code_agent/{session}/artifacts/sdlc/…` | REQ/SDD/TDD supplements, code plans, gate logs |
+| **Published (final)** | `docs/sdlc/…` | After Phase 9 approval (`publish-sdlc.ps1`) |
+
+Constitution: `.specify/memory/constitution.md` (long-lived, from `PROJECT.md`).
+
+| Output | Spec Kit | Session supplement | Template |
+|--------|----------|-------------------|----------|
+| Constitution | `.specify/memory/constitution.md` | — | from `PROJECT.md` |
+| Requirements | `specs/NNN-slug/spec.md` | `artifacts/sdlc/requirements/REQ-NNNN-*.md` | `templates/requirements.md` |
+| Design | `specs/NNN-slug/plan.md` | `artifacts/sdlc/design/SDD-NNNN-*.md`, `TDD-NNNN-*.md` | `templates/sdd.md`, `tdd.md` |
+| Plan / tasks | `specs/NNN-slug/tasks.md` | `artifacts/sdlc/design/IMPLEMENTATION-PLAN-NNNN.md` | `templates/task-brief.md` |
+| Tests | — | `artifacts/sdlc/test-reports/TEST-NNNN-*.md` | `templates/test-plan.md` |
+| Intake | — | `artifacts/sdlc/requirements/INTAKE-NNNN.md` | `templates/intake.md` |
 
 Index: [docs/sdlc/README.md](sdlc/README.md)
 
@@ -334,7 +353,11 @@ Definitions: [.cursor/agents/](../.cursor/agents/) · Index: [AGENTS.md](../AGEN
 | Skill | When |
 |-------|------|
 | `sdlc-orchestrator` | Full coordinator playbook |
+| `spec-kit` | Spec-Driven Development backbone (`/speckit.*` commands) |
+| `code-search` | Codebase discovery (MCP → graphify → default); Dedupe Ticket |
+| `api-local-test` | Local backend API smoke tests via mcp2cli |
 | `checkpoint` | Read/write `_code_agent/` sessions |
+| `grill-with-docs` | Structured grilling + glossary/ADRs |
 | `run-unit-tests` | Unit + contract tests |
 | `run-integration-tests` | `--all` with Postgres + Azurite |
 | `ef-migration` | Script EF migrations (apply needs approval) |
@@ -402,13 +425,14 @@ Resume SDLC session 20260609-rate-limiting
 5. **Never commit secrets** — keys, tokens, real connection strings.
 6. **Checkpoints + tracker** — use both; don't duplicate issue state into `_code_agent/`.
 7. **Grill in Phase 2/5/7.1** — critique in plan review, code review, testing.
+8. **Spec Kit is canonical** — drive `/speckit.*` each phase; run `/speckit.analyze` before gates; `/speckit.converge` before Phase 9.
 
 ---
 
 ## Further reading
 
-- [reference/pipeline-flows.md](reference/pipeline-flows.md) — lanes, parallel, critics, session artifacts
-- [pipeline-refactor.mdc](pipeline-refactor.mdc) — full specification
-- [pipeline-review.mdc](pipeline-review.mdc) — review notes and applied fixes
-- [universal-pipeline-proposal.mdc](universal-pipeline-proposal.mdc) — reusing this pipeline on other projects (manifest + install/detect skill)
-- [CLAUDE.md](../CLAUDE.md) — project stack, commands, beads workflow
+- [reference/pipeline-flows.md](reference/pipeline-flows.md) — lanes, parallel, critics, session artifacts, Spec Kit chains
+- [reference/pipeline-spec.md](reference/pipeline-spec.md) — canonical phase spec (§0 Spec Kit)
+- [install.md](install.md) — install + Spec Kit init (Step 1b)
+- [reference/agent-checkpoints.md](reference/agent-checkpoints.md) — checkpoint format
+- `core/skills/spec-kit/SKILL.md` — `/speckit.*` command map and degraded mode

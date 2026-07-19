@@ -5,7 +5,8 @@ Universal bootstrap for the agent SDLC pipeline on **any** repo. Two-phase flow:
 ```text
 0. dotnet tool install -g Agentic.Tool   # from local nupkg (see below)
 1. agentic-tool install                # minimal scaffold in target repo
-2. Run .agents adapt                   # graphify → stack-selector → confirm → apply
+1b. specify init . --integration cursor  # GitHub Spec Kit — SDD backbone (/speckit.*)
+2. Run .agents adapt                   # PROJECT.md → mcp-codebase-search → stack-selector → apply
 3. Run SDLC for: {feature}             # coordinator uses pipeline.manifest.json
 ```
 
@@ -95,13 +96,47 @@ agentic-tool install --host auto
 
 | Host | Install writes |
 |------|----------------|
-| **cursor** | `.cursor/skills/agents-adapt/SKILL.md` |
-| **claude** | Idempotent block in `CLAUDE.md` |
+| **cursor** | `.cursor/skills/agents-adapt/SKILL.md` (+ project-intake, spec-kit) |
+| **claude** | `.claude/skills/agents-adapt/SKILL.md` (+ project-intake, spec-kit) and idempotent block in `CLAUDE.md` |
 | **windsurf** | `.windsurf/skills/agents-adapt/SKILL.md` |
 | **all** | Every detected host |
 | **manual** | `.agents/` only — no host projection |
 
 `.agents/` is the **source of truth** after adapt; host folders are projections via `sync`.
+When `sync` projects to a **single** host, it copies files. When projecting to **more than
+one host at once** (`--host all`, or `auto` detecting multiple hosts), it links each host
+folder back to `.agents/` instead — a symlink on macOS/Linux, a directory junction on
+Windows — so `.cursor/`, `.claude/`, and `.windsurf/` stay in sync with one physical copy
+instead of drifting duplicates.
+
+---
+
+## Step 1b — Install GitHub Spec Kit (SDD backbone)
+
+The pipeline is **Spec-Driven** via [GitHub Spec Kit](https://github.github.com/spec-kit/).
+Install the `specify` CLI once (needs **uv** + Python 3.11+) and initialize it per repo:
+
+```bash
+uv tool install specify-cli --from git+https://github.com/github/spec-kit.git   # once
+specify version
+
+# In the target repo, matching the manifest host (default cursor):
+specify init . --integration cursor        # --script ps on Windows; --ignore-agent-tools offline
+```
+
+This installs the `/speckit.*` slash commands and `.specify/` (`scripts/`,
+`memory/constitution.md`, `templates/`). `adapt` reminds you (Step 4.5) and seeds
+`/speckit.constitution` from `PROJECT.md`. Manifest flag: `spec_kit.enabled`. If Spec Kit is
+unavailable, set `spec_kit.enabled: false` — the pipeline runs in **SPEC-KIT DEGRADED** mode
+(hand-written SDLC docs, same gates). Full map: `core/skills/spec-kit/SKILL.md`.
+
+| `/speckit` command | Phase |
+|--------------------|-------|
+| `constitution` | adapt / intake |
+| `specify` / `clarify` | Requirements / grilling |
+| `plan` / `checklist` | Design |
+| `tasks` / `analyze` / `taskstoissues` | Planning |
+| `implement` / `converge` | Implementation / convergence |
 
 ---
 
@@ -120,11 +155,12 @@ Run .agents adapt
 ```mermaid
 flowchart TD
   A[adapt start] --> Z[project-intake: PROJECT.md]
-  Z --> B[graphify . --no-viz]
+  Z --> B[code-search: MCP → graphify]
   B --> C[stack-selector → pipeline.recommendation.json]
   C --> D[Human confirms recommendation]
   D --> E[agentic-tool apply]
-  E --> F[sync + verify → status: ready]
+  E --> S[Spec Kit: specify init + /speckit.constitution]
+  S --> F[sync + verify → status: ready]
 ```
 
 **Step 0 — `PROJECT.md`:** On greenfield or missing brief, adapt asks vision + stack
@@ -135,7 +171,9 @@ after editing the brief.
 
 | Signal | Pack / action |
 |--------|----------------|
-| `PROJECT.md` Stack section | primary on empty repos; keyword match (weight 2) |
+| **mcp-codebase-search** MCP | Primary — `list_files`, `get_codebase_stats`, semantic search |
+| `PROJECT.md` Stack section | Primary on empty repos; keyword match (weight 2) |
+| **graphify** | Fallback — `graphify-out/` communities and labels |
 | `*.csproj`, Minimal API | `dotnet-minimal` |
 | PostgreSQL, EF | `postgres-ef` |
 | Helm, CI/CD | `helm-k8s` |
@@ -190,11 +228,13 @@ docs/sdlc/
 ```text
 .agents/
   agents/                  # selected personas only
-  skills/                  # sdlc-orchestrator, checkpoint, pack skills
-  rules/
+  skills/                  # sdlc-orchestrator, checkpoint, spec-kit, pack skills
+  rules/                   # includes spec-kit.mdc, beads.mdc (always-on)
   packs/registry.json
   archive/                 # disabled agents
-.cursor/                   # synced projection (when host = cursor)
+.specify/                  # GitHub Spec Kit — scripts, memory/constitution.md, templates
+specs/                     # per-feature spec.md / plan.md / tasks.md (keyed to git branch)
+.cursor/                   # synced projection (when host = cursor); .cursor/commands/ = /speckit.*
 ```
 
 ---
@@ -206,7 +246,24 @@ agentic-tool verify --target .
 # or: .agents/scripts/verify-pipeline.ps1 .
 ```
 
-Handles both `needs_adapt` (warnings) and `ready` (full gate check).
+Handles both `needs_adapt` (warnings) and `ready` (full gate check). Warns when
+`catalog_version` in the manifest is behind the installed tool package — run `apply` + `sync`.
+
+---
+
+## Catalog refresh (after tool upgrade)
+
+When `agentic-tool` is updated (new skills, agents, rules, packs), re-extract into every repo:
+
+```bash
+agentic-tool apply --target .
+agentic-tool sync --target . --host auto
+agentic-tool verify --target .
+```
+
+`apply` overwrites `.agents/skills/`, `.agents/agents/`, `.agents/rules/`, adapt skill, and
+scripts from the catalog. `sync` updates `.cursor/` projections. Manifest field
+`catalog_version` is set on each `apply`.
 
 ---
 

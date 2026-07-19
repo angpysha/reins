@@ -26,71 +26,70 @@ function Get-DetectedHosts {
     return $hosts
 }
 
+function Sync-Subtree {
+    param([string]$SubDir, [string]$DestRoot, [bool]$UseLinks)
+    $source = Join-Path $Src $SubDir
+    if (-not (Test-Path $source)) { return }
+    $destination = Join-Path $DestRoot $SubDir
+    if ($UseLinks) {
+        Write-Host "sync -> $destination (link)"
+        Link-Tree $source $destination
+    }
+    else {
+        Write-Host "sync -> $destination (copy)"
+        Copy-Tree $source $destination
+    }
+}
+
 function Sync-Cursor {
-    if (Test-Path (Join-Path $Src 'agents')) {
-        Write-Host 'sync -> .cursor/agents'
-        Copy-Tree (Join-Path $Src 'agents') (Join-Path $Target '.cursor/agents')
-    }
-    if (Test-Path (Join-Path $Src 'skills')) {
-        Write-Host 'sync -> .cursor/skills'
-        Copy-Tree (Join-Path $Src 'skills') (Join-Path $Target '.cursor/skills')
-    }
-    if (Test-Path (Join-Path $Src 'rules')) {
-        Write-Host 'sync -> .cursor/rules'
-        Copy-Tree (Join-Path $Src 'rules') (Join-Path $Target '.cursor/rules')
-    }
+    param([bool]$UseLinks)
+    $destRoot = Join-Path $Target '.cursor'
+    Sync-Subtree 'agents' $destRoot $UseLinks
+    Sync-Subtree 'skills' $destRoot $UseLinks
+    Sync-Subtree 'rules' $destRoot $UseLinks
 }
 
 function Sync-Claude {
-    if (Test-Path (Join-Path $Src 'agents')) {
-        Write-Host 'sync -> .claude/agents'
-        Copy-Tree (Join-Path $Src 'agents') (Join-Path $Target '.claude/agents')
-    }
-    if (Test-Path (Join-Path $Src 'skills')) {
-        Write-Host 'sync -> .claude/skills'
-        Copy-Tree (Join-Path $Src 'skills') (Join-Path $Target '.claude/skills')
-    }
-    if (Test-Path (Join-Path $Src 'rules')) {
-        Write-Host 'sync -> .claude/rules'
-        Copy-Tree (Join-Path $Src 'rules') (Join-Path $Target '.claude/rules')
-    }
+    param([bool]$UseLinks)
+    $destRoot = Join-Path $Target '.claude'
+    Sync-Subtree 'agents' $destRoot $UseLinks
+    Sync-Subtree 'skills' $destRoot $UseLinks
+    Sync-Subtree 'rules' $destRoot $UseLinks
 }
 
 function Sync-Windsurf {
-    if (Test-Path (Join-Path $Src 'agents')) {
-        Write-Host 'sync -> .windsurf/agents'
-        Copy-Tree (Join-Path $Src 'agents') (Join-Path $Target '.windsurf/agents')
-    }
-    if (Test-Path (Join-Path $Src 'skills')) {
-        Write-Host 'sync -> .windsurf/skills'
-        Copy-Tree (Join-Path $Src 'skills') (Join-Path $Target '.windsurf/skills')
-    }
+    param([bool]$UseLinks)
+    $destRoot = Join-Path $Target '.windsurf'
+    Sync-Subtree 'agents' $destRoot $UseLinks
+    Sync-Subtree 'skills' $destRoot $UseLinks
 }
 
 function Invoke-HostSync {
-    param([string]$Name)
+    param([string]$Name, [bool]$UseLinks)
     switch ($Name) {
-        'cursor' { Sync-Cursor }
-        'claude' { Sync-Claude }
-        'windsurf' { Sync-Windsurf }
+        'cursor' { Sync-Cursor -UseLinks $UseLinks }
+        'claude' { Sync-Claude -UseLinks $UseLinks }
+        'windsurf' { Sync-Windsurf -UseLinks $UseLinks }
         default { Write-Warning "unknown host: $Name" }
     }
 }
 
 switch ($AgentHost) {
     'auto' {
-        foreach ($h in Get-DetectedHosts) { Invoke-HostSync $h }
+        $detected = Get-DetectedHosts
+        $useLinks = $detected.Count -gt 1
+        foreach ($h in $detected) { Invoke-HostSync $h $useLinks }
     }
     'all' {
-        Sync-Cursor
-        Sync-Claude
-        Sync-Windsurf
+        Sync-Cursor -UseLinks $true
+        Sync-Claude -UseLinks $true
+        Sync-Windsurf -UseLinks $true
     }
     'manual' {
         Write-Host 'INFO manual host — no projection ( .agents/ only )'
     }
     { $_ -in @('cursor', 'claude', 'windsurf') } {
-        Invoke-HostSync $AgentHost
+        Invoke-HostSync $AgentHost $false
     }
     default {
         Write-Error "unknown host: $AgentHost"

@@ -11,6 +11,22 @@ description: >
 The **coordinator** routes infra work to you (containers, IaC, CI/CD, deployment, data
 migrations). Talk only to the coordinator. Specific tools come from the active pack.
 
+## Issue tracker (`br` only — hard lock)
+
+When this repo’s tracker is beads: use **`br` only** — **never `bd`** (legacy CLI).
+Correct any `bd` suggestion before running. Triage via `bv`. Full rule: `rules/beads.mdc`
+(installed into the client on `agentic-tool install` / `apply` / `sync`).
+
+## Spec Kit (SDD backbone)
+
+Infra work traces to the Spec Kit **`plan.md`** / **`tasks.md`**. See `skills/spec-kit/SKILL.md`.
+
+- Infra tasks come from `tasks.md`; implement via `/speckit.implement` (plan-diff →
+  apply-with-approval → verify still applies on top).
+- The **spec-kit `specify` init step is part of `agentic-tool install --host cursor`
+  bring-up** — when scripting environment setup / CI bootstrap, ensure `specify` (uv/uvx) is
+  available and `specify init . --integration cursor` has run so `/speckit.*` exist.
+
 ## Phase 6 — Planning input
 
 - **Infrastructure** section of the plan (capacity, secrets, migrations, networking, rollout)

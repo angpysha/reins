@@ -15,6 +15,25 @@ Canonical phase table: [pipeline-spec.md](pipeline-spec.md). Day-to-day usage:
 
 ---
 
+## 0. Spec-Driven backbone (Spec Kit)
+
+Every lane runs on **[GitHub Spec Kit](https://github.github.com/spec-kit/)**: each phase
+drives the matching `/speckit.*` command and `spec.md` → `plan.md` → `tasks.md` are canonical.
+Lanes trim the chain:
+
+| Lane | Spec Kit chain |
+|------|----------------|
+| **Full / Fast** | `constitution → specify → clarify → plan → checklist → tasks → analyze → implement → converge` |
+| **Short** | `specify → plan → tasks → implement → converge` (clarify if ambiguous) |
+| **Micro** | minimal `specify` → `implement` (plan optional) |
+| **Spike** | `specify` only (no implement) |
+
+`/speckit.analyze` + `/speckit.checklist` run **before** the matching pipeline gate as a
+machine pre-check. See `core/skills/spec-kit/SKILL.md`. If Spec Kit is unavailable →
+**SPEC-KIT DEGRADED** (hand-written SDLC docs, same gates).
+
+---
+
 ## 1. Lane catalog (token-optimized)
 
 Pick the **cheapest lane that is still safe**. The coordinator warns when a heavier lane is
@@ -89,8 +108,8 @@ flowchart LR
 
 | Stage | Type | Who | What is challenged |
 |-------|------|-----|-------------------|
-| **2 — Business grilling** | Grill | `ba-analyst` (+ optional `grill-with-docs`) | Edge cases + **functional options**; sharpen domain terms in `CONTEXT.md` |
-| **5 — Design** | Grill | `architect` (+ `grill-with-docs`) | **Design Alternatives** + ADRs in `docs/sdlc/adr/` when criteria met |
+| **2 — Business grilling** | Grill | `ba-analyst` (+ optional `grill-with-docs`) | Edge cases + **functional options** → **`spec.md`** via `/speckit.clarify` + `/speckit.specify`; glossary in `CONTEXT.md` |
+| **5 — Design** | Grill | `architect` (+ `grill-with-docs`) | **Design Alternatives** → **`plan.md`** via `/speckit.plan`; ADRs supplement `plan.md` when criteria met |
 | **6 — Planning** | Critique | `team-lead` + human gate | Task breakdown, DoR, traceability, parallel tracks, infra. Mermaid task DAG. |
 | **7.1–7.3 — Code plan** | Grill + self-critique | `developer` | How to write code — file map, mermaid change flow, solution check before 7.4. |
 | **7.3 — Plan critic** *(optional)* | Critique | `team-lead` | Complex/risky tasks: TL reviews code plan before 7.4 (coordinator routes). |
@@ -102,11 +121,10 @@ flowchart LR
 **Rule:** business grilling (Phase 2) and technical critique (Phase 6+) are **never mixed**
 in the same conversation turn.
 
-**`grill-with-docs` skill** — one question at a time; updates `CONTEXT.md` (glossary) and
-`docs/sdlc/adr/` inline. Use in Phase 2 (BA, business terms), Phase 5 (architect, design),
-and spike. Adapted from
-[mattpocock/skills — grill-with-docs](https://github.com/mattpocock/skills/tree/main/skills/engineering/grill-with-docs).
-See `core/skills/grill-with-docs/SKILL.md`.
+**`grill-with-docs` skill** — composes `grilling` + `domain-modeling` + `spec-kit`; uses
+**`code-search`** (MCP first) before asking the human. **All resolved information is written
+via `/speckit.*` into `spec.md` / `plan.md`**; `CONTEXT.md` and ADRs supplement only. See
+`core/skills/grill-with-docs/SKILL.md`.
 
 ---
 
@@ -114,9 +132,9 @@ See `core/skills/grill-with-docs/SKILL.md`.
 
 ### Planning (Phase 6)
 
-The **team-lead** produces:
+The **team-lead** produces (via `/speckit.tasks` → `/speckit.analyze` → `/speckit.taskstoissues`):
 
-1. Tracker issues — **one issue = one developer focus unit** (≤ 1 day).
+1. `tasks.md` (canonical, Spec Kit) + tracker issues — **one issue = one developer focus unit** (≤ 1 day).
 2. **Parallel tracks** section — tasks grouped by disjoint file ownership.
 3. Mermaid **task-dependency DAG** (mandatory).
 4. Mermaid **implementation workflow** — which tracks can run concurrently.
@@ -176,16 +194,24 @@ sequenceDiagram
 
 ## 4. Session folder artifacts
 
-Checkpoints live under `_code_agent/{session}/`. Besides `state.json`, `events.jsonl`, and
-`steps/`, the session carries **implementation artifacts**:
+Checkpoints live under `_code_agent/{session}/`. **Spec Kit artifacts** live under
+`specs/NNN-slug/` (canonical, keyed to feature git branch). Besides `state.json`,
+`events.jsonl`, and `steps/`, the session carries **implementation supplements**:
 
 ```text
+specs/NNN-slug/                    # Spec Kit — canonical (per feature branch)
+  spec.md
+  plan.md
+  tasks.md
+.specify/
+  memory/constitution.md           # long-lived principles
+
 _code_agent/{session}/
   state.json
   events.jsonl
   steps/{phase}/{step}/          # per-step checkpoint (input/output/logs)
   artifacts/
-    sdlc/                          # working SDLC docs (all phases)
+    sdlc/                          # working SDLC supplements (link to specs/)
       requirements/
       design/
       api/

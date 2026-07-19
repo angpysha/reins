@@ -20,6 +20,56 @@ Human review remains mandatory (see `.cursor/rules/human-review.mdc`).
 
 ---
 
+## 0. Spec-Driven Development backbone (Spec Kit)
+
+The pipeline runs on **[GitHub Spec Kit](https://github.github.com/spec-kit/)** — Spec-Driven
+Development (SDD) where specifications are the center of AI-assisted work. Every phase drives
+the matching `/speckit.*` command; Spec Kit artifacts are **canonical**; our SDLC docs
+(REQ/SDD/TDD/TEST, ADRs, API contracts) **supplement and reference** them.
+
+Playbook: `core/skills/spec-kit/SKILL.md` · Always-on rule: `core/rules/spec-kit.mdc`.
+
+### Install (per repo)
+
+```bash
+uv tool install specify-cli --from git+https://github.com/github/spec-kit.git
+specify init . --integration cursor    # during adapt (Step 4.5)
+```
+
+Manifest: `spec_kit.enabled`, `spec_kit.integration`, `spec_kit.dir` (`.specify`),
+`spec_kit.specs_dir` (`specs/`).
+
+### Phase ↔ `/speckit` command map
+
+| Phase | Command | Canonical artifact |
+|-------|---------|-------------------|
+| adapt / intake | `/speckit.constitution` | `.specify/memory/constitution.md` (from `PROJECT.md`) |
+| 1 Intake | branch `NNN-slug` + seed `/speckit.specify` | `specs/NNN-slug/spec.md` |
+| 2 Business grilling | `/speckit.clarify` | updates `spec.md` |
+| 4 Requirements | `/speckit.specify` (finalize) | `spec.md` (+ REQ supplement) |
+| 5 Design | `/speckit.plan` + `/speckit.checklist` | `plan.md` (+ SDD/TDD/ADR/contracts) |
+| 6 Planning | `/speckit.tasks` → `/speckit.analyze` → `/speckit.taskstoissues` | `tasks.md` (+ IMPLEMENTATION-PLAN) |
+| 7 Implementation | `/speckit.implement` (one task) | code |
+| 8 Testing | `/speckit.analyze` | TEST report |
+| 8→9 Convergence | `/speckit.converge` (loop to implement) | appended tasks until converged |
+
+**Gate coupling:** `/speckit.analyze` and `/speckit.checklist` run **before** the matching
+pipeline gate script as a machine pre-check. Gates remain authoritative. If Spec Kit is
+unavailable → **SPEC-KIT DEGRADED** (hand-written SDLC docs, same gates).
+
+Feature context is keyed to the **git branch** (`NNN-slug`). Switch branches to switch specs.
+
+### Artifact layers
+
+| Layer | Path | When |
+|-------|------|------|
+| Constitution | `.specify/memory/constitution.md` | Long-lived; seeded at adapt |
+| Spec Kit (canonical) | `specs/NNN-slug/{spec,plan,tasks}.md` | Per feature branch |
+| Session (working) | `_code_agent/{session}/artifacts/sdlc/…` | Phases 1–8 |
+| Published (final) | `docs/sdlc/…` | After Phase 9 (`publish-sdlc.ps1`) |
+
+---
+
 ## 1. Fixed 10-phase pipeline
 
 ```mermaid
@@ -36,22 +86,26 @@ flowchart TB
   P9 --> P10[10. Closeout]
 ```
 
-| #  | Phase | Owner | Input | Output | Gate / exit condition |
-|----|-------|-------|-------|--------|------------------------|
-| 1  | **Intake** | coordinator | Raw `Run SDLC for: {feature}` + input params (scope, target component, constraints, priority) | `docs/sdlc/requirements/INTAKE-NNNN.md`: title, assigned `NNNN`, captured params, lane | Params recorded; nothing ambiguous left implicit |
-| 2  | **Business Clarification ("Grilling")** | `ba-analyst` | Intake block | **Business** Q&A whose aims are: **(a) detect all edge cases** (error states, limits, permissions, empty/large inputs, conflicting actions) and **(b) enumerate every functional way each capability could behave** — surface all options per behavior, present trade-offs, and capture the human's chosen one + the rejected ones. No technical/implementation questions here. | All edge cases listed **and** each functional choice point has its options enumerated and a decision recorded (or explicitly deferred) |
-| 3  | **PO / Value check** *(optional)* | coordinator + human | Answered Q&A | Go / No-go + priority confirmation | Human says "proceed". **Skippable** — log `PO check skipped: {reason}` |
-| 4  | **Requirements** | `ba-analyst` | Phases 1–3 | `REQ-NNNN-*.md` (includes an **Edge Cases** section + a **mermaid** user-flow/context diagram) | `validate-requirements.ps1` PASS + human approve |
-| 5  | **Design** | `architect` | REQ | `SDD-NNNN`, `TDD-NNNN` (+ optional ADR) with **mermaid** architecture / sequence / ER diagrams | `validate-design.ps1 NNNN` PASS + human approve |
-| 6  | **Planning** | `team-lead` (+ `devops` for infra) | SDD/TDD | `br` issues (**one task = one dev**) + plan with **parallel tracks** (disjoint files), **Open Technical Questions**, **Infrastructure**, mermaid DAG + workflow | `validate-tasks.ps1 NNNN` PASS + human approve |
-| 7  | **Implementation** | `developer` | Plan / `br ready` (**DoR**); code plan in `_code_agent/.../artifacts/tasks/{id}/` before 7.4 | Code (7.1–7.9); **one dev per task**; parallel via separate coordinator dispatches | `run-dev-gate.ps1` PASS per task → **TL code-review gate** |
-| 8  | **Testing** | `tester` | Code + TDD | Adversarial/coverage tests + `TEST-NNNN-*.md` | `run-test-gate.ps1` PASS |
-| 8.5 | **Security review** *(conditional)* | `security-reviewer` | Code + diff | Findings / sign-off | Triggered when the change touches **auth, tokens, admin key, or storage/SAS**; else log `security review skipped: {reason}` |
-| 9  | **Review** | human | All artifacts + diff | Approval / change requests | Human approves (mandatory) |
-| 10 | **Closeout & PR** | coordinator (+ `devops`) | Approved work | `br close`, `br sync --flush-only`, epic summary, **Azure DevOps PR created** (`az repos pr create`) | JSONL flushed, PR opened, summary delivered |
+| #  | Phase | Owner | Spec Kit | Input | Output | Gate / exit condition |
+|----|-------|-------|----------|-------|--------|------------------------|
+| 1  | **Intake** | coordinator | branch + `/speckit.specify` | Raw `Run SDLC for: {feature}` + input params | `INTAKE-NNNN.md` + `specs/NNN-slug/spec.md` (seed) | Params recorded; feature branch created |
+| 2  | **Business Clarification ("Grilling")** | `ba-analyst` | `/speckit.clarify` | Intake block | Updates `spec.md`; business Q&A (edge cases + functional options) | All edge cases + decisions recorded in `spec.md` |
+| 3  | **PO / Value check** *(optional)* | coordinator + human | — | Answered Q&A | Go / No-go + priority confirmation | Human says "proceed". **Skippable** |
+| 4  | **Requirements** | `ba-analyst` | `/speckit.specify` | Phases 1–3 | `spec.md` (canonical) + `REQ-NNNN-*.md` supplement + mermaid | `/speckit.analyze` → `validate-requirements.ps1` PASS + human approve |
+| 5  | **Design** | `architect` | `/speckit.plan` + `/speckit.checklist` | `spec.md` | `plan.md` (canonical) + SDD/TDD/ADR supplements + mermaid | `/speckit.checklist` → `validate-design.ps1` PASS + human approve |
+| 6  | **Planning** | `team-lead` (+ `devops`) | `/speckit.tasks` → `/speckit.analyze` → `/speckit.taskstoissues` | `plan.md` | `tasks.md` (canonical) + `br` issues + IMPLEMENTATION-PLAN supplement | `/speckit.analyze` → `validate-tasks.ps1` PASS + human approve |
+| 7  | **Implementation** | `developer` | `/speckit.implement` | `tasks.md` / one task (**DoR**); code plan in session before 7.4 | Code (7.1–7.9); one dev per task | `run-dev-gate.ps1` PASS per task → **TL code-review gate** |
+| 8  | **Testing** | `tester` | `/speckit.analyze` | Code + `spec.md` ACs | Adversarial tests + `TEST-NNNN-*.md` | `run-test-gate.ps1` PASS |
+| 8→9 | **Convergence** | coordinator | `/speckit.converge` | Implementation + artifacts | Appended tasks until converged; loop to `/speckit.implement` | Converge reports feature complete |
+| 8.5 | **Security review** *(conditional)* | `security-reviewer` | — | Code + diff + `spec.md` security ACs | Findings / sign-off | Auth/token/storage touched; else skip |
+| 9  | **Review** | human | — (after converge green) | All artifacts + diff | Approval / change requests | Human approves (mandatory) |
+| 10 | **Closeout & PR** | coordinator (+ `devops`) | — | Approved work | `br` close, sync, PR | JSONL flushed, PR opened |
 
 ### Notes
 
+- **Spec Kit is the SDD backbone.** `spec.md` / `plan.md` / `tasks.md` under `specs/NNN-slug/`
+  are canonical; REQ/SDD/TDD/TEST supplements live in the session folder and link to them.
+  `/speckit.analyze` runs before each gate as a machine pre-check.
 - **Phases 1–3** are the new discovery front end. Today they are implicit inside the BA
   phase; making them explicit gives a clean place to gather input parameters and grill
   before any document is written.
@@ -90,10 +144,10 @@ flowchart TB
 - **Traceability matrix.** Every acceptance criterion maps to a task and to at least one
   test. The matrix lives in the plan / TEST report and is what the test gate (Phase 8)
   checks against — no orphan criteria, no orphan tests.
-- **Planning & issue tracking use beads_rust (`br`) locally.** The Team Lead creates,
+- **Planning & issue tracking use beads_rust (`br`) locally — never `bd`.** The Team Lead creates,
   updates, and closes tasks with `br` (triage via `bv --robot-*`); state exports to
   `.beads/issues.jsonl` for git handoff. Phase 6 planning, the per-task loop, and closeout
-  all run through `br` — see [CLAUDE.md § Beads](../CLAUDE.md). This is **separate from**
+  all run through `br` — hard lock: `rules/beads.mdc`. This is **separate from**
   the checkpoint memory in `_code_agent/`: `br` tracks *issues/work items*; checkpoints
   track *pipeline step progress* (`agent-checkpoints.mdc`). The two are complementary —
   never duplicate issue state into checkpoints.
@@ -175,13 +229,13 @@ flowchart TD
   Q3 -- no --> FULL[[Full<br/>1 → 10]]
 ```
 
-| Lane | When | Phases |
-|------|------|--------|
-| **Spike** | Explore approach; no shipped code | 1 → 2-lite → 5-lite (session artifacts) |
-| **Micro** | One-file trivial chore | 7 → 9 → 10 |
-| **Short** | Small chore; no API/data/infra/auth; unit-testable | 6 → 7 → TL review → 9 → 10 |
-| **Fast** | Bug with clear repro; no contract/data change | 1 → 6 → 7 → 8 → 9 → 10 |
-| **Full** | Feature, contract/data, infra, or auth | 1 → 10 |
+| Lane | When | Phases | Spec Kit chain |
+|------|------|--------|----------------|
+| **Spike** | Explore approach; no shipped code | 1 → 2-lite → 5-lite (session artifacts) | `/speckit.specify` only |
+| **Micro** | One-file trivial chore | 7 → 9 → 10 | minimal `specify` → `implement` |
+| **Short** | Small chore; no API/data/infra/auth; unit-testable | 6 → 7 → TL review → 9 → 10 | `specify` → `plan` → `tasks` → `implement` → `converge` |
+| **Fast** | Bug with clear repro; no contract/data change | 1 → 6 → 7 → 8 → 9 → 10 | `specify` → `plan` → `tasks` → `implement` → `converge` |
+| **Full** | Feature, contract/data, infra, or auth | 1 → 10 | full SDD chain (constitution → specify → clarify → plan → checklist → tasks → analyze → implement → converge) |
 
 ### Token-saving warning (cheapest-safe-lane check)
 
@@ -664,6 +718,7 @@ the diff. Mechanical enforcement of the "never commit secrets" rule.
 | Code plan session artifact | **Yes** — developer 7.1–7.3 writes mermaid code plan to `_code_agent/{session}/artifacts/tasks/{id}/` |
 | One dev per task + parallel tracks | **Yes** — Phase 6 parallel tracks with disjoint file ownership; coordinator dispatches separately |
 | Grilling vs critique map | **Yes** — documented in pipeline-flows.md |
+| Spec Kit SDD backbone | **Yes** — `/speckit.*` per phase; `spec.md`/`plan.md`/`tasks.md` canonical; `skills/spec-kit/SKILL.md` |
 
 ### Resolved before implementation
 

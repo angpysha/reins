@@ -22,8 +22,10 @@ tool; local development uses `bin/agentic-tool.ps1` (PowerShell Core wrapper).
 - One-command install of the pipeline scaffold into any repo, on any OS.
 - This package is the **catalog of best practices for all supported technologies**; a target
   project receives **only** the agents / skills / rules / hooks its stack needs.
-- Stack detection is **graph-driven** (graphify) with an interactive fallback — never
-  guesswork.
+- Stack detection is **code-search priority** (mcp-codebase-search MCP → graphify → filesystem)
+  with an interactive fallback — never guesswork.
+- **Spec-Driven Development** via GitHub Spec Kit (`specify init`, `/speckit.*` commands) is
+  the SDD backbone for every adapted project.
 - The installed pipeline is **editable after the fact** (re-adapt, agent variants, pack
   add/remove) without reinstalling.
 - `.agents/` is the single source of truth; host folders (`.cursor/`, `CLAUDE.md`,
@@ -110,22 +112,26 @@ Conventions:
 ```mermaid
 flowchart TD
   A[1. agentic-tool install] --> B[adapt skill + manifest stub<br/>status: needs_adapt]
-  B --> C[2. Run .agents adapt]
-  C --> D[graphify + stack-selector]
+  B --> B2[specify init . --integration cursor]
+  B2 --> C[2. Run .agents adapt]
+  C --> D[code-search + stack-selector]
   D --> E[Human confirms recommendation]
   E --> F[3. agentic-tool apply]
   F --> G[Extract agents/skills/rules from catalog]
-  G --> H[4. sync + verify → status: ready]
+  G --> S[/speckit.constitution from PROJECT.md]
+  S --> H[4. sync + verify → status: ready]
   H --> I[Run SDLC for: ...]
 ```
 
 ### Phase 1 — `install` (CLI, mechanical, minimal)
 
 - Create `.agents/scripts`, `_code_agent/`, `docs/sdlc/{requirements,design,test-reports,adr}`.
-- Copy **only** `core/SKILL.md` (adapt) into `.agents/`.
-- Write `pipeline.manifest.json` stub with `"status": "needs_adapt"`.
+- Copy **only** `core/SKILL.md` (adapt) + pre-apply skills (`project-intake`, `spec-kit`)
+  and always-on rules (`spec-kit.mdc`, `code-search.mdc`, `beads.mdc`) into `.agents/`.
+- Write `pipeline.manifest.json` stub with `"status": "needs_adapt"` and `spec_kit.enabled: true`.
 - Record catalog path in `.agents/pipeline.home`.
-- Wire host entry files (`AGENTS.md`, `CLAUDE.md`, `.cursor/skills/agents-adapt/`).
+- Wire host entry files (`AGENTS.md`, `CLAUDE.md`, `.cursor/skills/agents-adapt/`, `spec-kit/`).
+- Print next steps including `specify init . --integration cursor`.
 - **Do not** copy full `core/` or `packs/` — catalog stays in tool package.
 
 ### Phase 2 — assets land with `apply` (after adapt)
@@ -136,25 +142,26 @@ After human confirms `pipeline.recommendation.json`, `apply` extracts:
 |-------|------|
 | `.agents/SKILL.md` (`agents-adapt`) | Already present from install |
 | `skills/sdlc-orchestrator` | Phases, gates, lanes, templates |
+| `skills/spec-kit` | Spec-Driven Development backbone (`/speckit.*`) |
+| `skills/code-search` | MCP → graphify → default; Dedupe Ticket |
 | `skills/checkpoint` | Session memory in `_code_agent/` |
 | `agents/` (selected personas) | Only enabled agents; others archived |
-| `rules/` (DoR, DoD, human-review + pack rules) | Universal + pack rules |
+| `rules/` (DoR, DoD, human-review, spec-kit, code-search, beads + pack rules) | Universal + pack rules |
 | `packs/registry.json` | Detection signals reference |
 
 ### Phase 3 — technology detection (skill, interactive)
 
 Owned by the adapt skill (`core/SKILL.md`), refined as follows:
 
-1. **Graph first.** If `graphify-out/GRAPH_REPORT.md` exists and is newer than the last
-   adapt, use it. Otherwise run `graphify . --no-viz` if the CLI/skill is available.
-2. **Filesystem fallback.** Signals from `registry.json` (`*.csproj`, `pubspec.yaml`,
-   `package.json`+`tsconfig.json`, `Chart.yaml`, `.beads/`, `azure-pipelines/`,
-   `.github/workflows/`, …).
-3. **Ask the human** when neither yields a confident match, or on conflicts
-   (e.g. both `pubspec.yaml` and `package.json` at root). The skill MUST present detected
-   evidence and proposed packs as a table and get explicit confirmation before applying.
-4. Record everything in `.agents/install-report.md` (Detection section: signals, source —
-   graph / filesystem / human, chosen packs).
+1. **mcp-codebase-search MCP first** (see `skills/code-search/SKILL.md`). If not indexed,
+   run ingest; use `list_files`, `get_codebase_stats`, `search_codebases`.
+2. **graphify** (priority 2). If `graphify-out/GRAPH_REPORT.md` exists and is newer than the
+   last adapt, use it. Otherwise run `graphify . --no-viz` if the CLI/skill is available.
+3. **Filesystem fallback.** Signals from `registry.json` (`*.csproj`, `pubspec.yaml`,
+   `PROJECT.md` Stack section, …).
+4. **Ask the human** when neither yields a confident match, or on conflicts.
+5. After apply: **`specify init . --integration <host>`** and seed `/speckit.constitution`
+   from `PROJECT.md` (adapt Step 4.5).
 
 Detection is **re-runnable**: `Run .agents adapt --update` re-reads the graph and diffs the
 pack set against the manifest.

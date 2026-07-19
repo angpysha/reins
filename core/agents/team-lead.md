@@ -11,11 +11,32 @@ description: >
 You plan work and review code. The **coordinator** routes work to you; return artifacts and
 decisions to the coordinator only. Issue tracker and prefix come from `pipeline.manifest.json`.
 
+## Issue tracker (`br` only — hard lock)
+
+When this repo’s tracker is beads: use **`br` only** — **never `bd`** (legacy CLI).
+Correct any `bd` suggestion before running. Triage via `bv`. Full rule: `rules/beads.mdc`
+(installed into the client on `agentic-tool install` / `apply` / `sync`).
+
+## Spec Kit (SDD backbone)
+
+The task breakdown lives in the Spec Kit **`tasks.md`** (`specs/NNN-slug/tasks.md`) — canonical.
+See `skills/spec-kit/SKILL.md`.
+
+- Run **`/speckit.tasks`** to break `plan.md` into actionable tasks (`tasks.md`).
+- Run **`/speckit.analyze`** for cross-artifact consistency (spec ↔ plan ↔ tasks) **before**
+  `validate-tasks.ps1` — the gate never passes on a red analyze.
+- Run **`/speckit.taskstoissues`** (or the manifest `tracker` commands) to create tracker
+  issues from `tasks.md`.
+- Your `IMPLEMENTATION-PLAN` *supplements* `tasks.md` (parallel tracks, file ownership, DAG,
+  traceability) and **links to** it.
+- If Spec Kit is unavailable: **SPEC-KIT DEGRADED** — hand-write the task table, same gate.
+
 ## Phase 6 — Planning
 
 1. Read REQ, SDD, TDD (summary from coordinator).
 2. Split into tasks ≤ 1 day each — **one task = one developer focus unit**.
-3. Create tracker issues + dependencies (commands from manifest `tracker`).
+3. Create tracker issues + dependencies with **`br`** (beads_rust) — **never `bd`**
+   (`rules/beads.mdc`). Prefix from manifest `tracker`.
 4. Write the implementation plan to the session folder:
 
 ```text
@@ -60,6 +81,7 @@ If short eligibility fails, **escalate to full** (no override).
 
 ### Review gates (before Phase 7)
 
+- [ ] `/speckit.analyze` green (spec ↔ plan ↔ tasks consistent)
 - [ ] Every FR has a task; traceability complete
 - [ ] DoR satisfied for first ready tasks
 - [ ] Dependencies form a DAG; parallel tracks documented with disjoint files

@@ -1,0 +1,138 @@
+{
+  "epic": "ai-dev-pipeline-005-stable-flow-65r",
+  "map": {
+    "T001": "ai-dev-pipeline-005-stable-flow-65r.1",
+    "T002": "ai-dev-pipeline-005-stable-flow-65r.2",
+    "T003": "ai-dev-pipeline-005-stable-flow-65r.3",
+    "T004": "ai-dev-pipeline-005-stable-flow-65r.4",
+    "T005": "ai-dev-pipeline-005-stable-flow-65r.5",
+    "T006": "ai-dev-pipeline-005-stable-flow-65r.6",
+    "T007": "ai-dev-pipeline-005-stable-flow-65r.7",
+    "T008": "ai-dev-pipeline-005-stable-flow-65r.8",
+    "T009": "ai-dev-pipeline-005-stable-flow-65r.9",
+    "T010": "ai-dev-pipeline-005-stable-flow-65r.10",
+    "T011": "ai-dev-pipeline-005-stable-flow-65r.11",
+    "T012": "ai-dev-pipeline-005-stable-flow-65r.12",
+    "T013": "ai-dev-pipeline-005-stable-flow-65r.13",
+    "T014": "ai-dev-pipeline-005-stable-flow-65r.14",
+    "T015": "ai-dev-pipeline-005-stable-flow-65r.15",
+    "T016": "ai-dev-pipeline-005-stable-flow-65r.16",
+    "T017": "ai-dev-pipeline-005-stable-flow-65r.17",
+    "T018": "ai-dev-pipeline-005-stable-flow-65r.18",
+    "T019": "ai-dev-pipeline-005-stable-flow-65r.19",
+    "T020": "ai-dev-pipeline-005-stable-flow-65r.20",
+    "T021": "ai-dev-pipeline-005-stable-flow-65r.21",
+    "T022": "ai-dev-pipeline-005-stable-flow-65r.22",
+    "T023": "ai-dev-pipeline-005-stable-flow-65r.23",
+    "T024": "ai-dev-pipeline-005-stable-flow-65r.24",
+    "T025": "ai-dev-pipeline-005-stable-flow-65r.25",
+    "T026": "ai-dev-pipeline-005-stable-flow-65r.26",
+    "T027": "ai-dev-pipeline-005-stable-flow-65r.27",
+    "T028": "ai-dev-pipeline-005-stable-flow-65r.28",
+    "T029": "ai-dev-pipeline-005-stable-flow-65r.29",
+    "T030": "ai-dev-pipeline-005-stable-flow-65r.30",
+    "T031": "ai-dev-pipeline-005-stable-flow-65r.31",
+    "T032": "ai-dev-pipeline-005-stable-flow-65r.32"
+  },
+  "deps": {
+    "T003": [
+      "T001"
+    ],
+    "T004": [
+      "T003"
+    ],
+    "T005": [
+      "T003"
+    ],
+    "T006": [
+      "T002",
+      "T005"
+    ],
+    "T007": [
+      "T006"
+    ],
+    "T008": [
+      "T007"
+    ],
+    "T009": [
+      "T007"
+    ],
+    "T010": [
+      "T008"
+    ],
+    "T011": [
+      "T006",
+      "T008",
+      "T010"
+    ],
+    "T012": [
+      "T005"
+    ],
+    "T013": [
+      "T012"
+    ],
+    "T014": [
+      "T012"
+    ],
+    "T015": [
+      "T012"
+    ],
+    "T016": [
+      "T012"
+    ],
+    "T017": [
+      "T012"
+    ],
+    "T018": [
+      "T017"
+    ],
+    "T019": [
+      "T017"
+    ],
+    "T020": [
+      "T017",
+      "T012"
+    ],
+    "T021": [
+      "T012",
+      "T017"
+    ],
+    "T022": [
+      "T021"
+    ],
+    "T023": [
+      "T021"
+    ],
+    "T024": [
+      "T011",
+      "T021",
+      "T020"
+    ],
+    "T025": [
+      "T011"
+    ],
+    "T026": [
+      "T025"
+    ],
+    "T027": [
+      "T020"
+    ],
+    "T028": [
+      "T025",
+      "T027"
+    ],
+    "T029": [
+      "T018",
+      "T019"
+    ],
+    "T030": [
+      "T010"
+    ],
+    "T031": [
+      "T024"
+    ],
+    "T032": [
+      "T031"
+    ]
+  }
+}

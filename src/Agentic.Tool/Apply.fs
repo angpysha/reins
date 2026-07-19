@@ -17,7 +17,7 @@ let private coreAgents =
       "tech-writer"
       "stack-selector" ]
 
-let private alwaysSkills = [ "sdlc-orchestrator"; "checkpoint"; "grill-with-docs"; "editorconfig-install"; "project-intake"; "openapi-contract"; "graphql-contract"; "grpc-contract"; "azure-devops-cli" ]
+let private alwaysSkills = [ "sdlc-orchestrator"; "checkpoint"; "code-search"; "codesearch-install"; "spec-kit"; "grill-with-docs"; "grilling"; "domain-modeling"; "grill-me"; "editorconfig-install"; "project-intake"; "openapi-contract"; "graphql-contract"; "grpc-contract"; "api-local-test"; "azure-devops-cli" ]
 
 let private readJsonObject path =
     if File.Exists(path) then
@@ -140,7 +140,14 @@ let private gatePaths host =
        dev = $"{prefix}/sdlc-orchestrator/scripts/run-dev-gate{ext}"
        test = $"{prefix}/sdlc-orchestrator/scripts/run-test-gate{ext}" |}
 
-let private updateManifestReady (target: string) (recRoot: JsonElement) (host: string) (packs: string list) (agents: string list) =
+let private readCatalogVersion (pipelineHome: string) =
+    let versionPath = Path.Combine(pipelineHome, "VERSION")
+    if File.Exists(versionPath) then
+        File.ReadAllText(versionPath).Trim()
+    else
+        "unknown"
+
+let private updateManifestReady (target: string) (pipelineHome: string) (recRoot: JsonElement) (host: string) (packs: string list) (agents: string list) =
     let manifestPath = Path.Combine(target, "pipeline.manifest.json")
     let existing =
         if File.Exists(manifestPath) then readJsonObject manifestPath else JsonDocument.Parse("{}").RootElement
@@ -191,11 +198,13 @@ let private updateManifestReady (target: string) (recRoot: JsonElement) (host: s
     let packsJson = packs |> List.map (fun p -> $"\"{p}\"") |> String.concat ", "
     let agentsJson = agents |> List.map (fun a -> $"\"{a}\"") |> String.concat ", "
     let lastRun = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
+    let catalogVersion = readCatalogVersion pipelineHome
 
     let content =
         $"""
 {{
   "pipeline_version": "1",
+  "catalog_version": "{catalogVersion}",
   "status": "ready",
   "host": "{host}",
   "catalog_home": ".agents/pipeline.home",
@@ -237,7 +246,7 @@ let private updateManifestReady (target: string) (recRoot: JsonElement) (host: s
   "agents_disable": [],
   "features": {{}},
   "graphify": {{ "out": "graphify-out" }},
-  "adapt": {{ "last_run": "{lastRun}" }}
+  "adapt": {{ "last_run": "{lastRun}", "catalog_version": "{catalogVersion}" }}
 }}
 """
     File.WriteAllText(manifestPath, content)
@@ -259,6 +268,21 @@ let extractAssets (target: string) (pipelineHome: string) (recommendationPath: s
 
     recCopyDirectory (Path.Combine(pipelineHome, "core", "rules")) (Path.Combine(target, ".agents", "rules"))
 
+    copyFileIfExists
+        (Path.Combine(pipelineHome, "core", "SKILL.md"))
+        (Path.Combine(target, ".agents", "SKILL.md"))
+
+    for scriptName in [ "sync-to-host"; "verify-pipeline" ] do
+        let ext = scriptExtension ()
+        copyFileIfExists
+            (Path.Combine(pipelineHome, "scripts", scriptName + ext))
+            (Path.Combine(target, ".agents", "scripts", scriptName + ext))
+
+    let libSrc = Path.Combine(pipelineHome, "scripts", "lib")
+    let libDst = Path.Combine(target, ".agents", "scripts", "lib")
+    if Directory.Exists(libSrc) then
+        recCopyDirectory libSrc libDst
+
     for agent in enabledAgents do
         let src = Path.Combine(pipelineHome, "core", "agents", $"{agent}.md")
         let dst = Path.Combine(target, ".agents", "agents", $"{agent}.md")
@@ -278,7 +302,7 @@ let extractAssets (target: string) (pipelineHome: string) (recommendationPath: s
         applyPack target pipelineHome packName features
 
     archiveAgents target enabledAgents
-    updateManifestReady target recRoot host packNames enabledAgents
+    updateManifestReady target pipelineHome recRoot host packNames enabledAgents
 
 let runApply (target: string) (pipelineHome: string) (fromPath: string option) =
     let recommendationPath =

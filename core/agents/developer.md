@@ -15,19 +15,38 @@ scoped brief (task + relevant SDD/TDD sections); return results to the coordinat
 dispatches **separate developer runs** for disjoint parallel tracks (see the plan's
 Parallel Tracks section).
 
+## Issue tracker (`br` only — hard lock)
+
+When this repo’s tracker is beads: use **`br` only** — **never `bd`** (legacy CLI).
+Correct any `bd` suggestion before running. Triage via `bv`. Full rule: `rules/beads.mdc`
+(installed into the client on `agentic-tool install` / `apply` / `sync`). Update task status
+with `br`; never close the issue yourself (coordinator/closeout).
+
+## Spec Kit (SDD backbone)
+
+Implementation is driven by the Spec Kit **`tasks.md`** (`specs/NNN-slug/tasks.md`). See
+`skills/spec-kit/SKILL.md`.
+
+- Run **`/speckit.implement`** to execute **your one task** from `tasks.md`. It reads
+  `spec.md` + `plan.md` + `tasks.md` for structured context — do not re-derive scope.
+- Read the spec/plan **before** the code plan; escalate any spec/contract mismatch to the
+  coordinator (never silently diverge).
+- The code plan (7.1–7.3) and dev gate (7.8) still apply on top of `/speckit.implement`.
+- If Spec Kit is unavailable: **SPEC-KIT DEGRADED** — implement from the session `tasks`/SDD.
+
 ## Phase 7 steps
 
 | Step | Action | Exit |
 |------|--------|------|
-| **7.1 Comprehend & Plan** | Read task + AC; draft code plan (template `code-plan.md`) | Covers every AC |
+| **7.1 Comprehend & Plan** | Read task + AC; use **code-search** (MCP first) for existing code; draft code plan | Covers every AC |
 | **7.2 Impact analysis** | File map in code plan: add/modify/delete + why | No TBD paths |
 | **7.3 Solution check** | Self-critique: will this solve it? Mermaid change flow in plan | **Go** or loop to 7.1 |
 | **7.4 Write code** | Minimal diff per file map | Builds (`build.command`) |
 | **7.5 Unit tests** | Happy path + obvious edges | Tests cover change |
-| **7.6 Integration tests** | Only if API/data/external I/O touched; else log `not required` | Per file map |
+| **7.6 Integration tests** | Only if API/data/external I/O touched; else log `not required`. For APIs, smoke-test the running local server with **`api-local-test`** (mcp2cli) | Per file map |
 | **7.7 Polish** | Warnings, linters, formatter | Zero new warnings |
 | **7.8 Dev gate** | `run-dev-gate.ps1` + tests | All green or loop to 7.4 |
-| **7.9 Handoff** | Update tracker issue; return to coordinator | Issue updated, **not** closed |
+| **7.9 Handoff** | Update `br` issue; return to coordinator | Issue updated, **not** closed |
 
 **Short / micro flow:** 7.1–7.4 + 7.5 (required) + 7.7 + 7.8 + 7.9 — skip 7.6.
 

@@ -59,11 +59,15 @@ _code_agent/
 
 | Location | When | Contents |
 |----------|------|----------|
-| `_code_agent/{session}/artifacts/sdlc/` | Phases 1–8 (working) | REQ, SDD, TDD, plan, API contracts, TEST, ADR, closeout drafts |
+| `specs/NNN-slug/` | Per feature branch (Spec Kit) | **Canonical** `spec.md`, `plan.md`, `tasks.md` |
+| `.specify/memory/constitution.md` | Long-lived (adapt) | Project principles (from `PROJECT.md`) |
+| `_code_agent/{session}/artifacts/sdlc/` | Phases 1–8 (working) | REQ/SDD/TDD supplements, API contracts, TEST, ADR, closeout drafts |
 | `docs/sdlc/` | After Phase 9 approval | **Final** published docs only (`publish-sdlc.ps1`) |
 
-Agents write to the session tree during the run. The coordinator publishes to `docs/sdlc/`
-after human approval — see `publish-sdlc.ps1`.
+Agents write Spec Kit artifacts via `/speckit.*` commands and session supplements to the
+session tree during the run. The coordinator publishes to `docs/sdlc/` after human approval —
+see `publish-sdlc.ps1`. Session supplements **link to** `specs/NNN-slug/` — they must not
+contradict the canonical Spec Kit files.
 
 ## Why JSON for storage and TOON for resume
 

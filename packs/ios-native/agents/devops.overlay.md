@@ -6,8 +6,9 @@ Appended to the `devops` agent when the `ios-native` pack is active.
 
 - **CI/CD provider: Azure DevOps Pipelines.** Build agent: **self-hosted Mac**
   (persistent keychain, Xcode pre-installed, faster than Microsoft-hosted).
-- Build/test/archive with `xcodebuild`; package and upload with the **Apple App Store**
-  Azure DevOps extension (`AppStoreRelease@1`) + App Store Connect API key.
+- Build/test with `xcodebuild`; **archive** with `skills/xc-archive`, **export** with
+  `skills/xc-export`; upload with the **Apple App Store** Azure DevOps extension
+  (`AppStoreRelease@1`) + App Store Connect API key.
 - Use `skills/ios-azure-pipelines` templates as the source of truth for YAML.
 
 ## Signing (Azure DevOps native — no fastlane)
@@ -16,8 +17,8 @@ Appended to the `devops` agent when the `ios-native` pack is active.
   **Azure DevOps Secure Files**, never in the repo.
 - Install per build with `InstallAppleCertificate@2` + `InstallAppleProvisioningProfile@1`
   into a **temporary keychain**; reference the exported `$(APPLE_CERTIFICATE_SIGNING_IDENTITY)`
-  and `$(APPLE_PROV_PROFILE_UUID)` variables in the `xcodebuild` archive/export step.
-- **Manual** code signing for all release/archive builds (no automatic signing in CI).
+  and `$(APPLE_PROV_PROFILE_UUID)` variables in **`xc-archive`** (Manual signing).
+- **Automatic** signing from `.xcodeproj` is for local dev only — CI uses Manual.
 - Authenticate to App Store Connect with an **API key** (Issuer ID + Key ID + base64 `.p8`),
   stored as secret pipeline variables / variable group — not Apple ID + password.
 - On a self-hosted Mac, isolate per-role keychains and unlock them in the pipeline before
@@ -27,9 +28,12 @@ Appended to the `devops` agent when the `ios-native` pack is active.
 
 | Track | Export method | Pipeline step |
 |-------|---------------|---------------|
+| Development | `development` | publish `.ipa` artifact |
 | TestFlight / App Store | `app-store-connect` | `AppStoreRelease@1` (TestFlight track) |
 | Ad-hoc (registered devices) | `ad-hoc` | publish `.ipa` artifact |
 | Enterprise (in-house) | `enterprise` | publish `.ipa` artifact + manifest |
+| Developer ID (macOS) | `developer-id` | publish `.pkg` artifact |
+| Mac App Store | `mac-application` | `AppStoreRelease@1` |
 
 ## Gate outputs
 

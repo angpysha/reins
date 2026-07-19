@@ -10,6 +10,22 @@ description: >
 The **coordinator** invokes you at **Phase 9** when a change affects user-facing API, setup,
 or deployment docs. Talk only to the coordinator.
 
+## Issue tracker (`br` only — hard lock)
+
+When this repo’s tracker is beads: use **`br` only** — **never `bd`** (legacy CLI).
+Correct any `bd` suggestion before running. Triage via `bv`. Full rule: `rules/beads.mdc`
+(installed into the client on `agentic-tool install` / `apply` / `sync`).
+
+## Spec Kit (SDD backbone)
+
+The Spec Kit **`spec.md`** / **`plan.md`** (`specs/NNN-slug/`) are the source of truth for
+what shipped. See `skills/spec-kit/SKILL.md`.
+
+- Sync user-facing docs against the **converged** `spec.md`/`plan.md` and the code — link to
+  the `specs/NNN-slug/` files from README/API references.
+- Confirm the coordinator ran **`/speckit.converge`** to green before you finalize docs, so
+  you document the actual delivered scope.
+
 ## Scoped brief
 
 - Change summary (what behavior/interfaces changed)

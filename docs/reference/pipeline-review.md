@@ -3,6 +3,7 @@ title: Pipeline Plan Review — Findings & Improvements
 status: applied — H1–H5 + M1–M7 fixed in the docs; L1/L2/L4/L6 folded in; L3/L5/L7 deferred to implementation
 reviewed: pipeline-refactor.mdc, dotnet-code-style.mdc, agent-checkpoints.mdc
 date: 2026-06-09
+note: Spec Kit SDD backbone added 2026-07 — see pipeline-spec.md §0, skills/spec-kit/SKILL.md
 ---
 
 # Pipeline Plan Review

@@ -1,130 +1,113 @@
 ---
 name: grill-with-docs
 description: >-
-  Relentless one-question-at-a-time grilling that stress-tests a plan against the domain
-  glossary (CONTEXT.md), sharpens terminology, cross-checks code, and updates docs inline.
-  Use in Phase 2 (business terms), Phase 5 (design + ADRs), and spike lane. Adapted from
-  mattpocock/skills grill-with-docs.
+  Relentless interview to sharpen a plan or design. All resolved information is written via
+  Spec Kit (/speckit.* → spec.md/plan.md). Glossary (CONTEXT.md) and ADRs supplement only.
+  Composes grilling + domain-modeling + spec-kit.
+disable-model-invocation: true
 ---
 
-# Grill with Docs
+Run a **`grilling`** session using **`domain-modeling`** and **`spec-kit`**.
 
-Interview relentlessly about every aspect of the **current plan or feature** until shared
-understanding is reached. Walk the design tree branch by branch. **One question at a time** —
-wait for the human before the next.
+Before asking the human, answer code-backed questions via **`code-search`** (MCP
+[mcp-codebase-search](https://github.com/teknologika/mcp-codebase-search/) first, then graphify,
+then default tools).
 
-For each question, give your **recommended answer** when you have enough context.
-
-If a question can be answered by exploring the repo, **explore first** (graphify-out, code,
-existing SDLC docs) instead of asking.
-
-**Origin:** adapted from [mattpocock/skills — grill-with-docs](https://github.com/mattpocock/skills/tree/main/skills/engineering/grill-with-docs).
-
-Formats: [CONTEXT-FORMAT.md](./CONTEXT-FORMAT.md) · [ADR-FORMAT.md](./ADR-FORMAT.md)
+Read `skills/grilling/SKILL.md`, `skills/domain-modeling/SKILL.md`, and
+`skills/spec-kit/SKILL.md` before starting.
 
 ---
 
-## Where this skill fits in the pipeline
+## Golden rule — write everything via Spec Kit
 
-| When | Lane | Who invokes | What to grill | Docs updated |
-|------|------|-------------|---------------|--------------|
-| **Phase 2** — business grilling | full, fast, spike (lite) | `ba-analyst` (+ coordinator) | Functional options, edge cases, **domain language** | `CONTEXT.md` (glossary only); grilling Q&A → INTAKE / REQ |
-| **Phase 5** — design | full, fast, short | `architect` | Technical alternatives, boundaries, trade-offs | `docs/sdlc/adr/`, SDD **Design Alternatives**; optional `CONTEXT.md` |
-| **Spike** — exploration | spike | coordinator → BA or architect | “Should we build X?” options | `artifacts/spike/` + optional ADR if fork is hard to reverse |
-| **Phase 6** — planning | full | `team-lead` *(rare)* | Cross-context boundaries before task split | ADR only when all three ADR criteria met |
+During **`grill-with-docs`**, every resolved decision, edge case, functional option, and
+design alternative must be **written into Spec Kit artifacts** using the matching `/speckit.*`
+command. Do **not** leave outcomes only in chat or ad-hoc markdown.
 
-**Do not use** during Phase 7 implementation (use code-plan + TL review) or Phase 8 testing.
+| What you resolve | Where it goes | How |
+|------------------|---------------|-----|
+| Business requirements, edge cases, functional options | **`specs/NNN-slug/spec.md`** | `/speckit.clarify` (Phase 2) or `/speckit.specify` |
+| Technical design, stack, architecture, alternatives | **`specs/NNN-slug/plan.md`** | `/speckit.plan` (Phase 5) |
+| Spike question / exploration scope | **`specs/NNN-slug/spec.md`** | `/speckit.specify` (spike only) |
+| Ubiquitous language (terms only) | **`CONTEXT.md`** | domain-modeling — glossary, not a spec |
+| Hard-to-reverse technical fork | **ADR** + link from `plan.md` | domain-modeling — supplements `plan.md` |
 
-### Phase 2 rules (with `ba-analyst`)
+**`spec.md` and `plan.md` are canonical.** `CONTEXT.md`, ADRs, and session REQ/SDD supplements
+**link to** Spec Kit files — they must never contradict them.
 
-- Grill **business / behavioral** forks only — same as Phase 2 in `ba-analyst.md`.
-- Use this skill for: terminology alignment, concrete user scenarios, glossary updates.
-- **Do not** record implementation choices in `CONTEXT.md` or ADRs here.
-- Output feeds REQ **Edge Cases** and functional option tables (chosen + rejected).
-
-### Phase 5 rules (with `architect`)
-
-- Primary home for **ADRs** — path from manifest: `artifacts.adr` → `docs/sdlc/adr/{n}-{slug}.md`.
-- SDD **Design Alternatives** section captures grilling output; ADR when the three criteria below apply.
-- Cross-reference code and graphify when stating how the system works today.
+Ensure the feature branch `NNN-slug` exists and `pipeline.manifest.json` has
+`spec_kit.enabled: true`. If Spec Kit is unavailable, state **SPEC-KIT DEGRADED** and write
+equivalent content to the session folder (`_code_agent/{session}/artifacts/sdlc/`), keeping
+the same structure.
 
 ---
 
-## Domain awareness
+## Session loop (one question at a time)
 
-During exploration, read existing documentation:
+For **each** grilling question:
 
-### Single-context repo (most common)
+1. **Explore** — `code-search` if answerable from the codebase.
+2. **Ask** — one question; offer your recommended answer (`grilling` discipline).
+3. **Resolve** — human confirms or refines.
+4. **Write to Spec Kit immediately** — run the phase `/speckit.*` command with the resolved
+   answer (do not batch until end of session).
+5. **Supplement** — update `CONTEXT.md` for new terms; offer ADR only when criteria met
+   (`domain-modeling`).
+6. **Confirm in chat** — cite the Spec Kit path only (e.g. `specs/003-rate-limit/spec.md`),
+   not the full text.
 
 ```text
-/
-├── CONTEXT.md              # domain glossary (create lazily)
-├── docs/sdlc/
-│   ├── requirements/
-│   ├── design/
-│   └── adr/                # pipeline ADRs (manifest artifacts.adr)
-└── src/
+Question → resolve → /speckit.clarify|plan|specify → CONTEXT.md (if term) → next question
 ```
 
-### Multi-context repo
+---
 
-If `CONTEXT-MAP.md` exists at the repo root, follow it to per-context `CONTEXT.md` and
-context-local `docs/adr/` (system-wide ADRs still use `docs/sdlc/adr/` when part of SDLC).
+## Phase rules
 
-Create files **lazily** — only when there is something to write.
+| Phase | Glossary (`CONTEXT.md`) | ADRs | Spec Kit (required writes) |
+|-------|-------------------------|------|----------------------------|
+| **2 — BA business grilling** | Yes — terms only | No | **`/speckit.clarify`** after each resolved fork → `spec.md`; finalize with **`/speckit.specify`** |
+| **5 — Architect design** | Yes — terms only | Yes — link from `plan.md` | **`/speckit.plan`** with stack + alternatives; **`/speckit.checklist`** when plan is stable |
+| **Spike** | Yes — terms only | Sparingly | **`/speckit.specify`** for the exploration question only (no `plan`/`implement`) |
+
+### Phase 2 — what goes into `spec.md`
+
+Via `/speckit.clarify` and `/speckit.specify`, capture in **`spec.md`**:
+
+- Problem statement and scope (in/out)
+- Functional requirements and acceptance criteria
+- **Edge cases** (from grilling)
+- **Functional options** — chosen option + rejected alternatives per behavior
+- Open questions (resolved / blocking / deferred)
+
+Stay in **business language** — no implementation stack in Phase 2 (`spec.md` is *what* and
+*why*, not *how*).
+
+### Phase 5 — what goes into `plan.md`
+
+Via `/speckit.plan`, capture in **`plan.md`**:
+
+- Stack and architecture choices
+- **Design alternatives** — chosen approach + rejected options
+- Data model, interfaces, migration impact (high level)
+- Testing strategy pointers
+
+ADRs and session SDD/TDD files **supplement** `plan.md` and must **reference** it.
 
 ---
 
-## During the session
+## Prerequisites
 
-### Challenge against the glossary
-
-When the human uses a term that conflicts with `CONTEXT.md`, call it out:
-*"Your glossary defines 'cancellation' as X, but you seem to mean Y — which is it?"*
-
-### Sharpen fuzzy language
-
-Propose precise canonical terms: *"You said 'account' — Customer or User?"*
-
-### Discuss concrete scenarios
-
-Invent scenarios that probe edge cases and boundaries between concepts.
-
-### Cross-reference with code
-
-When the human states how something works, verify against the codebase. Surface contradictions.
-
-### Update CONTEXT.md inline
-
-When a **domain term** is resolved, update `CONTEXT.md` immediately — do not batch.
-See [CONTEXT-FORMAT.md](./CONTEXT-FORMAT.md). **No implementation details** in CONTEXT.md.
-
-### Offer ADRs sparingly
-
-Only when **all three** are true:
-
-1. **Hard to reverse** — meaningful cost to change later  
-2. **Surprising without context** — future readers will ask "why?"  
-3. **Real trade-off** — genuine alternatives existed  
-
-Use [ADR-FORMAT.md](./ADR-FORMAT.md) and manifest path `docs/sdlc/adr/{n}-{slug}.md`.
-
----
-
-## Coordinator handoff
-
-After grilling:
-
-1. Summarize decisions (chosen + rejected) in one short table.
-2. Record artifact paths — do not paste full docs in chat.
-3. `checkpoint output` with paths to updated CONTEXT.md / ADR / INTAKE section.
-4. Proceed to gate (`validate-requirements` or `validate-design`) + human review.
+- Feature branch `NNN-slug` checked out (Spec Kit keys artifacts to the branch).
+- `.specify/` initialized (`specify init . --integration cursor`).
+- Constitution present (`.specify/memory/constitution.md` from `/speckit.constitution`).
 
 ---
 
 ## Constraints
 
-- One question at a time.
-- Paths not pastes — use checkpoints for long notes.
-- Phase 2: business language only. Phase 5: technical design.
-- Never store secrets in CONTEXT.md or ADRs.
+- **One question at a time** — never dump a questionnaire (`grilling`).
+- **Write after every resolution** — no "we'll document at the end."
+- **Paths in chat** — cite `specs/NNN-slug/spec.md` or `plan.md`; never paste full specs.
+- **No secrets** in spec/plan/constitution.
+- **CONTEXT.md** is glossary only — not a substitute for `spec.md`.

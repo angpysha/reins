@@ -8,10 +8,14 @@ parameters:
     type: string
   - name: bundleId
     type: string
+  - name: platform
+    type: string
+    default: iOS
+    values: [iOS, macOS, tvOS, watchOS, visionOS]
   - name: distribution
     type: string
     default: app-store-connect
-    values: [app-store-connect, ad-hoc, enterprise]
+    values: [app-store-connect, ad-hoc, enterprise, development, developer-id, mac-application]
   - name: p12SecureFile
     type: string
   - name: provProfileSecureFile
@@ -46,24 +50,23 @@ jobs:
           xcodebuild -resolvePackageDependencies -scheme "${{ parameters.scheme }}" || true
         displayName: Resolve SPM dependencies
 
-      # 2) Archive with manual signing. The Install* tasks export the signing vars used here.
+      # 2) Archive with manual signing (CI). Local dev uses Automatic from .xcodeproj via xc-archive.
       - pwsh: >-
-          .cursor/skills/xcode-build/scripts/xcode-build.ps1
-          -Action archive
+          .cursor/skills/xc-archive/scripts/xc-archive.ps1
           -Scheme "${{ parameters.scheme }}"
-          -Method ${{ parameters.distribution }}
+          -Platform ${{ parameters.platform }}
+          -SigningStyle Manual
           -TeamId "$(APPLE_TEAM_ID)"
           -SigningIdentity "$(APPLE_CERTIFICATE_SIGNING_IDENTITY)"
           -ProvisioningProfileUuid "$(APPLE_PROV_PROFILE_UUID)"
         displayName: Archive (manual signing)
 
-      # 3) Export IPA for the chosen distribution method.
+      # 3) Export IPA/pkg for the chosen distribution method.
       - pwsh: >-
-          .cursor/skills/xcode-build/scripts/xcode-build.ps1
-          -Action export
+          .cursor/skills/xc-export/scripts/xc-export.ps1
           -Scheme "${{ parameters.scheme }}"
           -Method ${{ parameters.distribution }}
-        displayName: Export IPA
+        displayName: Export (${{ parameters.distribution }})
 
       - task: CopyFiles@2
         displayName: Stage IPA

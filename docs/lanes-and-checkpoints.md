@@ -15,6 +15,10 @@ work without burning tokens**. For the full spec see
 [pipeline-flows.md](reference/pipeline-flows.md) and
 [agent-checkpoints.md](reference/agent-checkpoints.md).
 
+**Spec-Driven backbone:** every lane runs on [GitHub Spec Kit](https://github.github.com/spec-kit/).
+Each phase drives a `/speckit.*` command; `specs/NNN-slug/{spec,plan,tasks}.md` are canonical.
+Playbook: `skills/spec-kit/SKILL.md`.
+
 ---
 
 ## Is this pipeline worth using?
@@ -90,13 +94,15 @@ flowchart TD
 
 ### Lane cheat sheet
 
-| Lane | Say this when… | Phases | Formal docs in `docs/sdlc/` | Tester? |
-|------|------------------|--------|-----------------------------|---------|
-| **Spike** | "Should we use X or Y?" — no shipped code yet | 1 → 2-lite → 5-lite | No — session only | No |
-| **Micro** | One file, typo, config tweak | 7 → 9 → 10 | No | No (dev tests only) |
-| **Short** | Small refactor, unit-testable, no contract change | 6 → 7 → TL → 9 → 10 | Plan + code plan | No |
-| **Fast** | Bug with repro, no API/data change | 1 → 6 → 7 → 8 → 9 → 10 | Intake + plan | Yes |
-| **Full** | Feature, API, DB, infra, auth | 1 → 10 | Everything | Yes |
+| Lane | Say this when… | Phases | Spec Kit chain | Formal docs in `docs/sdlc/` | Tester? |
+|------|------------------|--------|----------------|-----------------------------|---------|
+| **Spike** | "Should we use X or Y?" — no shipped code yet | 1 → 2-lite → 5-lite | `/speckit.specify` only | No — session only | No |
+| **Micro** | One file, typo, config tweak | 7 → 9 → 10 | minimal `specify` → `implement` | No | No (dev tests only) |
+| **Short** | Small refactor, unit-testable, no contract change | 6 → 7 → TL → 9 → 10 | `specify` → `plan` → `tasks` → `implement` → `converge` | Plan + code plan | No |
+| **Fast** | Bug with repro, no API/data change | 1 → 6 → 7 → 8 → 9 → 10 | `specify` → `plan` → `tasks` → `implement` → `converge` | Intake + plan | Yes |
+| **Full** | Feature, API, DB, infra, auth | 1 → 10 | full SDD chain (see below) | Everything | Yes |
+
+**Full lane Spec Kit chain:** `constitution → specify → clarify → plan → checklist → tasks → analyze → implement → converge`
 
 Tag the lane on the tracker issue and in checkpoint `state.json`: `flow: spike|micro|short|fast|full`.
 
@@ -124,16 +130,16 @@ If you ask for **full** but **short** would do, the coordinator **warns once** �
 
 ### Lane → where artifacts go
 
-| Lane | Session folder (`_code_agent/{session}/artifacts/`) | `docs/sdlc/` |
-|------|---------------------------------------------------|--------------|
-| Spike | `spike/options.md`, `recommendation.md` | — |
-| Micro | `tasks/{task-id}/code-plan.md` | — |
-| Short | `tasks/{task-id}/code-plan.md` | `IMPLEMENTATION-PLAN-*.md` |
-| Fast | code plans + gate logs | Intake, plan |
-| Full | code plans + gate logs | REQ, SDD, TDD, plan, TEST, ADR |
+| Lane | Spec Kit (`specs/NNN-slug/`) | Session (`_code_agent/{session}/artifacts/`) | `docs/sdlc/` (published) |
+|------|------------------------------|---------------------------------------------|--------------------------|
+| Spike | `spec.md` (question only) | `spike/options.md`, `recommendation.md` | — |
+| Micro | minimal `spec.md` | `tasks/{task-id}/code-plan.md` | — |
+| Short | `spec.md`, `plan.md`, `tasks.md` | `tasks/{task-id}/code-plan.md` | `IMPLEMENTATION-PLAN-*.md` |
+| Fast | `spec.md`, `plan.md`, `tasks.md` | code plans + gate logs | Intake, plan |
+| Full | `spec.md`, `plan.md`, `tasks.md` | code plans + gate logs + REQ/SDD supplements | REQ, SDD, TDD, plan, TEST, ADR |
 
-**Rule:** bulky working docs live in **checkpoints**; durable project docs live in
-**`docs/sdlc/`** per `pipeline.manifest.json`.
+**Rule:** Spec Kit artifacts are **canonical**; session SDLC docs **supplement and link to**
+them; durable project docs land in **`docs/sdlc/`** only after Phase 9 approval.
 
 ---
 
@@ -260,14 +266,15 @@ pwsh $CP view $Session 7 7.3 full --max-chars 8000
 Run SDLC for: per-user API rate limiting
 ```
 
-1. Coordinator creates `SESSION=20260610-rate-limit`, lane `full`.
-2. Phases 1–6 produce `docs/sdlc/` artifacts (INTAKE, REQ, SDD, plan).
-3. Phase 7 — developer writes code plan to
+1. Coordinator creates `SESSION=20260610-rate-limit`, lane `full`, branch `010-rate-limit`.
+2. Phases 1–6 drive `/speckit.*` → `specs/010-rate-limit/{spec,plan,tasks}.md` plus session
+   supplements (INTAKE, REQ, SDD) under `_code_agent/$SESSION/artifacts/sdlc/`.
+3. Phase 7 — developer runs `/speckit.implement` for one task; code plan to
    `_code_agent/$SESSION/artifacts/tasks/task-142/code-plan.md`, runs `link`, does **not**
    paste plan in chat.
 4. TL reviews code plan (7.3 critic) → dev implements → dev gate log saved to
    `artifacts/gates/dev.log`.
-5. Tester → security (if auth) → you approve → PR.
+5. Tester → `/speckit.analyze` → security (if auth) → `/speckit.converge` → you approve → PR.
 
 ### Micro lane — one-file fix
 
@@ -308,6 +315,8 @@ Run SDLC for: spike — should we use Riverpod or Bloc for new module?
 
 ## beads vs checkpoints — when to use which
 
+**Hard lock:** use **`br`** (beads_rust) only — **never `bd`** (`rules/beads.mdc`).
+
 ```bash
 # Issues — what work exists
 br create "Implement rate limit service" --parent epic-id
@@ -344,8 +353,9 @@ $S gate $SESSION pass dev-gate task-142
 ## Further reading
 
 - [agent-workflow.md](agent-workflow.md) — full 10-phase table and gate scripts
-- [reference/pipeline-flows.md](reference/pipeline-flows.md) — parallelism, grilling vs critique
+- [reference/pipeline-flows.md](reference/pipeline-flows.md) — parallelism, grilling vs critique, Spec Kit lanes
 - [reference/agent-checkpoints.md](reference/agent-checkpoints.md) — schema and command reference
 - [reference/pipeline-spec.md](reference/pipeline-spec.md) — canonical design
+- Spec Kit skill: `core/skills/spec-kit/SKILL.md`
 - Checkpoint skill: `core/skills/checkpoint/SKILL.md`
 - Grill with docs: `core/skills/grill-with-docs/SKILL.md` (Phase 2 / 5 / spike)

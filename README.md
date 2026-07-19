@@ -8,6 +8,10 @@ human review gates at every phase.
 It is stack-agnostic: project specifics live in a single `pipeline.manifest.json`, and
 stack behaviour is layered in via **packs** (dotnet, flutter, node, ios-native, postgres-ef, helm-k8s, …).
 
+**Spec-Driven by default:** the pipeline runs on **[GitHub Spec Kit](https://github.github.com/spec-kit/)**.
+Every phase drives the matching `/speckit.*` command and the `spec.md` → `plan.md` →
+`tasks.md` artifacts are the canonical source of truth. See [core/skills/spec-kit](core/skills/spec-kit/SKILL.md).
+
 > Extracted and generalized from the DartPubRepo SDLC pipeline.
 
 ## What's in the box
@@ -19,8 +23,9 @@ ai-dev-pipeline/
 │   ├── SKILL.md                     # `.agents adapt` skill
 │   ├── agents/                      # 9 genericized agent personas
 │   ├── skills/sdlc-orchestrator/    # coordinator playbook + gates + templates
+│   ├── skills/spec-kit/             # GitHub Spec Kit — SDD backbone (/speckit.*)
 │   ├── skills/checkpoint/           # local session memory (_code_agent/)
-│   ├── rules/                       # universal rules (human-review, DoR, DoD)
+│   ├── rules/                       # universal rules (spec-kit, beads, human-review, DoR, DoD)
 │   └── packs/registry.json          # pack signal registry
 ├── packs/                           # stack overlays (rules, skills, agent overlays)
 │   ├── dotnet-minimal/
@@ -60,6 +65,21 @@ agentic-tool install --host cursor   # or: auto | claude | manual
 
 Creates `.agents/`, `_code_agent/`, `docs/sdlc/`, `pipeline.manifest.json` (`status: needs_adapt`).
 
+### 2.5. Install Spec Kit (SDD backbone)
+
+The pipeline drives **[GitHub Spec Kit](https://github.github.com/spec-kit/)**. Install the
+`specify` CLI once (needs **uv** + Python 3.11+), then initialize it in the repo:
+
+```bash
+uv tool install specify-cli --from git+https://github.com/github/spec-kit.git
+specify init . --integration cursor          # --script ps on Windows; --ignore-agent-tools offline
+```
+
+This adds the `/speckit.*` slash commands and `.specify/`. `adapt` also reminds you to do
+this (Step 4.5) and seeds `/speckit.constitution` from `PROJECT.md`. If Spec Kit can't be
+installed, set `spec_kit.enabled: false` — the pipeline runs in **SPEC-KIT DEGRADED** mode
+(hand-written SDLC docs, same gates).
+
 ### 3. Adapt to the project stack
 
 In your agent host (Cursor, Claude, etc.):
@@ -72,11 +92,12 @@ Run .agents adapt
 
 | Step | Action |
 |------|--------|
-| 0 | **project-intake** — ensure `PROJECT.md` (Vision + Stack); ask questions on greenfield |
-| 1 | `graphify . --no-viz` — stack detection (sparse OK on empty repos) |
-| 2 | `stack-selector` — uses `PROJECT.md` + graph → `.agents/pipeline.recommendation.json` |
+| 0 | **project-intake** — ensure `PROJECT.md` (Vision + Stack) on greenfield |
+| 1 | **code-search** — mcp-codebase-search MCP → graphify → default tools |
+| 2 | `stack-selector` — uses MCP + graph + `PROJECT.md` → recommendation |
 | 3 | **Human confirm** packs, agents, features |
 | 4 | `agentic-tool apply` — extract agents, skills, rules into `.agents/` |
+| 4.5 | **Spec Kit init** — `specify init . --integration cursor` + `/speckit.constitution` from `PROJECT.md` |
 | 5 | `agentic-tool sync` + `agentic-tool verify` — project to host (`.cursor/`, etc.) |
 
 **Re-adapt** after stack or catalog changes:
@@ -117,6 +138,7 @@ human gates at every boundary.
 | Adapt skill | `Run .agents adapt` in agent |
 | Re-adapt | `Run .agents adapt --update` |
 | Apply recommendation | `agentic-tool apply` |
+| Refresh catalog after tool upgrade | `agentic-tool apply` → `sync` → `verify` |
 | Sync to Cursor/Claude | `agentic-tool sync --host auto` |
 
 Package version is read from `src/Agentic.Tool/Agentic.Tool.fsproj` (`Version` property).
@@ -140,19 +162,22 @@ unused agents, and flips the manifest to `status: ready`.
 
 ## The 10-phase pipeline
 
-| # | Phase | Agent |
-|---|-------|-------|
-| 1 | Intake | coordinator |
-| 2 | Business grilling (edge cases + functional options) | ba-analyst |
-| 3 | PO / value check *(optional)* | coordinator + human |
-| 4 | Requirements | ba-analyst |
-| 5 | Design (SDD/TDD/ADR + mermaid) | architect |
-| 6 | Planning (tasks, plan, infra) | team-lead (+ devops) |
-| 7 | Implementation (steps 7.1–7.9) | developer |
-| 8 | Testing (adversarial + report) | tester |
-| 8.5 | Security review *(conditional)* | security-reviewer |
-| 9 | Review + docs | human + tech-writer |
-| 10 | Closeout & PR | coordinator |
+| # | Phase | Agent | Spec Kit |
+|---|-------|-------|----------|
+| 1 | Intake | coordinator | branch `NNN-slug` + `/speckit.specify` |
+| 2 | Business grilling (edge cases + functional options) | ba-analyst | `/speckit.clarify` |
+| 3 | PO / value check *(optional)* | coordinator + human | — |
+| 4 | Requirements | ba-analyst | `/speckit.specify` |
+| 5 | Design (SDD/TDD/ADR + mermaid) | architect | `/speckit.plan` + `/speckit.checklist` |
+| 6 | Planning (tasks, plan, infra) | team-lead (+ devops) | `/speckit.tasks` → `/speckit.analyze` → `/speckit.taskstoissues` |
+| 7 | Implementation (steps 7.1–7.9) | developer | `/speckit.implement` |
+| 8 | Testing (adversarial + report) | tester | `/speckit.analyze`, `/speckit.converge` |
+| 8.5 | Security review *(conditional)* | security-reviewer | — |
+| 9 | Review + docs | human + tech-writer | — |
+| 10 | Closeout & PR | coordinator | — |
+
+The **constitution** (`/speckit.constitution`, seeded from `PROJECT.md`) is created during
+adapt and enforced across all phases.
 
 **Lanes:** Spike (explore), Micro (one-file), Short, Fast (bugs), Full (features). The
 coordinator picks the cheapest safe lane and warns if you force a heavier one.
@@ -161,6 +186,7 @@ coordinator picks the cheapest safe lane and warns if you force a heavier one.
 
 ## Key ideas
 
+- **Spec-Driven (Spec Kit):** every phase drives a `/speckit.*` command; `spec.md`/`plan.md`/`tasks.md` are canonical, SDLC docs supplement them.
 - **Hub-and-spoke:** specialist agents talk only to the coordinator → small, scoped context.
 - **Manifest-driven:** no hardcoded stack — `pipeline.manifest.json` holds build/test/gate/PR/tracker.
 - **Packs:** stack behaviour as overlays you can mix (e.g. dotnet + postgres-ef + helm-k8s).

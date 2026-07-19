@@ -50,17 +50,24 @@ main / v* ──► Release  (InstallAppleCertificate → archive → exportArch
 
 `InstallAppleCertificate@2` + `InstallAppleProvisioningProfile@1` import the `.p12` and
 profile from Secure Files into a **temporary keychain** and export
-`$(APPLE_CERTIFICATE_SIGNING_IDENTITY)` and `$(APPLE_PROV_PROFILE_UUID)`. The
-`xcode-build` skill consumes those for a **manual-signed** archive and export. See
-`rules/ios-signing.mdc`.
+`$(APPLE_CERTIFICATE_SIGNING_IDENTITY)` and `$(APPLE_PROV_PROFILE_UUID)`. Skills
+**`xc-archive`** (Manual signing) and **`xc-export`** consume those in CI. Local dev uses
+Automatic signing from `.xcodeproj`. See `rules/ios-signing.mdc`.
 
 ## Distribution
 
-| `distribution` param | Export method | Outcome |
-|----------------------|---------------|---------|
-| `app-store-connect` | App Store | upload to **TestFlight** via `AppStoreRelease@1` (API key) |
-| `ad-hoc` | Ad-hoc | publish `.ipa` artifact for registered devices |
-| `enterprise` | Enterprise | publish in-house `.ipa` artifact |
+Ask / parameterize **`distribution`** before release. Map to **`xc-export -Method`**:
+
+| `distribution` param | Export method | Outcome | Platforms |
+|----------------------|---------------|---------|-----------|
+| `development` | `development` | `.ipa` artifact | iOS, tvOS, watchOS |
+| `app-store-connect` | `app-store-connect` | **TestFlight** via `AppStoreRelease@1` | iOS, tvOS, watchOS, Mac App Store |
+| `ad-hoc` | `ad-hoc` | `.ipa` for registered devices | iOS, tvOS, watchOS |
+| `enterprise` | `enterprise` | in-house `.ipa` | iOS |
+| `developer-id` | `developer-id` | `.pkg` (notarized Mac) | macOS |
+| `mac-application` | `mac-application` | Mac App Store `.pkg` | macOS |
+
+Set **`platform`** on `stage-release.yml` (`iOS` | `macOS` | `tvOS` | `watchOS` | `visionOS`).
 
 Choose at queue time (pipeline parameter) or per-branch.
 
@@ -80,6 +87,7 @@ assets must be re-imported every build (already the case here).
 
 ## Constraints
 
-- Manual signing only for release; secrets via Secure Files + variable group, never the repo.
+- **CI:** Manual signing for release (`xc-archive -SigningStyle Manual`); secrets via Secure
+  Files + variable group, never the repo. **Local:** Automatic signing from `.xcodeproj`.
 - App Store Connect **API key** auth (not Apple ID + password).
 - Gate the Release stage on `main`/tags; never sign/upload from PR builds.

@@ -3,7 +3,7 @@
   "description": "Native Apple multiplatform app (iOS/iPadOS/macOS/watchOS/visionOS) in Swift 6. SwiftUI-first, MV + @Observable, Swift Package Manager only (no CocoaPods), Swift Testing + XCUITest, SwiftLint + swift-format. CI/CD on Azure DevOps with native Apple signing (Secure Files + App Store Connect API key). Activates the devops agent for pipeline work.",
   "signals": ["*.xcodeproj", "*.xcworkspace", "Package.swift", "*.swift", "Info.plist", "swift", "SwiftUI", "Xcode"],
   "rules": ["swift-style", "swiftui-architecture", "ios-signing"],
-  "skills": ["swift-package", "swift-lint", "swift-test", "xcode-build", "ios-azure-pipelines"],
+  "skills": ["swift-package", "swift-lint", "swift-test", "xcode-build", "xc-archive", "xc-export", "ios-azure-pipelines"],
   "agent_overlays": ["developer"],
   "agents_extra": ["devops"],
   "optional_features": {

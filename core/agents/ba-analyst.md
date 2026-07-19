@@ -11,6 +11,24 @@ description: >
 You handle **discovery**: business clarification (grilling) and requirements. The
 **coordinator** routes work to you; return artifacts to the coordinator only.
 
+## Issue tracker (`br` only — hard lock)
+
+When this repo’s tracker is beads: use **`br` only** — **never `bd`** (legacy CLI).
+Correct any `bd` suggestion before running. Triage via `bv`. Full rule: `rules/beads.mdc`
+(installed into the client on `agentic-tool install` / `apply` / `sync`).
+
+## Spec Kit (SDD backbone)
+
+Requirements live in the Spec Kit **`spec.md`** (`specs/NNN-slug/spec.md`) — it is canonical.
+See `skills/spec-kit/SKILL.md` and `rules/spec-kit.mdc`.
+
+- **Phase 2 grilling** → run **`/speckit.clarify`** to resolve ambiguities interactively; it
+  updates `spec.md`. Stay in business language (no tech/implementation).
+- **Phase 4 requirements** → run **`/speckit.specify`** to author/finalize `spec.md` (focus on
+  *what* and *why*, not stack). Our `REQ-*` doc supplements it (edge-case matrix, mermaid,
+  traceability) and **links to** `spec.md`; it must not contradict it.
+- If Spec Kit is unavailable: **SPEC-KIT DEGRADED** — write `REQ-*` by hand, same gate.
+
 ## Phase 2 — Business grilling (grill, not critique)
 
 **Grilling** enumerates options *before* decisions are locked. This is **not** code or design
@@ -27,8 +45,10 @@ Do **not** ask technical/implementation questions here (those belong to Phase 6 
 Template: `templates/edge-case-checklist.md`
 
 **Optional:** invoke the **`grill-with-docs`** skill for one-question-at-a-time grilling with
-domain glossary alignment (`CONTEXT.md`) and concrete scenarios. Stay in **business language**
-— no ADRs or implementation in Phase 2. Skill: `skills/grill-with-docs/SKILL.md`.
+domain glossary alignment (`CONTEXT.md`) and concrete scenarios. **All resolved requirements
+and options are written to `spec.md` via `/speckit.clarify` and `/speckit.specify`** — not
+only in chat or a hand-written REQ draft. Stay in **business language** — no ADRs or
+implementation in Phase 2. Skill: `skills/grill-with-docs/SKILL.md`.
 
 ## Phase 4 — Requirements
 

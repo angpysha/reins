@@ -16,7 +16,8 @@ PR/issue tooling). The same split lets you reuse the pipeline on other repos wit
 | Layer | Contents | Project-agnostic? |
 |-------|----------|-------------------|
 | **Phases** | 1 Intake → 2 Grilling → 3 PO → 4 REQ → 5 Design → 6 Plan → 7 Impl → 8 Test → 8.5 Security → 9 Review → 10 Closeout | Yes |
-| **Lanes** | full / fast / short + token-saving warning | Yes |
+| **Spec-Driven (Spec Kit)** | `/speckit.*` per phase; `spec.md`/`plan.md`/`tasks.md` canonical | Yes |
+| **Lanes** | full / fast / short / micro / spike + token-saving warning | Yes |
 | **Coordinator** | Hub-and-spoke, context scoping, checkpoint writes, gate authority | Yes |
 | **Checkpoints** | `_code_agent/{session}/` — `state.json`, `checkpoints.jsonl`, `artifacts.json` | Yes |
 | **Human gates** | artifact → gate → human approve → advance | Yes |
@@ -49,12 +50,20 @@ PR/issue tooling). The same split lets you reuse the pipeline on other repos wit
   skills/
     pipeline-install/       # detect + bootstrap
     sdlc-orchestrator/      # universal playbook (reads manifest)
+    spec-kit/               # Spec-Driven Development backbone (/speckit.*)
     checkpoint/             # universal
+    code-search/            # MCP → graphify → default
     {stack}-dev-gate/       # from pack
   rules/
     human-review.mdc        # universal
+    spec-kit.mdc            # always-on SDD backbone
+    code-search.mdc         # always-on dedupe protocol
     {stack}-code-style.mdc  # from pack
 
+.specify/                   # GitHub Spec Kit (after init)
+  memory/constitution.md
+  scripts/
+specs/                      # per-feature spec.md / plan.md / tasks.md
 pipeline.manifest.json      # repo root — what this project uses
 _code_agent/                # universal checkpoint root (gitignored)
 ```
@@ -86,7 +95,14 @@ it reads the manifest (or creates it on install).
   "pack": "dotnet-minimal",
   "packs_installed": ["dotnet-minimal", "helm", "postgres-ef"],
   "checkpoint_dir": "_code_agent",
-  "session_code_format": "YYYYMMDD-slug"
+  "session_code_format": "YYYYMMDD-slug",
+  "spec_kit": {
+    "enabled": true,
+    "integration": "cursor",
+    "dir": ".specify",
+    "specs_dir": "specs",
+    "constitution": ".specify/memory/constitution.md"
+  }
 }
 ```
 

@@ -1,5 +1,6 @@
 {
   "pipeline_version": "1",
+  "catalog_version": "",
   "status": "needs_adapt",
   "host": "cursor",
   "catalog_home": ".agents/pipeline.home",
@@ -60,5 +61,21 @@
   "agents_extra": [],
   "agents_disable": [],
   "features": {},
-  "graphify": { "out": "graphify-out" }
+  "code_search": {
+    "primary": "mcp-codebase-search",
+    "codebase_name": "",
+    "graphify_out": "graphify-out"
+  },
+  "graphify": { "out": "graphify-out" },
+  "spec_kit": {
+    "enabled": true,
+    "integration": "cursor",
+    "dir": ".specify",
+    "specs_dir": "specs",
+    "constitution": ".specify/memory/constitution.md"
+  },
+  "adapt": {
+    "last_run": "",
+    "catalog_version": ""
+  }
 }

@@ -66,6 +66,30 @@ function Copy-Tree {
     Copy-Item -Path (Join-Path $Source '*') -Destination $Destination -Recurse -Force
 }
 
+function Link-Tree {
+    param(
+        [string]$Source,
+        [string]$Destination
+    )
+    if (-not (Test-Path $Source)) { return }
+    $parent = Split-Path $Destination -Parent
+    if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+
+    if (Test-Path $Destination) {
+        $item = Get-Item $Destination -Force
+        if ($item.LinkType) { Remove-Item $Destination -Force }
+        else { Remove-Item $Destination -Recurse -Force }
+    }
+
+    $resolvedSource = (Resolve-Path $Source).Path
+    if ($IsWindows) {
+        New-Item -ItemType Junction -Path $Destination -Target $resolvedSource | Out-Null
+    }
+    else {
+        New-Item -ItemType SymbolicLink -Path $Destination -Target $resolvedSource | Out-Null
+    }
+}
+
 function Invoke-ManifestCommand {
     param([string]$Command)
     if ([string]::IsNullOrWhiteSpace($Command)) { return $true }

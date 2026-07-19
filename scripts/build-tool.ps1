@@ -11,7 +11,7 @@ param(
     [switch]$Install,
     [switch]$Clean,
     [string]$ArtifactsDir = 'artifacts',
-    [string]$Version = '0.3.0-local'
+    [string]$Version = '0.8.3-local'
 )
 
 $ErrorActionPreference = 'Stop'

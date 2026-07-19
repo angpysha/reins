@@ -64,14 +64,27 @@ Update `pipeline.manifest.json`:
 }
 ```
 
+## Spec Kit constitution (from PROJECT.md)
+
+`PROJECT.md` is the human brief; the Spec Kit **constitution** is its machine-checkable
+counterpart. Once `PROJECT.md` is ready and Spec Kit is initialized
+(`specify init . --integration cursor`), run **`/speckit.constitution`** seeded from the
+`PROJECT.md` Vision + principles to create `.specify/memory/constitution.md`. All downstream
+phases enforce it. See `skills/spec-kit/SKILL.md`. Record `spec_kit.enabled: true` in the
+manifest.
+
 ## Handoff to adapt
 
 Once `ensure-project-md.ps1` exits `0`:
 
-1. **graphify** — run if code exists; on empty repos skip or run anyway (sparse graph is OK).
-2. **stack-selector** — must read `PROJECT.md` **Stack** section; treat keywords as signals
-   (weight 2, same as filesystem globs). Empty repo → PROJECT.md drives pack choice.
-3. Human confirms recommendation → `agentic-tool apply` → sync.
+1. **mcp-codebase-search** — `list_files` + `get_codebase_stats` + targeted
+   `search_codebases` (e.g. "entry point", "database migrations", "SwiftUI app").
+2. **graphify** — if on PATH and repo has code; read `graphify-out/`.
+3. **Filesystem globs** — `*.csproj`, `pubspec.yaml`, `Package.swift`, etc.
+4. **`PROJECT.md` Stack** — primary on greenfield.
+5. **`/speckit.constitution`** — seed from `PROJECT.md` once Spec Kit is initialized.
+
+Record `adapt.code_search_source` in recommendation: `mcp-codebase-search` | `graphify` | `filesystem` | `project-brief`.
 
 ## Re-intake
 

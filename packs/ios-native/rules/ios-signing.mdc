@@ -31,10 +31,15 @@ the repo.
 
 ## Signing style
 
-- **Manual signing** for release/archive in CI (reproducible). Automatic signing
-  (`-allowProvisioningUpdates`) is acceptable only for local development.
+- **Local archive/export:** default **Automatic** — provisioning profiles and team come from
+  the **`.xcodeproj` / `.pbxproj`** and the Xcode account (`-allowProvisioningUpdates`).
+  Use skills **`xc-archive`** and **`xc-export`**; do not override profiles unless asked.
+- **CI release/archive:** **Manual** signing with `InstallAppleCertificate@2` +
+  `InstallAppleProvisioningProfile@1` (reproducible). Pass `-SigningStyle Manual` to
+  `xc-archive`.
 - One distribution certificate (**Apple Distribution**) per team; rotate before expiry.
-- Match the export method to the profile: `app-store-connect`, `ad-hoc`, or `enterprise`.
+- Match the export method to the profile: `development`, `ad-hoc`, `app-store-connect`,
+  `enterprise`, `developer-id`, `mac-application`.
 
 ## Self-hosted Mac agents
 

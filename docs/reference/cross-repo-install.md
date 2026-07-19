@@ -18,19 +18,23 @@ receive only what they need after adapt.
 ```mermaid
 flowchart LR
   A[dotnet tool install -g] --> B[agentic-tool install]
-  B --> C[Run .agents adapt]
+  B --> B2[specify init . --integration cursor]
+  B2 --> C[Run .agents adapt]
   C --> D[agentic-tool apply]
-  D --> E[sync + verify]
+  D --> S[/speckit.constitution from PROJECT.md]
+  S --> E[sync + verify]
   E --> F[Run SDLC for: feature]
 ```
 
 | Phase | What happens | What lands in target repo |
 |-------|--------------|---------------------------|
 | **Tool install** | Install CLI from local nupkg | Global `agentic-tool` command |
-| **`install`** | Minimal scaffold + host wiring | Adapt skill, manifest stub, `AGENTS.md` |
-| **`adapt`** | graphify → stack-selector → human confirm | `pipeline.recommendation.json` |
+| **`install`** | Minimal scaffold + host wiring | Adapt skill, manifest stub, `AGENTS.md`, `spec-kit` rule |
+| **Spec Kit init** | `specify init . --integration cursor` | `.specify/`, `/speckit.*` commands, `spec_kit` in manifest |
+| **`adapt`** | PROJECT.md → code-search → stack-selector → human confirm | `pipeline.recommendation.json` |
 | **`apply`** | Extract selected assets from catalog | Agents, skills, rules, packs |
-| **sync / verify** | Project to host folders | `.cursor/`, `CLAUDE.md`, gates |
+| **constitution** | `/speckit.constitution` from `PROJECT.md` | `.specify/memory/constitution.md` |
+| **sync / verify** | Project to host folders | `.cursor/`, `.claude/`, `CLAUDE.md`, gates |
 
 ---
 
@@ -87,12 +91,29 @@ agentic-tool install --host auto
 - `.agents/SKILL.md` — adapt skill
 - `.agents/pipeline.home` — path to tool catalog
 - `.agents/scripts/sync-to-host.ps1`, `verify-pipeline.ps1`
-- `pipeline.manifest.json` — `status: needs_adapt`
+- `.agents/rules/spec-kit.mdc`, `code-search.mdc`, `beads.mdc` — always-on rules
+- `.agents/skills/spec-kit/`, `project-intake/` — pre-apply skills
+- `pipeline.manifest.json` — `status: needs_adapt`, `spec_kit.enabled: true`
 - `_code_agent/`, `docs/sdlc/` skeleton
 - `AGENTS.md` / `CLAUDE.md` marker blocks (idempotent)
-- `.cursor/skills/agents-adapt/` (when host is cursor)
+- `.cursor/skills/agents-adapt/`, `spec-kit/` (when host is cursor)
+- `.claude/skills/agents-adapt/`, `spec-kit/` (when host is claude)
 
-**Not copied** until adapt: core agents, skills, rules, pack overlays.
+**Not copied** until adapt: core agents, remaining skills, pack overlays.
+
+`sync` copies `.agents/` into a single host folder, but links (symlink on macOS/Linux,
+directory junction on Windows) when projecting to more than one host at once
+(`--host all`), so `.cursor/`, `.claude/`, `.windsurf/` don't drift out of sync with
+each other.
+
+After adapt + apply, run:
+
+```bash
+uv tool install specify-cli --from git+https://github.com/github/spec-kit.git
+specify init . --integration cursor
+```
+
+Then seed `/speckit.constitution` from `PROJECT.md`. See [install.md](../install.md) Step 1b.
 
 ---
 
@@ -106,10 +127,12 @@ Run .agents adapt
 
 Phases (see `core/SKILL.md`):
 
-1. **graphify** — `graphify . --no-viz`
+0. **project-intake** — `PROJECT.md` (Vision + Stack) on greenfield
+1. **code-search** — mcp-codebase-search MCP → graphify → default tools
 2. **stack-selector** — writes `.agents/pipeline.recommendation.json`
 3. **Human confirm** — review `.agents/install-report.md`
 4. **`agentic-tool apply`** — extract selected assets
+4.5. **Spec Kit** — `specify init . --integration cursor` + `/speckit.constitution`
 5. **sync + verify**
 
 ---

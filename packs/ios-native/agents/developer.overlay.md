@@ -35,5 +35,7 @@ Appended to the core `developer` agent when the `ios-native` pack is active.
 ## Signing (never hardcode)
 
 - Never commit certificates, `.p12`, `.mobileprovision`, or App Store Connect keys.
-- Signing is **manual** for release builds, driven by `skills/xcode-build` +
-  `skills/ios-azure-pipelines`. See `rules/ios-signing.mdc`.
+- **Local:** archive/export via **`xc-archive`** + **`xc-export`** — provisioning defaults
+  from `.xcodeproj` (Automatic). Always confirm platform and distribution method first.
+- **CI:** Manual signing via **`ios-azure-pipelines`** + `xc-archive` / `xc-export`. See
+  `rules/ios-signing.mdc`.

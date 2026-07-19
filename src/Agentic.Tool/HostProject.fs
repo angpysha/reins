@@ -39,6 +39,7 @@ let projectAdaptSkill (target: string) (pipelineHome: string) (hosts: HostKind l
     copyFileIfExists adaptSource adaptTarget
 
     let intakeSource = Path.Combine(pipelineHome, "core", "skills", "project-intake", "SKILL.md")
+    let specKitSource = Path.Combine(pipelineHome, "core", "skills", "spec-kit", "SKILL.md")
 
     for host in hosts do
         match host with
@@ -49,7 +50,20 @@ let projectAdaptSkill (target: string) (pipelineHome: string) (hosts: HostKind l
             let intakeDest = Path.Combine(target, ".cursor", "skills", "project-intake", "SKILL.md")
             ensureDir (Path.GetDirectoryName(intakeDest))
             copyFileIfExists intakeSource intakeDest
+            let specKitDest = Path.Combine(target, ".cursor", "skills", "spec-kit", "SKILL.md")
+            ensureDir (Path.GetDirectoryName(specKitDest))
+            copyFileIfExists specKitSource specKitDest
         | Claude ->
+            let skillDest = Path.Combine(target, ".claude", "skills", "agents-adapt", "SKILL.md")
+            ensureDir (Path.GetDirectoryName(skillDest))
+            copyFileIfExists adaptSource skillDest
+            let intakeDest = Path.Combine(target, ".claude", "skills", "project-intake", "SKILL.md")
+            ensureDir (Path.GetDirectoryName(intakeDest))
+            copyFileIfExists intakeSource intakeDest
+            let specKitDest = Path.Combine(target, ".claude", "skills", "spec-kit", "SKILL.md")
+            ensureDir (Path.GetDirectoryName(specKitDest))
+            copyFileIfExists specKitSource specKitDest
+
             let snippet = readTemplate pipelineHome "CLAUDE.md.snippet"
             if not (String.IsNullOrWhiteSpace(snippet)) then
                 patchMarkedBlock (Path.Combine(target, "CLAUDE.md")) snippet forceWrite

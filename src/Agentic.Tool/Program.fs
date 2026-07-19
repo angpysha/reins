@@ -87,7 +87,9 @@ let private writeManifestStub (target: string) (host: string) (forceWrite: bool)
   "agents_extra": [],
   "agents_disable": [],
   "features": {{}},
-  "graphify": {{ "out": "graphify-out" }}
+  "code_search": {{ "primary": "mcp-codebase-search", "codebase_name": "", "graphify_out": "graphify-out" }},
+  "graphify": {{ "out": "graphify-out" }},
+  "spec_kit": {{ "enabled": true, "integration": "{host}", "dir": ".specify", "specs_dir": "specs", "constitution": ".specify/memory/constitution.md" }}
 }}"""
             )
         ok "wrote pipeline.manifest.json (status: needs_adapt)"
@@ -118,10 +120,18 @@ let private minimalScaffold (target: string) (pipelineHome: string) =
         (Path.Combine(pipelineHome, "core", "SKILL.md"))
         (Path.Combine(target, ".agents", "SKILL.md"))
 
-    let intakeSrc = Path.Combine(pipelineHome, "core", "skills", "project-intake")
-    let intakeDst = Path.Combine(target, ".agents", "skills", "project-intake")
-    if Directory.Exists(intakeSrc) then
-        recCopyDirectory intakeSrc intakeDst
+    for preSkill in [ "project-intake"; "spec-kit" ] do
+        let skillSrc = Path.Combine(pipelineHome, "core", "skills", preSkill)
+        let skillDst = Path.Combine(target, ".agents", "skills", preSkill)
+        if Directory.Exists(skillSrc) then
+            recCopyDirectory skillSrc skillDst
+
+    ensureDir (Path.Combine(target, ".agents", "rules"))
+    for preRule in [ "spec-kit.mdc"; "code-search.mdc"; "catalog-refresh.mdc"; "beads.mdc" ] do
+        let ruleSrc = Path.Combine(pipelineHome, "core", "rules", preRule)
+        let ruleDst = Path.Combine(target, ".agents", "rules", preRule)
+        if File.Exists(ruleSrc) then
+            copyFileIfExists ruleSrc ruleDst
 
     for name in [ "sync-to-host"; "verify-pipeline" ] do
         copyFileIfExists
@@ -141,7 +151,13 @@ let private printNextSteps () =
     printfn "  1. In your agent host, run: Run .agents adapt"
     printfn "       (greenfield: creates PROJECT.md via project-intake, then stack-selector + apply)"
     printfn "  2. graphify runs inside adapt when code exists."
-    printfn "  3. Then: \"Run SDLC for: {your feature}\""
+    printfn "  3. Initialize Spec Kit (SDD backbone) in the repo:"
+    printfn "       uv tool install specify-cli --from git+https://github.com/github/spec-kit.git"
+    printfn "       specify init . --integration cursor    # then /speckit.constitution from PROJECT.md"
+    printfn "  4. Then: \"Run SDLC for: {your feature}\""
+    printfn ""
+    printfn "After updating agentic-tool, refresh catalog assets in this repo:"
+    printfn "  agentic-tool apply --target . && agentic-tool sync --host auto && agentic-tool verify"
 
 let private parseCommonOptions (args: string array) =
     let mutable i = 0
@@ -196,6 +212,36 @@ let private cmdVerify (options: CommonOptions) (pipelineHome: string) =
     let scriptPath = resolvePipelineScript options.Target pipelineHome "verify-pipeline"
     runPipelineScript scriptPath $"{quote options.Target}"
 
+let private mcpHostForCodesearch (host: string) =
+    match host with
+    | "cursor"
+    | "claude"
+    | "windsurf" -> Some host
+    | _ -> None
+
+let private runCodesearchInstall (target: string) (pipelineHome: string) (detectedHost: string) =
+    let scriptPath =
+        Path.Combine(pipelineHome, "core", "skills", "codesearch-install", "scripts", "install-codesearch.ps1")
+
+    if File.Exists(scriptPath) then
+        log "checking codesearch (semantic search MCP)..."
+
+        let mcpArgs =
+            match mcpHostForCodesearch detectedHost with
+            | Some h -> $" -ConfigureMcp -McpHost {h}"
+            | None -> ""
+
+        let args = $"-Target {quote target} -AddToPath{mcpArgs}"
+
+        try
+            let exitCode = runPipelineScript scriptPath args
+            if exitCode = 0 then
+                ok "codesearch ready"
+            else
+                warn "codesearch install failed (non-fatal) — run 'codesearch-install' skill manually later"
+        with ex ->
+            warn $"codesearch install skipped: {ex.Message}"
+
 let private cmdInstall (options: CommonOptions) (pipelineHome: string) =
     let coreDir = Path.Combine(pipelineHome, "core")
     if not (Directory.Exists(coreDir)) then
@@ -206,6 +252,7 @@ let private cmdInstall (options: CommonOptions) (pipelineHome: string) =
         writeManifestStub options.Target detectedHost options.Force
         updateGitignore options.Target
         ok $"detected host: {detectedHost}"
+        runCodesearchInstall options.Target pipelineHome detectedHost
         ok "install complete (adapt skill only — run '.agents adapt' to extract catalog)"
         printNextSteps ()
         0
