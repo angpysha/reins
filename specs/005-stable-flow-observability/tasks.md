@@ -128,10 +128,10 @@ Repo root: `src/Agentic.Tool/`, `scripts/`, `core/`, `docs/`, `specs/005-stable-
 
 **Purpose**: Reproducible pack receipt + append-only session events (grill decisions B/B)
 
-- [ ] T025 Implement pack lock writer in `src/Agentic.Tool/Apply.fs` writing `.agents/pack.lock.json` per `specs/005-stable-flow-observability/contracts/pack-lock.schema.md`
-- [ ] T026 Extend `scripts/verify-pipeline.ps1` to compare disk skills to `pack.lock.json` when present and warn on catalog_version drift
-- [ ] T027 [P] Specify and implement `events.jsonl` append points in `core/skills/sdlc-orchestrator/SKILL.md` (+ optional `src/Agentic.Tool/Checkpoint.fs` helper) for lane confirm, gate, agent_switch per `data-model.md`
-- [ ] T028 Validate slice-2 quickstart section in `specs/005-stable-flow-observability/quickstart.md` on a temp apply + mock lane/gate events
+- [x] T025 Implement pack lock writer in `src/Agentic.Tool/Apply.fs` writing `.agents/pack.lock.json` per `specs/005-stable-flow-observability/contracts/pack-lock.schema.md`
+- [x] T026 Extend `scripts/verify-pipeline.ps1` to compare disk skills to `pack.lock.json` when present and warn on catalog_version drift
+- [x] T027 [P] Specify and implement `events.jsonl` append points in `core/skills/sdlc-orchestrator/SKILL.md` (+ optional `src/Agentic.Tool/Checkpoint.fs` helper) for lane confirm, gate, agent_switch per `data-model.md`
+- [x] T028 Validate slice-2 quickstart section in `specs/005-stable-flow-observability/quickstart.md` on a temp apply + mock lane/gate events
 
 **Checkpoint**: Slice 2 done; still no 006/007/008
 
@@ -141,8 +141,8 @@ Repo root: `src/Agentic.Tool/`, `scripts/`, `core/`, `docs/`, `specs/005-stable-
 
 **Purpose**: Consistency, analyze, human review
 
-- [ ] T029 [P] Grep `core/agents`, `core/skills/sdlc-orchestrator`, `docs` for residual “pick the lane” / auto-tag `flow` language and fix stragglers
-- [ ] T030 [P] Grep for instructed `bd` (not `br`) in `core/` install-facing assets; fix any regressions
+- [x] T029 [P] Grep `core/agents`, `core/skills/sdlc-orchestrator`, `docs` for residual “pick the lane” / auto-tag `flow` language and fix stragglers
+- [x] T030 [P] Grep for instructed `bd` (not `br`) in `core/` install-facing assets; fix any regressions
 - [ ] T031 Run `/speckit-analyze` on `specs/005-stable-flow-observability` (spec/plan/tasks) and fix CRITICAL/HIGH findings
 - [ ] T032 Present slice-1 (and slice-2 if done) diff summary for **human review** before closeout; use `br` for tracker updates if beads issues exist
 

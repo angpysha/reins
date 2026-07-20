@@ -47,10 +47,36 @@ Apply with pack `flutter-bloc` (or `dotnet-minimal`); remove one skill dir under
 
 `.specify/memory/constitution.md` Principle V states propose + human confirm (after amend).
 
-## Slice 2 checks (later)
+## Slice 2 checks
 
-- `.agents/pack.lock.json` written on apply
-- `events.jsonl` gains lane/gate lines after confirm/gate
+### F. Pack lock on apply
+
+```bash
+agentic-tool install --target /tmp/p005-s2 --host cursor
+# write recommendation with pack (e.g. dotnet-minimal), point pipeline.home at catalog
+agentic-tool apply --target /tmp/p005-s2
+test -f /tmp/p005-s2/.agents/pack.lock.json
+# assert packs[].skills / catalog_version present
+agentic-tool sync --target /tmp/p005-s2 --host cursor
+pwsh /tmp/p005-s2/.agents/scripts/verify-pipeline.ps1 /tmp/p005-s2
+# OK pack.lock.json + OK pack.lock skill lines
+# remove a locked skill → MISS pack.lock skill: …
+# mutate lock catalog_version → WARN pack.lock catalog_version drift
+```
+
+### G. Session events
+
+```bash
+cd /tmp/p005-s2
+agentic-tool checkpoint event {session} lane --agent coordinator \
+  '{"flow":"short","lane_decision_source":"human_accepted_proposal"}'
+agentic-tool checkpoint gate {session} pass requirements
+agentic-tool checkpoint event {session} agent_switch --agent coordinator \
+  '{"from":"coordinator","to":"developer","phase":"7"}'
+# assert _code_agent/{session}/events.jsonl has type=lane|gate|agent_switch lines
+```
+
+Expected: lock written on apply; verify compares disk to lock; typed events appendable.
 
 ## Related contracts
 

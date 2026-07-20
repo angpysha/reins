@@ -73,7 +73,7 @@ flowchart TB
 
 | Lane | TL action |
 |------|-----------|
-| **short** | Tag `flow: short` when ALL hold: no API/data/infra/auth, unit-testable only |
+| **short** | Confirm eligibility when ALL hold: no API/data/infra/auth, unit-testable only — **do not** tag `flow:`; coordinator proposes + waits for human lane id |
 | **micro** | Coordinator may skip formal plan — single inline task; TL review optional |
 | **fast / full** | Full plan + traceability required |
 

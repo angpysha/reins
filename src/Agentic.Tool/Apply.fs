@@ -225,6 +225,59 @@ let resolvePackExpectations (pipelineHome: string) (packName: string) (features:
         {| skills = List.distinct (baseSkills @ featureSkills)
            rules = List.distinct (baseRules @ featureRules) |}
 
+let private getPackOverlays (pipelineHome: string) (packName: string) =
+    let packJsonPath = Path.Combine(pipelineHome, "packs", packName, "pack.json")
+    if not (File.Exists(packJsonPath)) then
+        []
+    else
+        let pack = readJsonObject packJsonPath
+        match pack.TryGetProperty("agent_overlays") with
+        | true, arr when arr.ValueKind = JsonValueKind.Array ->
+            arr.EnumerateArray()
+            |> Seq.choose (fun s -> s.GetString() |> Option.ofObj)
+            |> Seq.toList
+        | _ -> []
+
+/// Write `.agents/pack.lock.json` from recommendation + resolved pack expectations (slice 2).
+let private writePackLock (target: string) (pipelineHome: string) (recRoot: JsonElement) (packNames: string list) =
+    let catalogVersion = readCatalogVersion pipelineHome
+    let appliedAt = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
+    let packsArr = JsonArray()
+    for packName in packNames do
+        let features = getPackFeatures recRoot packName
+        let expectations = resolvePackExpectations pipelineHome packName features
+        let overlays = getPackOverlays pipelineHome packName
+        let packObj = JsonObject()
+        packObj["name"] <- JsonValue.Create(packName)
+        let featuresArr = JsonArray()
+        for f in features do
+            featuresArr.Add(JsonValue.Create(f))
+        packObj["features"] <- featuresArr
+        let skillsArr = JsonArray()
+        for s in expectations.skills do
+            skillsArr.Add(JsonValue.Create(s))
+        packObj["skills"] <- skillsArr
+        let rulesArr = JsonArray()
+        for r in expectations.rules do
+            rulesArr.Add(JsonValue.Create(r))
+        packObj["rules"] <- rulesArr
+        let overlaysArr = JsonArray()
+        for o in overlays do
+            overlaysArr.Add(JsonValue.Create(o))
+        packObj["overlays"] <- overlaysArr
+        packsArr.Add(packObj)
+
+    let lockRoot = JsonObject()
+    lockRoot["catalog_version"] <- JsonValue.Create(catalogVersion)
+    lockRoot["applied_at"] <- JsonValue.Create(appliedAt)
+    lockRoot["packs"] <- packsArr
+    lockRoot["hashes"] <- JsonObject()
+
+    let lockDir = Path.Combine(target, ".agents")
+    ensureDir lockDir
+    let lockPath = Path.Combine(lockDir, "pack.lock.json")
+    File.WriteAllText(lockPath, lockRoot.ToJsonString(jsonWriteOptions))
+
 let private resolveSpecKit (existing: JsonElement) (template: JsonElement option) : JsonNode =
     match tryGetObjectProp existing "spec_kit" with
     | Some el -> elementToNode el
@@ -436,6 +489,7 @@ let extractAssets (target: string) (pipelineHome: string) (recommendationPath: s
 
     archiveAgents target enabledAgents
     updateManifestReady target pipelineHome recRoot host packNames enabledAgents
+    writePackLock target pipelineHome recRoot packNames
 
 let runApply (target: string) (pipelineHome: string) (fromPath: string option) =
     let recommendationPath =

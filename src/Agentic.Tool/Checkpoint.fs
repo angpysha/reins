@@ -199,6 +199,17 @@ let private appendEvent session (phase: string) (step: string) (agent: string) (
     line["summary"] <- JsonValue.Create(summary)
     appendLine (eventsPath session) (line.ToJsonString())
 
+/// Slice-2 typed session event: `{ at, type, agent?, payload }` per data-model.md.
+let private appendTypedEvent session (eventType: string) (agent: string option) (payload: JsonObject) =
+    let line = JsonObject()
+    line["at"] <- JsonValue.Create(utcNow ())
+    line["type"] <- JsonValue.Create(eventType)
+    match agent with
+    | Some a when not (String.IsNullOrWhiteSpace(a)) -> line["agent"] <- JsonValue.Create(a)
+    | _ -> ()
+    line["payload"] <- payload
+    appendLine (eventsPath session) (line.ToJsonString())
+
 // ---------------------------------------------------------------------------
 // Step index & resume projection
 // ---------------------------------------------------------------------------
@@ -347,8 +358,56 @@ let private cmdGate (session: string) (result: string) (gate: string) (task: str
     let event = if result = "fail" then "gate_fail" else "gate_pass"
     let summary = sprintf "%s %s%s" gate result (match task with Some t -> sprintf " (%s)" t | None -> "")
     appendEvent session "gate" gate "coordinator" event summary
+    let payload = JsonObject()
+    payload["gate"] <- JsonValue.Create(gate)
+    payload["result"] <- JsonValue.Create(result)
+    match task with
+    | Some t -> payload["task"] <- JsonValue.Create(t)
+    | None -> ()
+    appendTypedEvent session "gate" (Some "coordinator") payload
     writeResumeView session
     printfn "checkpoint gate %s: %s" result gate
+    0
+
+let private parseEventArgs (rest: string list) =
+    let mutable agent: string option = None
+    let payloadParts = ResizeArray<string>()
+    let mutable i = 0
+    let arr = List.toArray rest
+    while i < arr.Length do
+        if arr.[i] = "--agent" && i + 1 < arr.Length then
+            agent <- Some arr.[i + 1]
+            i <- i + 2
+        else
+            payloadParts.Add(arr.[i])
+            i <- i + 1
+    let payloadText = String.Join(" ", payloadParts).Trim()
+    let payload =
+        if String.IsNullOrWhiteSpace(payloadText) then
+            JsonObject()
+        elif payloadText.StartsWith("{", StringComparison.Ordinal) then
+            match JsonNode.Parse(payloadText) with
+            | :? JsonObject as o -> o
+            | _ ->
+                let wrap = JsonObject()
+                wrap["value"] <- JsonValue.Create(payloadText)
+                wrap
+        else
+            let wrap = JsonObject()
+            wrap["summary"] <- JsonValue.Create(payloadText)
+            wrap
+    agent, payload
+
+let private cmdEvent (session: string) (eventType: string) (rest: string list) =
+    initStateIfMissing session
+    let agent, payload = parseEventArgs rest
+    let agentOrDefault =
+        match agent with
+        | Some _ -> agent
+        | None -> Some "coordinator"
+    appendTypedEvent session eventType agentOrDefault payload
+    writeResumeView session
+    printfn "checkpoint event: %s type=%s" session eventType
     0
 
 let private cmdResume session =
@@ -521,6 +580,8 @@ let private usage () =
     eprintfn "  ls     <session> [prefix]"
     eprintfn "  link   <session> <phase> <step> <artifact-rel>"
     eprintfn "  gate   <session> pass|fail <gate> [task]"
+    eprintfn "  event  <session> <type> [--agent name] [{json}|summary text]"
+    eprintfn "         types: lane | gate | agent_switch | phase | …"
     eprintfn "  resume <session>"
     eprintfn "  view   <session> [phase] [step] [full] [--max-chars N]"
     eprintfn "  metrics <session>"
@@ -541,6 +602,8 @@ let run (args: string list) : int =
         cmdOutput session phase step (String.Join(" ", rest))
     | "gate" :: session :: result :: gate :: rest ->
         cmdGate session result gate (List.tryHead rest)
+    | "event" :: session :: eventType :: rest ->
+        cmdEvent session eventType rest
     | "resume" :: session :: _ ->
         cmdResume session
     | "save" :: session :: relative :: "--from" :: src :: _ ->

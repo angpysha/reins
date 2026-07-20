@@ -118,6 +118,7 @@ and fall back to hand-written SDLC docs with the same gates.
 ## Communication model
 
 - **No peer links** between specialist agents. Route work, collect artifacts, run gates.
+  On each hub→spoke dispatch, append an `agent_switch` event (see **Session events**).
 - **Context scoping:** hand each agent a minimal brief (paths from `artifacts.json`, not
   full chat history). For codebase discovery use **`code-search`** skill: mcp-codebase-search
   MCP first, then graphify, then Grep/Glob/Read. Bulky content goes to
@@ -211,11 +212,43 @@ When the human replies with an explicit lane id:
 2. When tracker is beads: tag the active issue with **`flow:{lane}`** via `br`
    (`br update {id} --add-label flow:{lane}` or `br label add {id} flow:{lane}`).
    **Never** use `bd`.
-3. Proceed with the confirmed lane’s phase set / Spec Kit step subset. Full lane also writes
+3. **Append** a typed line to `_code_agent/{session}/events.jsonl` (see **Session events**).
+4. Proceed with the confirmed lane’s phase set / Spec Kit step subset. Full lane also writes
    the intake doc.
 
 **Token-saving warning:** if the human requests **full** but a lighter lane qualifies, warn
 once and wait for an explicit lane id (including confirming they still want `full`).
+
+## Session events (`events.jsonl`, slice 2)
+
+Append-only log at `_code_agent/{session}/events.jsonl`. One JSON object per line.
+**Do not** store secrets. Prefer the typed schema (data-model); step lifecycle may also
+emit legacy `{ts,phase,step,agent,event,summary}` lines via checkpoint `start`/`done`.
+
+### Typed line shape
+
+```json
+{"at":"2026-07-20T12:00:00Z","type":"lane","agent":"coordinator","payload":{"flow":"short","lane_decision_source":"human_accepted_proposal"}}
+```
+
+| `type` | When | `payload` (minimum) |
+|--------|------|---------------------|
+| `lane` | After human lane confirm (with state.json update) | `flow`, `lane_decision_source` |
+| `gate` | After coordinator re-runs a gate (pass or fail) | `gate`, `result` (`pass`\|`fail`); optional `task` |
+| `agent_switch` | Before dispatching a specialist (hub→spoke) | `from`, `to` (agent ids); optional `phase` |
+| `phase` | Optional phase boundary | `phase`, optional `summary` |
+
+### How to append
+
+```bash
+# Preferred CLI (also dual-writes legacy + typed lines for `gate`)
+agentic-tool checkpoint event {session} lane --agent coordinator '{"flow":"short","lane_decision_source":"human_accepted_proposal"}'
+agentic-tool checkpoint gate {session} pass requirements
+agentic-tool checkpoint event {session} agent_switch --agent coordinator '{"from":"coordinator","to":"developer","phase":"7"}'
+```
+
+Or append one JSON line with the Write/edit tool. Count `gate_fail` / typed `gate` fails
+for loopback caps.
 
 ## Grilling vs critique
 
@@ -295,7 +328,9 @@ pwsh $G/validate-tasks.ps1 0006 -Session $S
 pwsh $G/publish-sdlc.ps1 -Session $S
 ```
 
-**Do not advance if exit code ≠ 0.**
+**Do not advance if exit code ≠ 0.** After each gate, record via
+`agentic-tool checkpoint gate {session} pass|fail {gate}` (writes typed + legacy
+`events.jsonl` lines).
 
 ## Per-task loop (Phase 7 → 8)
 

@@ -153,6 +153,54 @@ elseif ($status -eq 'ready') {
             Write-Warn 'cannot resolve pipeline.home for pack skill checks'
         }
 
+        # Pack lock drift (slice 2) — when present, disk skills must match lock
+        if (Test-Path '.agents/pack.lock.json') {
+            Write-Host 'OK   pack.lock.json present'
+            try {
+                $packLock = Get-Content '.agents/pack.lock.json' -Raw | ConvertFrom-Json
+                if ($packLock.packs) {
+                    foreach ($lockPack in @($packLock.packs)) {
+                        $lockPackName = [string]$lockPack.name
+                        if ([string]::IsNullOrWhiteSpace($lockPackName)) { continue }
+                        foreach ($skill in @($lockPack.skills)) {
+                            $skillName = [string]$skill
+                            if ([string]::IsNullOrWhiteSpace($skillName)) { continue }
+                            $skillDir = Join-Path '.agents/skills' $skillName
+                            if (Test-Path $skillDir) {
+                                Write-Host "OK   pack.lock skill: $lockPackName/$skillName"
+                            }
+                            else {
+                                Write-Host "MISS pack.lock skill: $lockPackName/$skillName (.agents/skills/$skillName)"
+                                $Errors++
+                            }
+                        }
+                    }
+                }
+                $lockCatalog = [string]$packLock.catalog_version
+                if (-not [string]::IsNullOrWhiteSpace($lockCatalog)) {
+                    $toolCatalog = ''
+                    if (-not [string]::IsNullOrWhiteSpace($pipelineHome) -and (Test-Path $pipelineHome)) {
+                        $versionFile = Join-Path $pipelineHome 'VERSION'
+                        if (Test-Path $versionFile) {
+                            $toolCatalog = (Get-Content $versionFile -Raw).Trim()
+                        }
+                    }
+                    if (-not [string]::IsNullOrWhiteSpace($toolCatalog) -and $lockCatalog -ne $toolCatalog) {
+                        Write-Warn "pack.lock catalog_version drift — lock=$lockCatalog tool=$toolCatalog. Re-run: agentic-tool apply"
+                    }
+                    else {
+                        Write-Host "OK   pack.lock catalog_version: $lockCatalog"
+                    }
+                }
+            }
+            catch {
+                Write-Warn "pack.lock.json unreadable: $($_.Exception.Message)"
+            }
+        }
+        elseif ($status -eq 'ready') {
+            Write-Host 'INFO pack.lock.json missing — optional until apply after catalog with lock writer'
+        }
+
         # Primary host projection sample (skills root)
         $hostName = [string]$manifest.host
         if ([string]::IsNullOrWhiteSpace($hostName)) { $hostName = 'cursor' }
