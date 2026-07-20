@@ -143,8 +143,8 @@ Repo root: `src/Agentic.Tool/`, `scripts/`, `core/`, `docs/`, `specs/005-stable-
 
 - [x] T029 [P] Grep `core/agents`, `core/skills/sdlc-orchestrator`, `docs` for residual “pick the lane” / auto-tag `flow` language and fix stragglers
 - [x] T030 [P] Grep for instructed `bd` (not `br`) in `core/` install-facing assets; fix any regressions
-- [ ] T031 Run `/speckit-analyze` on `specs/005-stable-flow-observability` (spec/plan/tasks) and fix CRITICAL/HIGH findings
-- [ ] T032 Present slice-1 (and slice-2 if done) diff summary for **human review** before closeout; use `br` for tracker updates if beads issues exist
+- [x] T031 Run `/speckit-analyze` on `specs/005-stable-flow-observability` (spec/plan/tasks) and fix CRITICAL/HIGH findings
+- [x] T032 Present slice-1 (and slice-2 if done) diff summary for **human review** before closeout; use `br` for tracker updates if beads issues exist
 
 ---
 
