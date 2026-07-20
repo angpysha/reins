@@ -4,7 +4,7 @@
 
 **Created**: 2026-07-19
 
-**Status**: Draft — **separate feature** (prioritize independently of tokens/hooks)
+**Status**: Implemented — MVP local file-backed UI (`scripts/session-ui.ps1`)
 
 **Depends on**: [`../005-stable-flow-observability/spec.md`](../005-stable-flow-observability/spec.md)
 (sessions under `_code_agent/` bound to Spec Kit)

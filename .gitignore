@@ -74,6 +74,7 @@ venv/
 
 # ---- Pipeline local session memory (regenerated, not source) ----
 _code_agent/
+.session-ui/
 
 # ---- Logs / temp ----
 *.log
