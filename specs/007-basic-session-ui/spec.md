@@ -4,7 +4,8 @@
 
 **Created**: 2026-07-19
 
-**Status**: Implemented — MVP local file-backed UI (`scripts/session-ui.ps1`)
+**Status**: Implemented — MVP local file-backed UI (`scripts/session-ui.ps1`) + UX polish
+(search/sort, sectioned detail, refresh, relative times, soft-fail banners)
 
 **Depends on**: [`../005-stable-flow-observability/spec.md`](../005-stable-flow-observability/spec.md)
 (sessions under `_code_agent/` bound to Spec Kit)
@@ -93,7 +94,15 @@ list/detail.
 - **FR-005**: UI MUST NOT display secrets; apply redaction rules.
 - **FR-006**: UI start/stop MUST be documentable as a single local command or script
   (exact mechanism chosen at plan time).
-- **FR-007**: Corrupt or missing session files MUST fail soft per row/view.
+- **FR-008**: Session list SHOULD support search/filter by name or lane and sort by
+  updated time, with a clear empty state when nothing matches or no sessions exist.
+- **FR-009**: Session detail SHOULD present clear sections (Overview, Spec Kit, Lane,
+  Agent handoff, Steps/checkpoints, Events when present) with breadcrumbs back to the list.
+- **FR-010**: Soft-fail and server errors SHOULD render as friendly banners/pages, not
+  raw stack dumps.
+- **FR-011**: UI SHOULD offer a Refresh control and optional auto-refresh, and SHOULD
+  show relative timestamps where dates are available.
+- **FR-012**: Layout SHOULD be usable on narrow (mobile) viewports.
 
 ### Key Entities
 
@@ -116,7 +125,8 @@ list/detail.
 
 - Separate from install wizard (`008`) and from tokens/hooks epic (`006`).
 - May ship before or after wizard; does not replace CLI verify.
-- Visual polish is secondary to correctness and stability.
+- Visual polish (search, sections, refresh, relative times) is part of the shipped UX
+  slice; correctness and soft-fail stability remain primary.
 - Exact stack (static HTML vs tiny local server) decided at plan/grill when prioritized.
 
 ## Open Questions (when prioritized)

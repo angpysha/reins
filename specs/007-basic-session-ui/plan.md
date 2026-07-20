@@ -8,6 +8,9 @@ MVP local file-backed session browser over `_code_agent/`: list + detail
 (checkpoints, Spec Kit link, agent handoff, lane). No tokens/hooks (006).
 Single start command: `pwsh ./scripts/session-ui.ps1`.
 
+UX polish (T007): light professional theme, list search/sort, sectioned detail with
+breadcrumbs, refresh + auto-refresh, relative timestamps, soft-fail banners, responsive.
+
 ## Technical Context
 
 **Stack**: PowerShell Core — scan disk, emit static HTML, serve via

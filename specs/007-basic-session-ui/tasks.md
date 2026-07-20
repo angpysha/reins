@@ -10,3 +10,5 @@ description: "Task list for 007 basic session UI"
 - [x] T004 Detail view: steps/checkpoints, Spec Kit link, agent handoff, lane; no tokens required
 - [x] T005 Smoke against `_code_agent/20260719-stable-flow` if present
 - [x] T006 Create/close `br` epic issues for MVP slice
+- [x] T007 UX polish: search/filter/sort, sectioned detail + breadcrumbs, refresh/auto-refresh,
+  relative timestamps, soft-fail banners, responsive layout (chore `…1ge.4`)
