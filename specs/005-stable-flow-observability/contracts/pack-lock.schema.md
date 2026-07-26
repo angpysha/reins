@@ -8,7 +8,7 @@
 
 ```json
 {
-  "catalog_version": "0.8.3",
+  "catalog_version": "0.8.4",
   "applied_at": "2026-07-19T18:00:00Z",
   "packs": [
     {

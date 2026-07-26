@@ -253,9 +253,11 @@ Handles both `needs_adapt` (warnings) and `ready` (full gate check). Warns when
 
 ## Catalog refresh (after tool upgrade)
 
-When `agentic-tool` is updated (new skills, agents, rules, packs), re-extract into every repo:
+When `agentic-tool` is updated (new skills, agents, rules, packs), refresh **each existing
+target repo** (not only fresh installs):
 
 ```bash
+# In each target repo root:
 agentic-tool apply --target .
 agentic-tool sync --target . --host auto
 agentic-tool verify --target .
@@ -265,15 +267,24 @@ agentic-tool verify --target .
 scripts from the catalog. `sync` updates `.cursor/` projections. Manifest field
 `catalog_version` is set on each `apply`.
 
+**Spec Kit:** catalog refresh does **not** re-run `specify init`. Keep `/speckit.*` and
+`.specify/` as already installed; only re-init Spec Kit if those files are missing or you
+intentionally want a Spec Kit upgrade.
+
+**Beads:** after refresh, keep using **`br`** (never `bd`) for issue tracking.
+
 ---
 
 ## Re-adapt
+
+Re-run adapt when the **stack, packs, or PROJECT.md** changed — not for every tool bump:
 
 ```text
 Run .agents adapt --update
 ```
 
 Edit `pipeline.manifest.json` (`packs_extra`, `agents_extra`, `features`) before re-running.
+Then `apply` → `sync` → `verify` again.
 
 ---
 
