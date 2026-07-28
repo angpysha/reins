@@ -125,6 +125,25 @@ Run SDLC for: add rate limiting to the upload endpoint
 When `pipeline.manifest.json` has `status: ready`, the coordinator drives phases 1–10 with
 human gates at every boundary.
 
+### Refresh an existing workspace (after tool upgrade)
+
+When a newer `agentic-tool` is installed on the machine, refresh **each older target repo**
+so `.agents/` and host projections pick up the new catalog (skills, agents, rules, packs):
+
+```bash
+# After upgrading/installing the new agentic-tool globally:
+cd /path/to/your-project
+agentic-tool apply --target .
+agentic-tool sync --target . --host auto
+agentic-tool verify --target .
+```
+
+Do **not** re-run `specify init` unless Spec Kit / `.specify/` is missing. Re-adapt
+(`Run .agents adapt --update`) only when stack, packs, or `PROJECT.md` change — not for
+every tool bump. Prefer **`br`** over `bd` for beads issue tracking.
+
+Details: [docs/install.md](docs/install.md) (Catalog refresh).
+
 ---
 
 ## Developer commands (this repo)
