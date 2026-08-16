@@ -49,9 +49,12 @@ agentic-tool version
 ```bash
 # macOS / Linux
 dotnet pack src/Agentic.Tool/Agentic.Tool.fsproj -o ./artifacts
-dotnet tool install -g Agentic.Tool --add-source ./artifacts --version 0.1.0-local
+dotnet tool install -g Agentic.Tool --add-source ./artifacts --version 0.9.0-local
 agentic-tool version
 ```
+
+Prefer `pwsh ./scripts/install-local.ps1` — it builds, packs, uninstalls the previous global
+tool, and installs the new version.
 
 Local dev without global install:
 
@@ -130,6 +133,45 @@ This installs the `/speckit.*` slash commands and `.specify/` (`scripts/`,
 unavailable, set `spec_kit.enabled: false` — the pipeline runs in **SPEC-KIT DEGRADED** mode
 (hand-written SDLC docs, same gates). Full map: `core/skills/spec-kit/SKILL.md`.
 
+### Branch-format preset & Spec Kit packages (recommended)
+
+After `specify init`, manage catalog Spec Kit packages via `speckit-tools/packages.yml`
+(YAML list of presets/extensions/workflows with `local` / `community` / `enterprise` sources):
+
+```bash
+# List used packages from the pipeline catalog
+agentic-tool speckit-packages list --target .
+
+# Install/update (merge-only — never removes unlisted workspace packages)
+agentic-tool speckit-packages install --target .
+agentic-tool speckit-packages install --target . --id branch-format
+agentic-tool speckit-packages update --target .
+
+# Or install branch-format directly with Spec Kit
+specify preset add --dev /path/to/ai-dev-pipeline/speckit-tools/presets/branch-format
+specify preset list
+```
+
+`agentic-tool apply` best-effort runs the same list install when `.specify/` exists.
+Sources: **local** uses `--dev` paths; **community** uses marketplace ids; **enterprise**
+registers an org catalog then installs by id. Batch continues on errors and exits non-zero
+if any entry failed.
+
+Branch format: `{type}/{ISO-week}-{slug}` (e.g. `feature/33-speckit-branch-format`).
+Spec directories stay `specs/NNN-slug` and remain independent of the git branch name.
+See `speckit-tools/packages.yml`, `speckit-tools/presets/branch-format/README.md`,
+`core/skills/branch-format/SKILL.md`, and `core/skills/spec-kit-packages/SKILL.md`.
+
+**Tasks / beads presets** (also listed in `packages.yml`): `br-task-graph`, `grill-tasks`,
+`render-tasks`, `implement-br-task` — `br`-first Spec Kit tasks + implement sync. Shared
+helpers: `core/skills/tasks-beads/` (`Assert-BeadsReady.ps1`, `Render-TasksFromBr.ps1`).
+See `speckit-tools/presets/br-task-graph/README.md` and `core/skills/tasks-beads/SKILL.md`.
+
+**Design-context extension** (listed in `packages.yml`): optional readonly critique after
+plan / before tasks; manual `/speckit.design-context.scan` writes ADRs/RFCs and a
+task-split pack. See `speckit-tools/extensions/design-context/README.md` and
+`core/skills/design-context/SKILL.md`.
+
 | `/speckit` command | Phase |
 |--------------------|-------|
 | `constitution` | adapt / intake |
@@ -155,7 +197,7 @@ Run .agents adapt
 ```mermaid
 flowchart TD
   A[adapt start] --> Z[project-intake: PROJECT.md]
-  Z --> B[code-search: MCP → graphify]
+  Z --> B[code-search: semantic MCP → default tools]
   B --> C[stack-selector → pipeline.recommendation.json]
   C --> D[Human confirms recommendation]
   D --> E[agentic-tool apply]
@@ -173,7 +215,6 @@ after editing the brief.
 |--------|----------------|
 | **mcp-codebase-search** MCP | Primary — `list_files`, `get_codebase_stats`, semantic search |
 | `PROJECT.md` Stack section | Primary on empty repos; keyword match (weight 2) |
-| **graphify** | Fallback — `graphify-out/` communities and labels |
 | `*.csproj`, Minimal API | `dotnet-minimal` |
 | PostgreSQL, EF | `postgres-ef` |
 | Helm, CI/CD | `helm-k8s` |
@@ -239,6 +280,15 @@ specs/                     # per-feature spec.md / plan.md / tasks.md (keyed to 
 
 ---
 
+## Dashboard (multi-workspace hub)
+
+```bash
+agentic-tool dashboard
+# or: agentic-tool dashboard --register /path/to/other/repo
+```
+
+Machine-global registry: `~/.agentic-pipeline/workspace-registry.json`.
+
 ## Verify
 
 ```bash
@@ -253,19 +303,35 @@ Handles both `needs_adapt` (warnings) and `ready` (full gate check). Warns when
 
 ## Catalog refresh (after tool upgrade)
 
-When `agentic-tool` is updated (new skills, agents, rules, packs), refresh **each existing
-target repo** (not only fresh installs):
+### A. Reinstall the global tool (from this repo)
+
+```powershell
+cd /path/to/ai-dev-pipeline
+pwsh ./scripts/install-local.ps1
+agentic-tool version    # catalog VERSION, e.g. 0.9.0
+```
+
+### B. Refresh each client / target repo
+
+When `agentic-tool` is updated (new skills, agents, rules, packs, workflows), refresh
+**each existing target repo** (not only fresh installs):
 
 ```bash
-# In each target repo root:
+agentic-tool version    # confirm new tool on PATH
+cd /path/to/your-project
 agentic-tool apply --target .
 agentic-tool sync --target . --host auto
 agentic-tool verify --target .
+agentic-tool dashboard --smoke   # optional: registry + Spec Kit readiness
 ```
 
-`apply` overwrites `.agents/skills/`, `.agents/agents/`, `.agents/rules/`, adapt skill, and
-scripts from the catalog. `sync` updates `.cursor/` projections. Manifest field
-`catalog_version` is set on each `apply`.
+`apply` updates **package-owned** skills/agents/rules/scripts from the catalog and installs
+`pipeline-*` workflows via `specify workflow add`. Before writing, it **detects user-created**
+overlays (skills, agents, hooks, rules not owned by the catalog, or marked `.hand-added`),
+lists them, and asks whether to save them (**default: yes**). Non-interactive runs preserve
+by default. Use `--discard-user` to opt out; `--force` overwrites `.hand-added` collisions
+when taking the catalog. `sync` **merge-copies** into host folders and does **not** delete
+host-only user trees. Manifest field `catalog_version` is set on each `apply`.
 
 **Spec Kit:** catalog refresh does **not** re-run `specify init`. Keep `/speckit.*` and
 `.specify/` as already installed; only re-init Spec Kit if those files are missing or you

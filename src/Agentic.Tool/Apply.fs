@@ -1,6 +1,7 @@
 module Agentic.Tool.Apply
 
 open System
+open System.Diagnostics
 open System.IO
 open System.Text.Json
 open System.Text.Json.Nodes
@@ -18,7 +19,69 @@ let private coreAgents =
       "tech-writer"
       "stack-selector" ]
 
-let private alwaysSkills = [ "sdlc-orchestrator"; "checkpoint"; "code-search"; "codesearch-install"; "spec-kit"; "grill-with-docs"; "grilling"; "domain-modeling"; "grill-me"; "editorconfig-install"; "project-intake"; "openapi-contract"; "graphql-contract"; "grpc-contract"; "api-local-test"; "azure-devops-cli" ]
+let private alwaysSkills =
+    [ "sdlc-orchestrator"
+      "checkpoint"
+      "code-search"
+      "codesearch-install"
+      "spec-kit"
+      "branch-format"
+      "tasks-beads"
+      "spec-kit-packages"
+      "design-context"
+      "grill-with-docs"
+      "grilling"
+      "domain-modeling"
+      "grill-me"
+      "editorconfig-install"
+      "project-intake"
+      "openapi-contract"
+      "graphql-contract"
+      "grpc-contract"
+      "api-local-test"
+      "azure-devops-cli" ]
+
+let private handAddedMarker = OverlayPreserve.handAddedMarker
+
+let private isHandAddedSkill (skillDir: string) =
+    File.Exists(Path.Combine(skillDir, handAddedMarker))
+
+/// Package-owned = alwaysSkills ∪ pack skill directory names under applied packs.
+let packageOwnedSkillNames (pipelineHome: string) (packNames: string list) =
+    let owned = System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    for s in alwaysSkills do
+        owned.Add(s) |> ignore
+    for packName in packNames do
+        let skillsDir = Path.Combine(pipelineHome, "packs", packName, "skills")
+        if Directory.Exists(skillsDir) then
+            for d in Directory.GetDirectories(skillsDir) do
+                owned.Add(Path.GetFileName(d)) |> ignore
+    owned
+
+/// Copy skill with preserve rules. Returns Some conflict only when discard/--force path still blocks.
+let private tryCopyOwnedSkill
+    (force: bool)
+    (owned: System.Collections.Generic.HashSet<string>)
+    (decision: OverlayPreserve.PreserveDecision)
+    (artifacts: OverlayPreserve.UserArtifact list)
+    (src: string)
+    (dst: string)
+    (skillName: string)
+    =
+    if not (Directory.Exists(src)) then
+        None
+    elif not (owned.Contains(skillName)) then
+        // Not package-owned — never overwrite/delete hand-added trees
+        None
+    elif OverlayPreserve.shouldSkipCatalogWrite decision artifacts OverlayPreserve.Skill skillName force then
+        None
+    elif Directory.Exists(dst) && isHandAddedSkill dst && not force
+         && decision.Mode = OverlayPreserve.Discard then
+        // Discard without --force still respects .hand-added lock (legacy)
+        Some $"skill conflict: '{skillName}' is marked .hand-added at {dst} (use --force to overwrite from catalog {src})"
+    else
+        recCopyDirectory src dst
+        None
 
 let private readJsonObject path =
     if File.Exists(path) then
@@ -77,18 +140,38 @@ let private appendOverlay (agentPath: string) (packName: string) (overlayPath: s
         else
             File.AppendAllText(agentPath, heading + overlay)
 
-let private applyPack (target: string) (pipelineHome: string) (packName: string) (features: string list) =
+let private applyPack
+    (target: string)
+    (pipelineHome: string)
+    (packName: string)
+    (features: string list)
+    (force: bool)
+    (owned: System.Collections.Generic.HashSet<string>)
+    (decision: OverlayPreserve.PreserveDecision)
+    (artifacts: OverlayPreserve.UserArtifact list)
+    (conflicts: ResizeArray<string>)
+    =
     let packDir = Path.Combine(pipelineHome, "packs", packName)
     if not (Directory.Exists(packDir)) then
         ()
     else
         let rulesDir = Path.Combine(packDir, "rules")
         if Directory.Exists(rulesDir) then
-            recCopyDirectory rulesDir (Path.Combine(target, ".agents", "rules"))
+            OverlayPreserve.copyRulesMerging
+                rulesDir
+                (Path.Combine(target, ".agents", "rules"))
+                decision
+                artifacts
+                force
 
         let skillsDir = Path.Combine(packDir, "skills")
         if Directory.Exists(skillsDir) then
-            recCopyDirectory skillsDir (Path.Combine(target, ".agents", "skills"))
+            for skillSrc in Directory.GetDirectories(skillsDir) do
+                let skillName = Path.GetFileName(skillSrc)
+                let skillDst = Path.Combine(target, ".agents", "skills", skillName)
+                match tryCopyOwnedSkill force owned decision artifacts skillSrc skillDst skillName with
+                | Some msg -> conflicts.Add(msg)
+                | None -> ()
 
         let packJsonPath = Path.Combine(packDir, "pack.json")
         if File.Exists(packJsonPath) then
@@ -109,25 +192,56 @@ let private applyPack (target: string) (pipelineHome: string) (packName: string)
                             for rule in feat.GetProperty("rules").EnumerateArray() do
                                 let ruleName = rule.GetString()
                                 let ruleFile = Path.Combine(rulesDir, $"{ruleName}.mdc")
-                                copyFileIfExists ruleFile (Path.Combine(target, ".agents", "rules", $"{ruleName}.mdc"))
+                                let ruleDstName = $"{ruleName}.mdc"
+                                if
+                                    not (
+                                        OverlayPreserve.shouldSkipCatalogWrite
+                                            decision
+                                            artifacts
+                                            OverlayPreserve.Rule
+                                            ruleDstName
+                                            force
+                                    )
+                                then
+                                    copyFileIfExists ruleFile (Path.Combine(target, ".agents", "rules", ruleDstName))
                         if feat.TryGetProperty("skills") |> fst then
                             for skill in feat.GetProperty("skills").EnumerateArray() do
                                 let skillName = skill.GetString()
                                 let skillSrc = Path.Combine(skillsDir, skillName)
+                                let skillDst = Path.Combine(target, ".agents", "skills", skillName)
                                 if Directory.Exists(skillSrc) then
-                                    recCopyDirectory skillSrc (Path.Combine(target, ".agents", "skills", skillName))
+                                    match tryCopyOwnedSkill force owned decision artifacts skillSrc skillDst skillName with
+                                    | Some msg -> conflicts.Add(msg)
+                                    | None -> ()
 
-let private archiveAgents (target: string) (enabled: string list) =
+let private archiveAgents
+    (target: string)
+    (enabled: string list)
+    (decision: OverlayPreserve.PreserveDecision)
+    (artifacts: OverlayPreserve.UserArtifact list)
+    =
     let archiveDir = Path.Combine(target, ".agents", "archive")
     ensureDir archiveDir
     let agentsDir = Path.Combine(target, ".agents", "agents")
+    let enabledSet = System.Collections.Generic.HashSet<string>(enabled, StringComparer.OrdinalIgnoreCase)
     if Directory.Exists(agentsDir) then
         for file in Directory.GetFiles(agentsDir, "*.md") do
             let name = Path.GetFileNameWithoutExtension(file)
-            if not (List.contains name enabled) then
-                let dest = Path.Combine(archiveDir, Path.GetFileName(file))
-                if File.Exists(dest) then File.Delete(dest)
-                File.Move(file, dest)
+            if not (enabledSet.Contains(name)) then
+                let preserveUserAgent =
+                    match
+                        artifacts
+                        |> List.tryFind (fun a ->
+                            a.Kind = OverlayPreserve.Agent
+                            && StringComparer.OrdinalIgnoreCase.Equals(a.Name, name))
+                    with
+                    | Some art -> OverlayPreserve.shouldPreserveArtifact decision art
+                    | None -> OverlayPreserve.isHandAddedMarkerPath file
+
+                if not preserveUserAgent then
+                    let dest = Path.Combine(archiveDir, Path.GetFileName(file))
+                    if File.Exists(dest) then File.Delete(dest)
+                    File.Move(file, dest)
 
 let private gatePaths host =
     let prefix =
@@ -426,7 +540,6 @@ let private updateManifestReady (target: string) (pipelineHome: string) (recRoot
     ready["agents_extra"] <- JsonArray()
     ready["agents_disable"] <- JsonArray()
     ready["features"] <- JsonObject()
-    ready["graphify"] <- JsonNode.Parse("""{"out":"graphify-out"}""")
     // Preserve Spec Kit / code_search / project.brief per contracts/manifest-merge.md
     ready["spec_kit"] <- resolveSpecKit existing template
     match resolveCodeSearch existing template with
@@ -437,28 +550,97 @@ let private updateManifestReady (target: string) (pipelineHome: string) (recRoot
 
     File.WriteAllText(manifestPath, ready.ToJsonString(jsonWriteOptions))
 
-let extractAssets (target: string) (pipelineHome: string) (recommendationPath: string) =
+let private trySpecifyWorkflowAdd (target: string) (packagePath: string) =
+    try
+        let psi =
+            ProcessStartInfo(
+                FileName = "specify",
+                Arguments = $"workflow add {quote packagePath}",
+                WorkingDirectory = target,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            )
+        match Process.Start(psi) with
+        | null -> false
+        | proc ->
+            use _ = proc
+            let stdout = proc.StandardOutput.ReadToEnd()
+            let stderr = proc.StandardError.ReadToEnd()
+            proc.WaitForExit(120_000) |> ignore
+            if not (String.IsNullOrWhiteSpace(stdout)) then printfn "%s" (stdout.TrimEnd())
+            if not (String.IsNullOrWhiteSpace(stderr)) then eprintfn "%s" (stderr.TrimEnd())
+            proc.ExitCode = 0
+    with _ ->
+        false
+
+/// Install five lane packages via `specify workflow add` (registers workflow-registry.json).
+/// Falls back to directory copy when CLI is unavailable so apply still ships YAML.
+let private installLaneWorkflows (target: string) (pipelineHome: string) =
+    let srcRoot = Path.Combine(pipelineHome, "core", "workflows")
+    if not (Directory.Exists(srcRoot)) then
+        ()
+    else
+        let names = [ "pipeline-spike"; "pipeline-micro"; "pipeline-short"; "pipeline-fast"; "pipeline-full" ]
+        let dstRoot = Path.Combine(target, ".specify", "workflows")
+        ensureDir dstRoot
+        let mutable usedCli = false
+        for name in names do
+            let src = Path.Combine(srcRoot, name)
+            if Directory.Exists(src) then
+                if trySpecifyWorkflowAdd target src then
+                    usedCli <- true
+                else
+                    let dst = Path.Combine(dstRoot, name)
+                    recCopyDirectory src dst
+                    printfn "WARN specify workflow add unavailable — copied %s into .specify/workflows/ (run: specify workflow add %s)" name src
+        if usedCli then
+            printfn "OK lane workflows registered via specify workflow add"
+
+/// Best-effort Spec Kit package sync from packages.yml (merge-only). Warns; never hard-fails apply.
+let private installSpecKitPackagesFromList (target: string) (pipelineHome: string) =
+    SpecKitPackages.installFromListBestEffort target pipelineHome
+
+let extractAssets
+    (target: string)
+    (pipelineHome: string)
+    (recommendationPath: string)
+    (force: bool)
+    (overlayFlags: OverlayPreserve.OverlayCliFlags)
+    =
     let recRoot = readJsonObject recommendationPath
     let enabledAgents = getEnabledAgents recRoot
     let packNames = getPackNames recRoot
+    let ownedSkills = packageOwnedSkillNames pipelineHome packNames
+    let ownedFull =
+        OverlayPreserve.buildPackageOwned pipelineHome alwaysSkills coreAgents enabledAgents packNames
+    let conflicts = ResizeArray<string>()
     let host =
         if recRoot.TryGetProperty("host") |> fst then
             recRoot.GetProperty("host").GetString()
         else
             "cursor"
 
+    let artifacts, decision, stash = OverlayPreserve.runPreApply target ownedFull overlayFlags
+
     ensureDir (Path.Combine(target, ".agents", "agents"))
     ensureDir (Path.Combine(target, ".agents", "skills"))
     ensureDir (Path.Combine(target, ".agents", "rules"))
     ensureDir (Path.Combine(target, ".agents", "archive"))
 
-    recCopyDirectory (Path.Combine(pipelineHome, "core", "rules")) (Path.Combine(target, ".agents", "rules"))
+    OverlayPreserve.copyRulesMerging
+        (Path.Combine(pipelineHome, "core", "rules"))
+        (Path.Combine(target, ".agents", "rules"))
+        decision
+        artifacts
+        force
 
     copyFileIfExists
         (Path.Combine(pipelineHome, "core", "SKILL.md"))
         (Path.Combine(target, ".agents", "SKILL.md"))
 
-    for scriptName in [ "sync-to-host"; "verify-pipeline" ] do
+    for scriptName in [ "sync-to-host"; "verify-pipeline"; "dashboard"; "session-ui" ] do
         let ext = scriptExtension ()
         copyFileIfExists
             (Path.Combine(pipelineHome, "scripts", scriptName + ext))
@@ -472,12 +654,22 @@ let extractAssets (target: string) (pipelineHome: string) (recommendationPath: s
     for agent in enabledAgents do
         let src = Path.Combine(pipelineHome, "core", "agents", $"{agent}.md")
         let dst = Path.Combine(target, ".agents", "agents", $"{agent}.md")
-        copyFileIfExists src dst
+        if OverlayPreserve.shouldSkipCatalogWrite decision artifacts OverlayPreserve.Agent agent force then
+            ()
+        else
+            let preserveLocal = decision.Mode = OverlayPreserve.Preserve
+            OverlayPreserve.copyAgentPreservingLocal src dst preserveLocal
+
+    // Custom agents that are not enabled/owned stay on disk (never deleted here).
 
     for skill in alwaysSkills do
         let src = Path.Combine(pipelineHome, "core", "skills", skill)
         let dst = Path.Combine(target, ".agents", "skills", skill)
-        recCopyDirectory src dst
+        match tryCopyOwnedSkill force ownedSkills decision artifacts src dst skill with
+        | Some msg -> conflicts.Add(msg)
+        | None -> ()
+
+    // Preserve hand-added / user-only skill dirs (names not in package_owned) — do not delete them
 
     copyFileIfExists
         (Path.Combine(pipelineHome, "core", "packs", "registry.json"))
@@ -485,13 +677,37 @@ let extractAssets (target: string) (pipelineHome: string) (recommendationPath: s
 
     for packName in packNames do
         let features = getPackFeatures recRoot packName
-        applyPack target pipelineHome packName features
+        applyPack target pipelineHome packName features force ownedSkills decision artifacts conflicts
 
-    archiveAgents target enabledAgents
+    installLaneWorkflows target pipelineHome
+    installSpecKitPackagesFromList target pipelineHome
+
+    archiveAgents target enabledAgents decision artifacts
     updateManifestReady target pipelineHome recRoot host packNames enabledAgents
     writePackLock target pipelineHome recRoot packNames
 
-let runApply (target: string) (pipelineHome: string) (fromPath: string option) =
+    match OverlayPreserve.runPostApplyRestore target decision artifacts stash with
+    | Some err ->
+        eprintfn "%s" err
+        raise (InvalidOperationException(err))
+    | None -> ()
+
+    if conflicts.Count > 0 then
+        for c in conflicts do
+            eprintfn "ERROR %s" c
+        raise (
+            InvalidOperationException(
+                $"Catalog refresh blocked by {conflicts.Count} skill conflict(s). Re-run with --force (and --discard-user if needed) to overwrite .hand-added skills."
+            )
+        )
+
+let runApply
+    (target: string)
+    (pipelineHome: string)
+    (fromPath: string option)
+    (force: bool)
+    (overlayFlags: OverlayPreserve.OverlayCliFlags)
+    =
     let recommendationPath =
         match fromPath with
         | Some p -> p
@@ -500,6 +716,11 @@ let runApply (target: string) (pipelineHome: string) (fromPath: string option) =
     if not (File.Exists(recommendationPath)) then
         raise (FileNotFoundException($"Recommendation not found: {recommendationPath}. Run '.agents adapt' first."))
 
-    extractAssets target pipelineHome recommendationPath
+    extractAssets target pipelineHome recommendationPath force overlayFlags
     printfn "OK applied recommendation from %s" recommendationPath
+    // Auto-register workspace in machine-global hub registry
+    try
+        Agentic.Tool.Registry.register target "apply" None |> ignore
+    with ex ->
+        eprintfn "WARN registry register failed: %s" ex.Message
     0

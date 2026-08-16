@@ -2,7 +2,7 @@
 name: agents-adapt
 description: >-
   Adapt the universal agent pipeline to THIS project. On greenfield repos, ensure PROJECT.md
-  exists (project-intake), then code-search (mcp-codebase-search → graphify → default),
+  exists (project-intake), then code-search (semantic MCP → default tools),
   stack-selector, human confirm, agentic-tool apply. Run after `agentic-tool install`.
 disable-model-invocation: true
 ---
@@ -72,7 +72,7 @@ Follow **`skills/code-search/SKILL.md`**. Order:
 | Priority | Tool | Adapt action |
 |----------|------|--------------|
 | **1** | **mcp-codebase-search** MCP | `list_codebases` → `update_codebase_scan` if stale → `list_files` + `get_codebase_stats` + `search_codebases` for stack hints |
-| **2** | **graphify** | `graphify . --no-viz` (or `--update`) if MCP unavailable and CLI exists |
+| **2** | **Default tools** | Grep/Glob/Read when MCP unavailable |
 | **3** | **Default** | Filesystem globs only |
 
 ### MCP first-time setup (if not indexed)
@@ -88,30 +88,20 @@ Set `pipeline.manifest.json`:
 "code_search": {
   "primary": "mcp-codebase-search",
   "codebase_name": "<project-name>",
-  "graphify_out": "graphify-out"
+  "primary": "codesearch"
 }
 ```
 
-### graphify (priority 2)
+### Default tools (priority 2)
 
-```bash
-graphify . --no-viz            # when MCP unavailable or for graph supplement
-```
+When MCP is unavailable, use Grep/Glob/Read.
 
-Read `graphify-out/GRAPH_REPORT.md` (+ `.graphify_labels.json`). On **greenfield** repos,
-MCP may be empty and graphify sparse — rely on `PROJECT.md` **Stack**.
-
-Filesystem fallback: `*.csproj`, `pubspec.yaml`, `package.json`+`tsconfig.json`, `Package.swift`,
-`*.xcodeproj`, `Chart.yaml`, `.beads/`, `azure-pipelines/`, `.github/workflows/`.
-
----
 
 ## Step 2 — Stack selector (preselect)
 
 Invoke the **`stack-selector`** agent (coordinator routes). Inputs (in priority order):
 
 1. **mcp-codebase-search** — languages, `list_files`, semantic hits
-2. **graphify-out/** — communities and labels
 3. **`PROJECT.md`** — Vision/Stack keywords
 4. **Filesystem** globs
 
@@ -187,7 +177,7 @@ agentic-tool verify --target .
 ## Output checklist
 
 - [ ] `PROJECT.md` with Vision + Stack (Step 0)
-- [ ] Code explored via **mcp-codebase-search** and/or graphify (Step 1)
+- [ ] Code explored via **semantic MCP** and/or default tools (Step 1)
 - [ ] `.agents/pipeline.recommendation.json` + `.agents/install-report.md`
 - [ ] Human confirmed recommendation
 - [ ] `agentic-tool apply` completed
@@ -221,7 +211,7 @@ the catalog. `sync` pushes them to `.cursor/` (or other host). Check
 Run .agents adapt --update
 ```
 
-Re-read `PROJECT.md`, refresh MCP index (`update_codebase_scan`), re-run graphify if used,
+Re-read `PROJECT.md`, refresh MCP/codesearch index if used,
 refresh recommendation, **re-apply** + **sync**.
 
 Always run **`apply` + `sync`** at the end of `--update` — not just stack re-detection.
@@ -230,7 +220,6 @@ Rule: `rules/catalog-refresh.mdc` (always-on).
 
 ## Constraints
 
-- **Code-search priority:** MCP → graphify → default tools (never skip MCP when available).
 - **PROJECT.md** before stack-selector when missing or incomplete.
 - **Spec Kit** initialized after apply (`specify init . --integration <host>`); seed the
   constitution from `PROJECT.md`. See `skills/spec-kit/SKILL.md`.

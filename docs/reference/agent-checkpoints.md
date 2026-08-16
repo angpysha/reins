@@ -10,7 +10,6 @@ storage: ./_code_agent/{session_code}/
 Lightweight, **local** progress memory so a pipeline run can be **paused and resumed in a
 different chat** without losing context. The **coordinator** owns these files.
 
-This is **not** graphify. Graphify (`graphify-out/`) is the heavy, final knowledge graph.
 Checkpoints here are small, step-tracking artifacts: "what phase/step did we finish, what
 was the input/output, what's next, where are the artifacts."
 
@@ -236,7 +235,7 @@ then `AI_PIPELINE_HOME`, and forwards the command from the repo root.
 
 ## Boundaries
 
-- **Local only**, git-ignored by default; not a replacement for the issue tracker or graphify.
+- **Local only**, git-ignored by default; not a replacement for the issue tracker.
 - Keep entries terse — summaries in `input`/`output`/`logs`, not full transcripts.
 - **Bulky content** (code plans, build logs, gate output) goes in `artifacts/` via `save` or
   the Write tool + `link`. Agents pass **paths** in chat; use `read --max-chars` to peek.

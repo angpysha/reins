@@ -201,7 +201,8 @@ They do **not** replace:
 | System | Purpose |
 |--------|---------|
 | **beads** (`br`) | Issue tracker — tasks, deps, close reasons |
-| **graphify** | Repo knowledge graph — stack detection, long-term index |
+| **codesearch / MCP** | Semantic code discovery for adapt + agents |
+| **checkpoints** | Per-run session state under `_code_agent/` |
 | **checkpoints** | Per-run pipeline state — resume in a new chat |
 
 ### Folder layout

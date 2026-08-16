@@ -1,5 +1,5 @@
 ---
-description: Codebase discovery order — mcp-codebase-search MCP first, then graphify, then Grep/Glob/Read
+description: Codebase discovery order — semantic MCP first, then Grep/Glob/Read
 alwaysApply: true
 ---
 
@@ -7,9 +7,8 @@ alwaysApply: true
 
 When exploring the repo, verifying implementations, or detecting stack during adapt:
 
-1. **`mcp-codebase-search` MCP** ([teknologika/mcp-codebase-search](https://github.com/teknologika/mcp-codebase-search/)) — `list_codebases`, `search_codebases`, `get_codebase_stats`, `get_chunk_content`, `get_file_content`, `get_adjacent_chunks`, `list_files`, `update_codebase_scan`
-2. **graphify** — `graphify . --no-viz` + `graphify-out/GRAPH_REPORT.md` if MCP unavailable
-3. **Default tools** — Grep, Glob, Read (last resort)
+1. **Semantic code-search MCP** (codesearch / [mcp-codebase-search](https://github.com/teknologika/mcp-codebase-search/)) — `list_codebases`, `search_codebases`, `get_codebase_stats`, `get_chunk_content`, `get_file_content`, `get_adjacent_chunks`, `list_files`, `update_codebase_scan`
+2. **Default tools** — Grep, Glob, Read (when MCP unavailable)
 
 Full playbook: `skills/code-search/SKILL.md`.
 
@@ -27,5 +26,5 @@ function, or helper, produce:
 - **Decision** — `reuse | extend | new`
 - **Rationale** — why
 
-If neither MCP nor graphify is available, state **DEGRADED MODE** and stop before making
-structural claims or changes.
+If semantic MCP is unavailable, state **DEGRADED MODE** and stop before making
+structural claims or changes (then use default tools only as last resort for narrow reads).

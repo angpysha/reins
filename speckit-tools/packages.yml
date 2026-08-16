@@ -1,0 +1,26 @@
+version: 1
+packages:
+  - id: branch-format
+    kind: preset
+    source: local
+    path: presets/branch-format
+  - id: br-task-graph
+    kind: preset
+    source: local
+    path: presets/br-task-graph
+  - id: grill-tasks
+    kind: preset
+    source: local
+    path: presets/grill-tasks
+  - id: render-tasks
+    kind: preset
+    source: local
+    path: presets/render-tasks
+  - id: implement-br-task
+    kind: preset
+    source: local
+    path: presets/implement-br-task
+  - id: design-context
+    kind: extension
+    source: local
+    path: extensions/design-context

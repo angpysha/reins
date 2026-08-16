@@ -1,11 +1,12 @@
 <!--
 Sync Impact Report
-- Version change: 1.1.0 → 1.2.0
-- Modified principles: V. Cheapest Safe Lane (MUST pick → propose + explicit human confirm)
-- Added sections: Issue Tracker Discipline (in 1.1.0)
+- Version change: 1.2.0 → 1.2.1
+- Modified principles: I. Spec-Driven — feature directory vs git branch naming
+  (branch-format preset / always-on skill)
+- Added sections: none
 - Removed sections: none
-- Templates / specs: plan-template Constitution Check; 005 plan/research aligned
-- Follow-up TODOs: update sdlc-orchestrator + docs lane language in implement slice 1
+- Templates / specs: docs/agent-workflow, pipeline-spec, spec-kit skill, install.md
+- Follow-up TODOs: none
 -->
 
 # AI Dev Pipeline Constitution
@@ -20,10 +21,12 @@ truth. SDLC docs (REQ/SDD/TDD/TEST, ADRs, API contracts) MUST supplement and ref
 Spec Kit artifacts — they MUST NOT contradict them.
 
 `/speckit.analyze` (and `/speckit.checklist` when used) MUST run before the matching
-pipeline gate; a gate MUST NOT pass on a red analyze. Feature context is keyed to the
-git branch (`NNN-slug`). If Spec Kit is unavailable, agents MUST state
-**SPEC-KIT DEGRADED**, fall back to hand-written SDLC docs under the session folder, and
-keep the same gates.
+pipeline gate; a gate MUST NOT pass on a red analyze. Feature **directories** live under
+`specs/NNN-slug/` (and `.specify/feature.json`). When the Spec Kit branch-format preset is
+installed, the **git branch** uses `{type}/{ISO-week}-{slug}` via the always-on
+`branch-format` skill and MUST NOT be assumed equal to the spec directory name. If Spec Kit
+is unavailable, agents MUST state **SPEC-KIT DEGRADED**, fall back to hand-written SDLC docs
+under the session folder, and keep the same gates.
 
 **Rationale:** Spec Kit keeps requirements, design, and tasks machine-checkable and
 aligned across agents and chats.
@@ -138,4 +141,4 @@ principles. Runtime guidance lives in `README.md`, `docs/agent-workflow.md`, and
 `docs/reference/pipeline-spec.md`. Complexity that violates a Constitution Check MUST
 be recorded in the plan's Complexity Tracking table or the change MUST be simplified.
 
-**Version**: 1.2.0 | **Ratified**: 2026-07-19 | **Last Amended**: 2026-07-19
+**Version**: 1.2.1 | **Ratified**: 2026-07-19 | **Last Amended**: 2026-08-15

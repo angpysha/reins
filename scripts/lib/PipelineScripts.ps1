@@ -51,19 +51,27 @@ function Copy-Tree {
     if (-not (Test-Path $Source)) { return }
     New-Item -ItemType Directory -Force -Path $Destination | Out-Null
 
+    # Merge copy: update/overwrite paths present in Source; NEVER delete destination-only
+    # children (preserves host-only user skills/agents/hooks). Do not use robocopy /MIR.
     if (Get-Command robocopy -ErrorAction SilentlyContinue) {
         $xd = @()
         foreach ($name in $ExcludeDirNames) { $xd += '/XD'; $xd += $name }
-        & robocopy $Source $Destination /E /NFL /NDL /NJH /NJS /NC /NS @xd | Out-Null
+        # /E copy subdirs including empty; /XO optional — use plain /E without /MIR
+        & robocopy $Source $Destination /E /NFL /NDL /NJH /NJS /NC /NS /XO @xd | Out-Null
         if ($LASTEXITCODE -ge 8) { throw "robocopy failed with exit $LASTEXITCODE" }
         return
     }
 
-    Get-ChildItem -Path $Destination -Force -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -notin $ExcludeDirNames } |
-        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-
-    Copy-Item -Path (Join-Path $Source '*') -Destination $Destination -Recurse -Force
+    Get-ChildItem -Path $Source -Force -ErrorAction SilentlyContinue | ForEach-Object {
+        if ($_.PSIsContainer -and ($_.Name -in $ExcludeDirNames)) { return }
+        $destPath = Join-Path $Destination $_.Name
+        if ($_.PSIsContainer) {
+            Copy-Tree -Source $_.FullName -Destination $destPath -ExcludeDirNames $ExcludeDirNames
+        }
+        else {
+            Copy-Item -Path $_.FullName -Destination $destPath -Force
+        }
+    }
 }
 
 function Link-Tree {
@@ -77,6 +85,38 @@ function Link-Tree {
 
     if (Test-Path $Destination) {
         $item = Get-Item $Destination -Force
+        if (-not $item.LinkType -and $item.PSIsContainer) {
+            $srcNames = @(Get-ChildItem -Path $Source -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+            $extras = @(
+                Get-ChildItem -Path $Destination -Force -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -notin $srcNames -and $_.Name -notin @('available', 'archive') }
+            )
+            if ($extras.Count -gt 0) {
+                Write-Warning "Link-Tree will replace $Destination; destination-only entries (migrate into .agents to keep via link):"
+                foreach ($e in $extras) {
+                    Write-Warning ("  - " + $e.FullName)
+                    $agentsMirror = Join-Path $Source $e.Name
+                    # Best-effort: copy destination-only into .agents counterpart before link
+                    try {
+                        if ($e.PSIsContainer) {
+                            if (-not (Test-Path $agentsMirror)) {
+                                Copy-Tree -Source $e.FullName -Destination $agentsMirror
+                                Write-Host "INFO migrated $($e.Name) into $agentsMirror before link"
+                            }
+                        }
+                        else {
+                            if (-not (Test-Path $agentsMirror)) {
+                                Copy-Item -Path $e.FullName -Destination $agentsMirror -Force
+                                Write-Host "INFO migrated $($e.Name) into $agentsMirror before link"
+                            }
+                        }
+                    }
+                    catch {
+                        Write-Warning "Could not migrate $($e.FullName): $_"
+                    }
+                }
+            }
+        }
         if ($item.LinkType) { Remove-Item $Destination -Force }
         else { Remove-Item $Destination -Recurse -Force }
     }

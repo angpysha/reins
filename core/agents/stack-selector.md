@@ -1,8 +1,8 @@
 ---
 name: stack-selector
 description: >
-  Stack selector. Used only during `.agents adapt`. Reads mcp-codebase-search (first),
-  graphify, PROJECT.md, and filesystem signals; scores packs/agents; writes
+  Stack selector. Used only during `.agents adapt`. Reads semantic code-search MCP (first),
+  PROJECT.md, and filesystem signals; scores packs/agents; writes
   pipeline.recommendation.json. Talks only to the coordinator.
 ---
 
@@ -23,15 +23,13 @@ via `bv`. Full rule: `rules/beads.mdc` (installed into the client on `agentic-to
 
 Follow `skills/code-search/SKILL.md`:
 
-1. **mcp-codebase-search** MCP — `list_codebases`, `get_codebase_stats`, `list_files`,
-   targeted `search_codebases` (stack/framework queries)
-2. **`graphify-out/GRAPH_REPORT.md`** (+ `.graphify_labels.json`) — when graphify ran
-3. **`PROJECT.md`** (`project.brief`, default `PROJECT.md`) — Vision + **Stack** sections
-4. **Filesystem signals** — `*.csproj`, `pubspec.yaml`, `package.json`, `Package.swift`,
+1. **Semantic MCP** (codesearch / mcp-codebase-search) — stats, file lists, targeted search
+2. **`PROJECT.md`** (`project.brief`, default `PROJECT.md`) — Vision + **Stack** sections
+3. **Filesystem signals** — `*.csproj`, `pubspec.yaml`, `package.json`, `Package.swift`,
    `*.xcodeproj`, `Chart.yaml`, `.beads/`, `azure-pipelines/`, `.github/workflows/`
-5. Pack registry at `{catalog_home}/core/packs/registry.json`
-6. Manifest overrides: `packs_extra`, `agents_extra`, `agents_disable`, `features`
-7. `ensure-project-md.ps1` — if not ready, stop and return to coordinator for intake
+4. Pack registry at `{catalog_home}/core/packs/registry.json`
+5. Manifest overrides: `packs_extra`, `agents_extra`, `agents_disable`, `features`
+6. `ensure-project-md.ps1` — if not ready, stop and return to coordinator for intake
 
 ## Scoring (no ML — signal overlap)
 
@@ -40,7 +38,6 @@ For each pack in the registry:
 | Signal source | Weight |
 |-------------|--------|
 | MCP stats / `list_files` language + layout match | 3 |
-| Graphify community / label match | 3 |
 | Filesystem glob match (`*.csproj`, etc.) | 2 |
 | **`PROJECT.md` Stack / Vision keyword match** | 2 |
 | Keyword in GRAPH_REPORT or MCP search summary | 1 |
@@ -53,11 +50,11 @@ For each pack in the registry:
 - Enable `optional_features` when signals match (e.g. `native-aot`, `cocoapods-migration`).
 
 Set `confidence`:
-- **high** — clear runtime pack, no conflict, MCP or graphify agrees with filesystem
+- **high** — clear runtime pack, no conflict, MCP agrees with filesystem
 - **medium** — runtime pack clear, add-ons ambiguous, or only PROJECT.md + sparse MCP
 - **low** — multiple runtime candidates or no signals → **ask human**
 
-Record `code_search_source`: `mcp-codebase-search` | `graphify` | `filesystem` | `project-brief`.
+Record `code_search_source`: `codesearch` | `mcp-codebase-search` | `filesystem` | `project-brief`.
 
 ## Agents derivation
 
@@ -105,6 +102,6 @@ Also append a human-readable **Detection** table to `.agents/install-report.md`.
 ## Constraints
 
 - Never apply packs — only recommend. Coordinator runs `agentic-tool apply` after human confirm.
-- **MCP before graphify** for file/symbol discovery; graphify supplements graph-level signals.
+- **Semantic MCP before filesystem deep dives** for file/symbol discovery.
 - No secrets in recommendation or install-report.
 - If all code-search sources missing, use filesystem + PROJECT.md and set `confidence: low`.

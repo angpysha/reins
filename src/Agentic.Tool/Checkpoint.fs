@@ -583,9 +583,91 @@ let private usage () =
     eprintfn "  event  <session> <type> [--agent name] [{json}|summary text]"
     eprintfn "         types: lane | gate | agent_switch | phase | …"
     eprintfn "  resume <session>"
+    eprintfn "  workflow-set <session> <workflow-id> <run_id> [status]"
+    eprintfn "  workflow-sync <session>   # refresh twin status from .specify/workflows/runs/<run_id>"
     eprintfn "  view   <session> [phase] [step] [full] [--max-chars N]"
     eprintfn "  metrics <session>"
     1
+
+let private cmdWorkflowSet (session: string) (workflowId: string) (runId: string) (status: string) =
+    ensureDir (sessionDir session)
+    updateState session (fun (s: JsonObject) ->
+        let wf = JsonObject()
+        wf["id"] <- JsonValue.Create(workflowId : string)
+        wf["run_id"] <- JsonValue.Create(runId : string)
+        wf["status"] <- JsonValue.Create(status : string)
+        s["workflow"] <- wf
+        if workflowId.StartsWith("pipeline-", StringComparison.OrdinalIgnoreCase) then
+            let lane = workflowId.Substring("pipeline-".Length)
+            if not (String.IsNullOrWhiteSpace(lane)) then
+                s["flow"] <- JsonValue.Create(lane : string)
+                match s["lane"] with
+                | null -> s["lane"] <- JsonValue.Create(lane : string)
+                | n when String.IsNullOrWhiteSpace(n.ToString()) -> s["lane"] <- JsonValue.Create(lane : string)
+                | _ -> ())
+    printfn "OK workflow twin set: %s run=%s status=%s" workflowId runId status
+    0
+
+let private cmdWorkflowSync (session: string) =
+    let path = statePath session
+    if not (File.Exists(path)) then
+        eprintfn "ERROR no state.json for session %s" session
+        2
+    else
+        let state = readObject path
+        match state["workflow"] with
+        | :? JsonObject as wf ->
+            let runId =
+                match wf["run_id"] with
+                | null -> ""
+                | n -> n.GetValue<string>()
+            if String.IsNullOrWhiteSpace(runId) then
+                eprintfn "ERROR workflow.run_id missing"
+                2
+            else
+                let runStatePath =
+                    Path.Combine(Directory.GetCurrentDirectory(), ".specify", "workflows", "runs", runId, "state.json")
+                if not (File.Exists(runStatePath)) then
+                    eprintfn "ERROR Spec Kit run state not found: %s" runStatePath
+                    2
+                else
+                    match JsonNode.Parse(File.ReadAllText(runStatePath)) with
+                    | :? JsonObject as run ->
+                        let status =
+                            match run["status"] with
+                            | null -> "unknown"
+                            | n -> n.ToString().Trim('"')
+                        let stepOpt =
+                            match run["current_step_id"] with
+                            | null -> None
+                            | n ->
+                                let s = n.ToString().Trim('"')
+                                if String.IsNullOrWhiteSpace(s) then None else Some s
+                        let wid =
+                            match run["workflow_id"] with
+                            | null ->
+                                match wf["id"] with
+                                | null -> ""
+                                | n -> n.GetValue<string>()
+                            | n -> n.ToString().Trim('"')
+                        updateState session (fun (s: JsonObject) ->
+                            let o = JsonObject()
+                            o["id"] <- JsonValue.Create(wid : string)
+                            o["run_id"] <- JsonValue.Create(runId : string)
+                            o["status"] <- JsonValue.Create(status : string)
+                            match stepOpt with
+                            | Some step -> o["step"] <- JsonValue.Create(step : string)
+                            | None -> ()
+                            s["workflow"] <- o)
+                        let stepLabel = defaultArg stepOpt ""
+                        printfn "OK workflow twin synced: %s run=%s status=%s step=%s" wid runId status stepLabel
+                        0
+                    | _ ->
+                        eprintfn "ERROR invalid run state JSON"
+                        2
+        | _ ->
+            eprintfn "ERROR no workflow twin on session %s — use workflow-set first" session
+            2
 
 /// Route `agentic-tool checkpoint ...` subcommands. `args` excludes the leading "checkpoint".
 let run (args: string list) : int =
@@ -606,6 +688,12 @@ let run (args: string list) : int =
         cmdEvent session eventType rest
     | "resume" :: session :: _ ->
         cmdResume session
+    | "workflow-set" :: session :: workflowId :: runId :: status :: _ ->
+        cmdWorkflowSet session workflowId runId status
+    | "workflow-set" :: session :: workflowId :: runId :: _ ->
+        cmdWorkflowSet session workflowId runId "running"
+    | "workflow-sync" :: session :: _ ->
+        cmdWorkflowSync session
     | "save" :: session :: relative :: "--from" :: src :: _ ->
         cmdSave session relative "from" [ src ]
     | "save" :: session :: relative :: "--text" :: rest when not (List.isEmpty rest) ->

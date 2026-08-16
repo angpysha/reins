@@ -89,12 +89,11 @@ This pipeline runs on **GitHub Spec Kit**. Every phase drives the matching `/spe
 command; `spec.md` / `plan.md` / `tasks.md` and the constitution are **canonical**. Full
 playbook: [spec-kit skill](../spec-kit/SKILL.md); always-on `rules/spec-kit.mdc`.
 
-**Canonical Spec Kit flow artifact (YAML):** `.specify/workflows/speckit/workflow.yml`
-(registry: `.specify/workflows/workflow-registry.json`). Installed copy of Spec Kit’s
-bundled “Full SDD Cycle” — steps `specify` → `review-spec` (gate) → `plan` → `review-plan`
-(gate) → `tasks` → `implement`. Do **not** invent a parallel workflow YAML for lanes.
+**Canonical Spec Kit lane workflows:** `core/workflows/pipeline-{spike|micro|short|fast|full}/workflow.yml`
+(installed to `.specify/workflows/pipeline-*` on apply). Upstream bundled `speckit` Full SDD
+remains available as reference — **lane drivers are the `pipeline-*` packages** (009).
 
-| Pipeline phase | `/speckit` command | Spec Kit `workflow.yml` step | Canonical artifact |
+| Pipeline phase | `/speckit` command | Lane workflow step | Canonical artifact |
 |----------------|--------------------|------------------------------|--------------------|
 | adapt / intake | `constitution` | *(before workflow)* | `.specify/memory/constitution.md` |
 | 1 Intake | branch `NNN-slug` + seed `specify` | `specify` | `specs/NNN-slug/spec.md` |
@@ -120,8 +119,8 @@ and fall back to hand-written SDLC docs with the same gates.
 - **No peer links** between specialist agents. Route work, collect artifacts, run gates.
   On each hub→spoke dispatch, append an `agent_switch` event (see **Session events**).
 - **Context scoping:** hand each agent a minimal brief (paths from `artifacts.json`, not
-  full chat history). For codebase discovery use **`code-search`** skill: mcp-codebase-search
-  MCP first, then graphify, then Grep/Glob/Read. Bulky content goes to
+  full chat history).   For codebase discovery use **`code-search`** skill: semantic MCP first, then
+  Grep/Glob/Read. Bulky content goes to
   `_code_agent/{session}/artifacts/` via `checkpoint save` / `link` — never paste code
   plans or gate logs in chat.
 - **Checkpoints:** write `_code_agent/{YYYYMMDD-slug}/` on every step boundary. Resume with
@@ -151,13 +150,13 @@ flowchart TD
   Q3 -- no --> FULL[[Full: 1-10]]
 ```
 
-| Lane | When | Skips | Spec Kit `workflow.yml` steps used | Session artifacts |
-|------|------|-------|-------------------------------------|-------------------|
-| **Spike** | Explore approach; no shipped code | 3–4, 6–10 | `specify` only (no `implement`) | `artifacts/spike/` |
-| **Micro** | One-file trivial chore | 1–6, 8, 8.5 | minimal `specify` → `implement` | `artifacts/tasks/{id}/code-plan.md` |
-| **Short** | Small refactor; no API/data/infra/auth | 1–5, 8, 8.5 | `specify` → `plan` → `tasks` → `implement` | plan + code-plan |
-| **Fast** | Bug with repro; no contract/data change | 2–5 | same core chain as Short (+ Tester) | intake + plan |
-| **Full** | Feature, contract, data, infra, auth | — | full chain + Spec Kit review gates | all SDLC docs + code-plans |
+| Lane | When | Skips | Spec Kit lane workflow | Session artifacts |
+|------|------|-------|------------------------|-------------------|
+| **Spike** | Explore approach; no shipped code | 3–4, 6–10 | `pipeline-spike` | `artifacts/spike/` |
+| **Micro** | One-file trivial chore | 1–6, 8, 8.5 | `pipeline-micro` | `artifacts/tasks/{id}/code-plan.md` |
+| **Short** | Small refactor; no API/data/infra/auth | 1–5, 8, 8.5 | `pipeline-short` | plan + code-plan |
+| **Fast** | Bug with repro; no contract/data change | 2–5 | `pipeline-fast` | intake + plan |
+| **Full** | Feature, contract, data, infra, auth | — | `pipeline-full` | all SDLC docs + code-plans |
 
 ### Lane proposal (MUST wait)
 
@@ -187,19 +186,20 @@ Reply with one of: spike | micro | short | fast | full
 3. **Stop and wait** for an explicit lane id (`spike` | `micro` | `short` | `fast` | `full`).
 4. Only then run **After human lane confirm** (next subsection).
 
-**How human lane confirm maps onto Spec Kit flow YAML:**
+**How human lane confirm maps onto Spec Kit lane workflows:**
 
-| After human confirms… | Enter Spec Kit `workflow.yml` as… |
-|-----------------------|-----------------------------------|
-| `full` | Full SDD cycle: all steps including `review-spec` / `review-plan` gates |
-| `fast` / `short` | Same core commands; trim pipeline phases (see table); still honor Spec Kit gates when those steps run |
-| `micro` | Minimal `specify` → `implement` (skip plan/tasks when trivial) |
-| `spike` | `specify` only — do not run `implement` |
+| After human confirms… | Start workflow package |
+|-----------------------|------------------------|
+| `full` | `pipeline-full` |
+| `fast` | `pipeline-fast` |
+| `short` | `pipeline-short` |
+| `micro` | `pipeline-micro` |
+| `spike` | `pipeline-spike` |
 
-Lane confirm is a **pre-workflow human disposal**. Spec Kit `type: gate` steps remain
-additional human checkpoints *inside* the YAML flow after lane is confirmed.
+Lane confirm is a **pre-workflow human disposal**. Spec Kit `type: gate` steps inside
+`pipeline-*` remain additional human checkpoints after the lane is confirmed.
 
-### After human lane confirm (T020)
+### After human lane confirm
 
 When the human replies with an explicit lane id:
 
@@ -209,12 +209,47 @@ When the human replies with an explicit lane id:
    - `lane_decision_source` =
      - `human_accepted_proposal` if they took the recommended lane
      - `human_override` if they chose a different lane
-2. When tracker is beads: tag the active issue with **`flow:{lane}`** via `br`
-   (`br update {id} --add-label flow:{lane}` or `br label add {id} flow:{lane}`).
+2. When tracker is beads: tag the active issue with **`flow:{lane}`** via `br`.
    **Never** use `bd`.
 3. **Append** a typed line to `_code_agent/{session}/events.jsonl` (see **Session events**).
-4. Proceed with the confirmed lane’s phase set / Spec Kit step subset. Full lane also writes
-   the intake doc.
+4. **Require Spec Kit readiness `ok`** (CLI + `.specify/`). If not ok → stop with
+   `cli_missing` / `not_initialized` (or state **SPEC-KIT DEGRADED** and do **not**
+   start `pipeline-*`).
+5. **Start the lane workflow** (sole runner of `/speckit.*` for that run — no
+   double-dispatch of specialists to re-run the same commands):
+
+```bash
+specify workflow run pipeline-{lane} -i spec="{feature brief}" -i integration=auto --json
+```
+
+6. Write twin into `state.json` (prefer CLI helper):
+
+```bash
+agentic-tool checkpoint workflow-set {session} pipeline-{lane} <run_id> running
+# later / on pause-fail-complete:
+agentic-tool checkpoint workflow-sync {session}
+```
+
+Equivalent JSON:
+
+```json
+"workflow": { "id": "pipeline-short", "run_id": "<from --json>", "status": "running" }
+```
+
+7. On gate pause: guide human to resume (chat, dashboard detail, or CLI):
+
+```bash
+specify workflow resume <run_id> -i <verdict_input>=approve --json
+# or:
+agentic-tool dashboard --detail . --resume-run <run_id> --resume-input <verdict_input>=approve
+```
+
+8. On mid-step **fail**: keep the same `run_id`; fix cause; `workflow resume` — do **not**
+   auto-start a new run. Explicit human restart required for a new run. After resume, run
+   `checkpoint workflow-sync {session}`.
+9. **No mid-run lane switch** — finish/abort/restart current run before a new lane confirm.
+10. Specialists remain hub-and-spoke for work **outside** workflow `command` steps
+    (security sign-off, PR, tracker) and gate support only.
 
 **Token-saving warning:** if the human requests **full** but a lighter lane qualifies, warn
 once and wait for an explicit lane id (including confirming they still want `full`).

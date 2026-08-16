@@ -1,7 +1,6 @@
 # Spec Kit Catalog (this branch)
 
-Branch: `ai-pipleine-refactor`  
-Active feature pointer: `.specify/feature.json` → `005-stable-flow-observability`
+Active feature pointer: `.specify/feature.json` → `013-speckit-design-context`
 
 | ID | Directory | Purpose | Status |
 |----|-----------|---------|--------|
@@ -13,9 +12,12 @@ Active feature pointer: `.specify/feature.json` → `005-stable-flow-observabili
 | 006 | `006-observability-hooks-epic` | **Deferred**: tokens + **hooks for separate agents** (enriches UI later) | Deferred |
 | 007 | `007-basic-session-ui` | **Separate**: basic local UI (sessions, checkpoints, agent data) | Draft — separate |
 | 008 | `008-install-wizard` | **Separate**: wizard to install/verify full toolchain + packs | Draft — separate |
+| 009 | `009-pipeline-flow-refresh` | Lane workflows, dashboard, Spec Kit readiness | In progress |
+| 010 | `010-speckit-branch-format` | Branch-format preset/skill + `packages.yml` / `agentic-tool speckit-packages` | Implementing |
+| 011 | `011-speckit-tasks-beads` | Beads-first tasks presets (`br` graph, render, grill, implement sync) | Implementing |
+| 012 | `012-preserve-user-overlays` | Preserve user skills/agents/hooks across tool update | Implementing |
+| 013 | `013-speckit-design-context` | Spec Kit extension: architecture scan, ADRs/RFCs, readonly critique hooks | Implementing |
 
-Constitution: `.specify/memory/constitution.md` (v1.0.0)
-
-Session for 005: `_code_agent/20260719-stable-flow`
+Constitution: `.specify/memory/constitution.md`
 
 Suggested dependency order when prioritizing: **008** (wizard) and/or **005** (stability) → **007** (basic UI) → **006** (tokens/hooks).

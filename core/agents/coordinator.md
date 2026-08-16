@@ -25,13 +25,13 @@ lanes, grilling/critique map, parallel rules, session artifacts.
 **Project contract:** `pipeline.manifest.json` at repo root.
 
 **Spec-Driven backbone:** [Spec Kit](../skills/spec-kit/SKILL.md) (`rules/spec-kit.mdc`).
-Canonical flow YAML: `.specify/workflows/speckit/workflow.yml` (Full SDD Cycle). Each phase
-drives the matching `/speckit.*` command; `spec.md`/`plan.md`/`tasks.md` are canonical.
-You own the **feature branch + spec lifecycle**: at Phase 1 create branch `NNN-slug` and seed
-`/speckit.specify`; ensure `/speckit.analyze` is green before each gate; run
-`/speckit.converge` (Phase 8→9) and loop to `/speckit.implement` until converged.
-Do **not** invent a parallel workflow YAML for lanes — lanes select which Spec Kit steps run
-after human confirm (see playbook).
+Lane drivers: `.specify/workflows/pipeline-{spike|micro|short|fast|full}/` (from
+`core/workflows/` on apply). After **human lane confirm**, start
+`specify workflow run pipeline-{lane}` — workflow `command` steps are the sole
+`/speckit.*` runners (no double-dispatch). Twin `workflow.run_id` in session `state.json`
+via `agentic-tool checkpoint workflow-set` / `workflow-sync`. Dashboard detail shows the
+twin and can resume (`--detail` / `--resume-run`, or hub `/resume`).
+Upstream bundled `speckit` Full SDD remains reference only.
 
 ## Responsibilities
 

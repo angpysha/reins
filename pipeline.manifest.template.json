@@ -62,11 +62,9 @@
   "agents_disable": [],
   "features": {},
   "code_search": {
-    "primary": "mcp-codebase-search",
-    "codebase_name": "",
-    "graphify_out": "graphify-out"
+    "primary": "codesearch",
+    "codebase_name": ""
   },
-  "graphify": { "out": "graphify-out" },
   "spec_kit": {
     "enabled": true,
     "integration": "cursor",

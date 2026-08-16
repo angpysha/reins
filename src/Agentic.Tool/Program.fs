@@ -9,7 +9,9 @@ type CommonOptions =
     { Target: string
       Host: string option
       Force: bool
-      From: string option }
+      From: string option
+      /// Some true = --preserve-user; Some false = --discard-user; None = default preserve
+      PreserveUser: bool option }
 
 let private log message = printfn "  %s" message
 
@@ -87,8 +89,7 @@ let private writeManifestStub (target: string) (host: string) (forceWrite: bool)
   "agents_extra": [],
   "agents_disable": [],
   "features": {{}},
-  "code_search": {{ "primary": "mcp-codebase-search", "codebase_name": "", "graphify_out": "graphify-out" }},
-  "graphify": {{ "out": "graphify-out" }},
+  "code_search": {{ "primary": "codesearch", "codebase_name": "" }},
   "spec_kit": {{ "enabled": true, "integration": "{host}", "dir": ".specify", "specs_dir": "specs", "constitution": ".specify/memory/constitution.md" }}
 }}"""
             )
@@ -150,14 +151,17 @@ let private printNextSteps () =
     printfn "Next steps:"
     printfn "  1. In your agent host, run: Run .agents adapt"
     printfn "       (greenfield: creates PROJECT.md via project-intake, then stack-selector + apply)"
-    printfn "  2. graphify runs inside adapt when code exists."
-    printfn "  3. Initialize Spec Kit (SDD backbone) in the repo:"
+    printfn "  2. Code discovery uses codesearch MCP → default tools."
+    printfn "  3. Spec Kit: install ensures specify CLI + init when possible; or:"
     printfn "       uv tool install specify-cli --from git+https://github.com/github/spec-kit.git"
-    printfn "       specify init . --integration cursor    # then /speckit.constitution from PROJECT.md"
-    printfn "  4. Then: \"Run SDLC for: {your feature}\""
+    printfn "       specify init . --integration cursor"
+    printfn "  4. Dashboard hub: agentic-tool dashboard"
+    printfn "  5. Then: \"Run SDLC for: {your feature}\" (lane confirm → pipeline-* workflow)"
     printfn ""
-    printfn "After updating agentic-tool, refresh catalog assets in this repo:"
+    printfn "Safe catalog refresh after updating agentic-tool (preserves user overlays by default):"
     printfn "  agentic-tool apply --target . && agentic-tool sync --host auto && agentic-tool verify"
+    printfn "  (apply prompts to save user skills/agents/hooks/rules; default Y; use --discard-user to opt out)"
+    printfn "Re-adapt only when stack/packs/PROJECT.md change: Run .agents adapt --update"
 
 let private parseCommonOptions (args: string array) =
     let mutable i = 0
@@ -165,6 +169,7 @@ let private parseCommonOptions (args: string array) =
     let mutable host: string option = None
     let mutable forceWrite = false
     let mutable fromPath: string option = None
+    let mutable preserveUser: bool option = None
 
     while i < args.Length do
         match args.[i] with
@@ -186,13 +191,24 @@ let private parseCommonOptions (args: string array) =
         | "--force" ->
             forceWrite <- true
             i <- i + 1
+        | "--preserve-user" ->
+            if preserveUser = Some false then
+                raise (ArgumentException("cannot combine --preserve-user and --discard-user"))
+            preserveUser <- Some true
+            i <- i + 1
+        | "--discard-user" ->
+            if preserveUser = Some true then
+                raise (ArgumentException("cannot combine --preserve-user and --discard-user"))
+            preserveUser <- Some false
+            i <- i + 1
         | unknown ->
             raise (ArgumentException($"unknown arg: {unknown}"))
 
     { Target = target
       Host = host
       Force = forceWrite
-      From = fromPath }
+      From = fromPath
+      PreserveUser = preserveUser }
 
 let private syncHostArg (options: CommonOptions) (target: string) =
     match options.Host with
@@ -253,13 +269,25 @@ let private cmdInstall (options: CommonOptions) (pipelineHome: string) =
         updateGitignore options.Target
         ok $"detected host: {detectedHost}"
         runCodesearchInstall options.Target pipelineHome detectedHost
+        let integration = SpecKitReady.integrationFromManifest options.Target detectedHost
+        let initExit = SpecKitReady.tryInit options.Target integration
+        if initExit <> 0 then
+            warn "Spec Kit init incomplete — see messages above (cli_missing / init failure)"
+        try
+            Registry.register options.Target "install" None |> ignore
+            ok $"registered workspace in {Registry.registryPath ()}"
+        with ex ->
+            warn $"workspace registry: {ex.Message}"
         ok "install complete (adapt skill only — run '.agents adapt' to extract catalog)"
         printNextSteps ()
         0
 
 let private cmdApply (options: CommonOptions) (pipelineHome: string) =
     let home = resolveTargetHome options.Target
-    let exitCode = Apply.runApply options.Target home options.From
+    let overlayFlags: OverlayPreserve.OverlayCliFlags =
+        { PreserveUser = options.PreserveUser
+          Force = options.Force }
+    let exitCode = Apply.runApply options.Target home options.From options.Force overlayFlags
     if exitCode <> 0 then
         exitCode
     else
@@ -269,19 +297,87 @@ let private cmdApply (options: CommonOptions) (pipelineHome: string) =
         else
             cmdVerify options pipelineHome
 
+let private parseDashboardArgs (args: string list) : Dashboard.DashboardOptions =
+    let mutable target = Directory.GetCurrentDirectory()
+    let mutable port = 8765
+    let mutable registerPath: string option = None
+    let mutable smoke = false
+    let mutable generateOnly = false
+    let mutable serve = false
+    let mutable detail: string option = None
+    let mutable resumeRun: string option = None
+    let mutable resumeInput = "spec_verdict=approve"
+    let mutable i = 0
+    let arr = args |> List.toArray
+    while i < arr.Length do
+        match arr.[i] with
+        | "--target" ->
+            if i + 1 >= arr.Length then raise (ArgumentException("missing value for --target"))
+            target <- normalizePath arr.[i + 1]
+            i <- i + 2
+        | "--port" ->
+            if i + 1 >= arr.Length then raise (ArgumentException("missing value for --port"))
+            port <- int arr.[i + 1]
+            i <- i + 2
+        | "--register" ->
+            if i + 1 >= arr.Length then raise (ArgumentException("missing value for --register"))
+            registerPath <- Some(normalizePath arr.[i + 1])
+            i <- i + 2
+        | "--smoke" ->
+            smoke <- true
+            i <- i + 1
+        | "--generate-only" ->
+            generateOnly <- true
+            i <- i + 1
+        | "--serve" ->
+            serve <- true
+            i <- i + 1
+        | "--detail" ->
+            if i + 1 >= arr.Length then raise (ArgumentException("missing value for --detail"))
+            detail <- Some(normalizePath arr.[i + 1])
+            i <- i + 2
+        | "--resume-run" ->
+            if i + 1 >= arr.Length then raise (ArgumentException("missing value for --resume-run"))
+            resumeRun <- Some arr.[i + 1]
+            i <- i + 2
+        | "--resume-input" ->
+            if i + 1 >= arr.Length then raise (ArgumentException("missing value for --resume-input"))
+            resumeInput <- arr.[i + 1]
+            i <- i + 2
+        | unknown -> raise (ArgumentException($"unknown dashboard arg: {unknown}"))
+    { Target = target
+      Port = port
+      RegisterPath = registerPath
+      Smoke = smoke
+      GenerateOnly = generateOnly
+      Serve = serve
+      Detail = detail
+      ResumeRun = resumeRun
+      ResumeInput = resumeInput }
+
 let private printHelp () =
     printfn "agentic-tool — universal AI dev pipeline installer."
     printfn ""
     printfn "Usage:"
     printfn "  agentic-tool install [--target DIR] [--host auto|cursor|claude|windsurf|codex|all|manual] [--force]"
-    printfn "  agentic-tool apply   [--target DIR] [--from recommendation.json]"
+    printfn "  agentic-tool apply   [--target DIR] [--from recommendation.json] [--force]"
+    printfn "                       [--preserve-user | --discard-user]"
     printfn "  agentic-tool sync    [--target DIR] [--host ...]"
     printfn "  agentic-tool verify  [--target DIR]"
+    printfn "  agentic-tool dashboard [--target DIR] [--port N] [--register PATH] [--smoke] [--generate-only] [--serve]"
+    printfn "                         [--detail DIR] [--resume-run ID] [--resume-input key=value]"
+    printfn "  agentic-tool speckit-packages list|install|update [--target DIR] [--file PATH] [--id ID]"
     printfn "  agentic-tool checkpoint <command> <session> [args...]"
     printfn "  agentic-tool toon encode [--file PATH | --stdin] [--stats]"
     printfn "  agentic-tool version"
     printfn ""
-    printfn "Catalog lives in the tool package. Target repos get adapt skill only until 'apply'."
+    printfn "Catalog lives in the tool package. apply preserves user-created skills, agents, hooks, and rules by default."
+    printfn "Before overwriting, apply lists non-catalog overlays and asks [Y/n] (TTY); non-interactive defaults to preserve."
+    printfn "  --preserve-user   keep user overlays (default)"
+    printfn "  --discard-user    allow catalog to overwrite colliding user overlays"
+    printfn "  --force           overwrite .hand-added collisions when discarding / taking catalog"
+    printfn "speckit-packages: merge-only sync from speckit-tools/packages.yml (never prunes unlisted packages)."
+    printfn "Dashboard: hub + workspace detail/sessions/workflow resume. Default writes HTML (use --serve to host)."
 
 [<EntryPoint>]
 let main argv =
@@ -306,7 +402,14 @@ let main argv =
             cmdSync options pipelineHome
         | "verify" :: rest ->
             let options = parseCommonOptions (rest |> List.toArray)
+            let readiness = SpecKitReady.probe options.Target
+            printfn "Spec Kit readiness: %s" (SpecKitReady.label readiness)
             cmdVerify options pipelineHome
+        | "dashboard" :: rest ->
+            let opts = parseDashboardArgs rest
+            Dashboard.run opts pipelineHome
+        | "speckit-packages" :: rest ->
+            SpecKitPackages.run pipelineHome rest
         | "checkpoint" :: rest ->
             Checkpoint.run rest
         | "toon" :: "encode" :: rest ->
@@ -319,7 +422,7 @@ let main argv =
                 printfn "unknown"
             0
         | command :: _ ->
-            fail $"unknown command: {command} (try: install | apply | sync | verify | checkpoint | toon | version)"
+            fail $"unknown command: {command} (try: install | apply | sync | verify | dashboard | speckit-packages | checkpoint | toon | version)"
     with
     | :? ArgumentException as ex -> fail ex.Message
     | :? InvalidOperationException as ex -> fail ex.Message

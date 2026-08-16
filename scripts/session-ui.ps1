@@ -1,4 +1,5 @@
 # session-ui.ps1 — Basic local file-backed session UI over _code_agent/
+# Prefer: agentic-tool dashboard (multi-workspace hub). This script remains for per-repo session detail.
 # Usage:
 #   pwsh ./scripts/session-ui.ps1
 #   pwsh ./scripts/session-ui.ps1 -Port 8765 -RepoRoot /path/to/repo

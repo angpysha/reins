@@ -70,7 +70,7 @@ minimum so agents do not claim a full clarify→plan chain while skipping those 
 - Spike produces no delivery code/PR.
 - Short lane still requires TL review + human review; tester optional per docs.
 - Briefing paths MUST prefer session artifacts before Phase 9 publish paths.
-- Checkpoints are not graphify and not Spec Kit feature directories.
+- Checkpoints are not legacy-discovery and not Spec Kit feature directories.
 
 ## Requirements *(mandatory)*
 

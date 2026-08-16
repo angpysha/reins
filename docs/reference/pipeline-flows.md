@@ -20,21 +20,24 @@ Canonical phase table: [pipeline-spec.md](pipeline-spec.md). Day-to-day usage:
 Every lane runs on **[GitHub Spec Kit](https://github.github.com/spec-kit/)**: each phase
 drives the matching `/speckit.*` command and `spec.md` → `plan.md` → `tasks.md` are canonical.
 
-**Canonical flow YAML:** `.specify/workflows/speckit/workflow.yml` (registry:
-`.specify/workflows/workflow-registry.json`) — Spec Kit’s bundled Full SDD Cycle:
-`specify` → `review-spec` (gate) → `plan` → `review-plan` (gate) → `tasks` → `implement`.
-Do **not** invent a parallel workflow YAML for SDLC lanes. Note: `inputs.scope`
-(`full` / `backend-only` / `frontend-only`) is Spec Kit **feature scope**, not a lane id.
+**Canonical flow YAML:** `core/workflows/pipeline-*/workflow.yml` (installed to
+`.specify/workflows/pipeline-*`). Upstream Spec Kit bundled Full SDD
+(`.specify/workflows/speckit/`) is reference only — **lanes use `pipeline-*` packages**.
+Do **not** use chat-only phase checklists as the authoritative driver after lane confirm.
 
-Lanes trim which Spec Kit steps (and pipeline phases) run **after human lane confirm**:
+Lanes map 1:1 to workflow packages after human lane confirm:
 
-| Lane | Spec Kit `workflow.yml` / chain |
-|------|----------------------------------|
-| **Full** | Full YAML cycle + pipeline extras (`clarify`, `checklist`, `analyze`, `converge`) |
-| **Fast** | Core chain (`specify` → `plan` → `tasks` → `implement` → `converge`) + Tester |
-| **Short** | `specify` → `plan` → `tasks` → `implement` → `converge` (clarify if ambiguous) |
-| **Micro** | minimal `specify` → `implement` (plan optional) |
-| **Spike** | `specify` only (no `implement`) |
+| Lane | Spec Kit workflow package |
+|------|---------------------------|
+| **Full** | `pipeline-full` |
+| **Fast** | `pipeline-fast` |
+| **Short** | `pipeline-short` |
+| **Micro** | `pipeline-micro` |
+| **Spike** | `pipeline-spike` |
+
+`inputs.scope` (`full` / `backend-only` / `frontend-only`) on upstream `speckit` is Spec Kit
+**feature scope**, not a lane id.
+
 
 `/speckit.analyze` + `/speckit.checklist` run **before** the matching pipeline gate as a
 machine pre-check. See `core/skills/spec-kit/SKILL.md`. If Spec Kit is unavailable →

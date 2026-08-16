@@ -12,7 +12,7 @@ disable-model-invocation: false
 
 Installs [**codesearch**](https://github.com/flupkede/codesearch) — a fully-local, offline Rust
 MCP server for semantic code search across repositories. It satisfies **Priority 1** of the
-[`code-search`](../code-search/SKILL.md) discovery order (semantic search before graphify / Grep).
+[`code-search`](../code-search/SKILL.md) discovery order (semantic search before Grep).
 
 The `-with-csharp` release variant bundles a `scip-csharp` helper for C# semantic analysis and is
 the **default**, since this pipeline targets .NET/C# projects. Pass `-NoCsharp` for the plain build.

@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "description": "Pack registry for the universal AI dev pipeline. `.agents adapt` matches signals against mcp-codebase-search, graphify, PROJECT.md, and filesystem, then merges packs into pipeline.manifest.json and syncs overlays into the host (.cursor/, .claude/, etc).",
+  "description": "Pack registry for the universal AI dev pipeline. `.agents adapt` matches signals against semantic code-search MCP, PROJECT.md, and filesystem, then merges packs into pipeline.manifest.json and syncs overlays into the host (.cursor/, .claude/, etc).",
   "packs": {
     "dotnet-minimal": {
       "signals": ["*.csproj", "*.slnx", "*.sln", "Minimal API", "xUnit"],

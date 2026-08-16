@@ -128,7 +128,7 @@ Run .agents adapt
 Phases (see `core/SKILL.md`):
 
 0. **project-intake** — `PROJECT.md` (Vision + Stack) on greenfield
-1. **code-search** — mcp-codebase-search MCP → graphify → default tools
+1. **code-search** — mcp-codebase-search semantic MCP → default tools
 2. **stack-selector** — writes `.agents/pipeline.recommendation.json`
 3. **Human confirm** — review `.agents/install-report.md`
 4. **`agentic-tool apply`** — extract selected assets

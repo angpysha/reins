@@ -13,7 +13,7 @@
 
 **Input**: Provide a **wizard** that guides installing and verifying the full toolchain:
 Agentic.Tool / `agentic-tool`, Spec Kit (`uv` + `specify`), host projection, optional
-code-search/graphify, adapt/apply readiness — so humans are not left stitching docs alone.
+code-search/legacy-discovery, adapt/apply readiness — so humans are not left stitching docs alone.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -146,4 +146,4 @@ flags it with fix action.
 1. CLI wizard first vs local web wizard first (or thin CLI that can open web)?
 2. Should wizard install global `agentic-tool` from local nupkg automatically or only
    verify it’s already installed?
-3. Include graphify / mcp-codebase-search as optional wizard steps in v1?
+3. Include legacy-discovery / mcp-codebase-search as optional wizard steps in v1?

@@ -185,7 +185,7 @@ When implementation starts (first `br` task claimed), flip the three docs to
 - Lanes vs eligibility vs security trigger — short flow correctly excludes everything
   that would trip Phase 8.5 or integration testing.
 - Business/technical question separation is enforced consistently (Phase 2 vs Phase 6).
-- Checkpoints vs beads vs graphify boundaries are clean and non-overlapping.
+- Checkpoints vs beads boundaries are clean and non-overlapping.
 - Loopback caps (R1) cover all four loops in the diagrams.
 - Context-scoping table covers all 8 specialist agents; matches the topology diagram.
 - DoR/DoD bracket Phase 7 symmetrically; DoD aligns with the dev-gate + test-gate content.

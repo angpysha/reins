@@ -219,8 +219,61 @@ elseif ($status -eq 'ready') {
     }
 }
 
-if (Test-Path 'graphify-out') { Write-Host 'OK   graphify-out present' }
-else { Write-Host 'INFO graphify-out missing — adapt uses mcp-codebase-search first, then graphify if available' }
+Write-Host 'INFO code-search: semantic MCP → default tools'
+
+# Spec Kit readiness
+$specifyCmd = Get-Command specify -ErrorAction SilentlyContinue
+$specKitEnabled = $true
+if (Test-Path 'pipeline.manifest.json') {
+    try {
+        $m = Get-Content 'pipeline.manifest.json' -Raw | ConvertFrom-Json
+        if ($null -ne $m.spec_kit -and $null -ne $m.spec_kit.enabled) { $specKitEnabled = [bool]$m.spec_kit.enabled }
+    } catch {}
+}
+if (-not $specKitEnabled) {
+    Write-Host 'INFO Spec Kit readiness: degraded_disabled'
+}
+elseif (-not $specifyCmd) {
+    Write-Host 'MISS Spec Kit readiness: cli_missing — install specify-cli (uv tool install specify-cli --from git+https://github.com/github/spec-kit.git)'
+    $Errors++
+}
+elseif (-not (Test-Path '.specify')) {
+    Write-Host 'MISS Spec Kit readiness: not_initialized — run: specify init . --integration cursor'
+    $Errors++
+}
+else {
+    Write-Host 'OK   Spec Kit readiness: ok'
+    $laneIds = @('pipeline-spike', 'pipeline-micro', 'pipeline-short', 'pipeline-fast', 'pipeline-full')
+    $regPath = Join-Path '.specify' 'workflows/workflow-registry.json'
+    if (Test-Path $regPath) {
+        try {
+            $reg = Get-Content $regPath -Raw | ConvertFrom-Json
+            $missingLanes = @()
+            foreach ($id in $laneIds) {
+                $present = $false
+                if ($reg.workflows -and $reg.workflows.PSObject.Properties.Name -contains $id) { $present = $true }
+                elseif (Test-Path (Join-Path '.specify/workflows' $id)) { $present = $true }
+                if (-not $present) { $missingLanes += $id }
+            }
+            if ($missingLanes.Count -eq 0) { Write-Host 'OK   lane workflows registered (pipeline-*)' }
+            else {
+                Write-Warn ("lane workflows missing: {0} — re-run apply with specify on PATH" -f ($missingLanes -join ', '))
+            }
+        } catch {
+            Write-Warn 'workflow-registry.json unreadable — re-run apply'
+        }
+    }
+    else {
+        $copied = @($laneIds | Where-Object { Test-Path (Join-Path '.specify/workflows' $_) })
+        if ($copied.Count -eq 5) {
+            Write-Warn 'pipeline-* YAML present but workflow-registry.json missing — run: specify workflow add <path> for each (or re-apply with specify on PATH)'
+        }
+        elseif ($status -eq 'ready') {
+            Write-Warn 'lane workflows not installed — re-run agentic-tool apply'
+        }
+    }
+}
+
 if (Test-Path 'pipeline.manifest.json') {
     $cs = Read-ManifestValue -Keys @('code_search', 'codebase_name')
     if (-not [string]::IsNullOrWhiteSpace($cs)) { Write-Host "INFO code_search.codebase_name: $cs" }

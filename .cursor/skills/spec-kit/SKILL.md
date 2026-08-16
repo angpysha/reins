@@ -80,6 +80,8 @@ After init, set `pipeline.manifest.json`:
 | `/speckit.specify` | Create the feature spec (`specs/NNN-slug/spec.md`) |
 | `/speckit.clarify` | Resolve ambiguities in the spec (interactive) |
 | `/speckit.plan` | Technical implementation plan (`specs/NNN-slug/plan.md`) |
+| `/speckit.design-context.critique` | Readonly sufficiency check (optional after plan / before tasks) |
+| `/speckit.design-context.scan` | Architecture scan: ADRs/RFCs + task-split pack for tasks |
 | `/speckit.checklist` | Quality checklists validating the spec/plan |
 | `/speckit.tasks` | Break plan into actionable tasks (`specs/NNN-slug/tasks.md`) |
 | `/speckit.analyze` | Cross-artifact consistency check (spec ↔ plan ↔ tasks) |
@@ -89,6 +91,14 @@ After init, set `pipeline.manifest.json`:
 
 Feature context is keyed to the **git branch** (e.g. `001-feature-name`). Switch branches to
 switch specs.
+
+When **tasks-beads** presets are installed, `/speckit.tasks` is **`br`-first** (graph in
+beads, then render `tasks.md`); `/speckit.implement` syncs claim/close in `br` then
+refreshes the projection. See `core/skills/tasks-beads/SKILL.md`. Never use `bd`.
+
+When the **design-context** extension is installed, `/speckit.plan` offers an **optional**
+readonly critique hook. If architecture/ADRs are thin, **recommend**
+`/speckit.design-context.scan` before `/speckit.tasks`. See `core/skills/design-context/SKILL.md`.
 
 ---
 

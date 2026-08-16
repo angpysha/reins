@@ -80,3 +80,12 @@ _code_agent/
 *.log
 *.tmp
 *.bak
+
+# ---- Ephemeral overlay stash during apply preserve ----
+.agents/.overlay-stash/
+
+# ---- Spec Kit / local tooling caches (regenerated) ----
+.specify/.runtime/
+.specify/workflows/.cache/
+.specify/presets/.cache/
+.agents/codesearch-install-report.json

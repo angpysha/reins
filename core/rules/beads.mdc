@@ -37,6 +37,5 @@ br sync --flush-only           # export to .beads/issues.jsonl for git
 |--------|--------|
 | **`br` / `.beads/`** | Issues, dependencies, close reasons |
 | **`_code_agent/`** | Pipeline step progress (checkpoints) |
-| **graphify** | Knowledge graph (not per-run state) |
 
 Planning (Phase 6), per-task implementation, and closeout (Phase 10) all run through **`br`**.

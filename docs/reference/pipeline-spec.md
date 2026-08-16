@@ -44,7 +44,7 @@ Manifest: `spec_kit.enabled`, `spec_kit.integration`, `spec_kit.dir` (`.specify`
 | Phase | Command | Canonical artifact |
 |-------|---------|-------------------|
 | adapt / intake | `/speckit.constitution` | `.specify/memory/constitution.md` (from `PROJECT.md`) |
-| 1 Intake | branch `NNN-slug` + seed `/speckit.specify` | `specs/NNN-slug/spec.md` |
+| 1 Intake | git branch via `branch-format` + seed `/speckit.specify` | `specs/NNN-slug/spec.md` |
 | 2 Business grilling | `/speckit.clarify` | updates `spec.md` |
 | 4 Requirements | `/speckit.specify` (finalize) | `spec.md` (+ REQ supplement) |
 | 5 Design | `/speckit.plan` + `/speckit.checklist` | `plan.md` (+ SDD/TDD/ADR/contracts) |
@@ -57,14 +57,17 @@ Manifest: `spec_kit.enabled`, `spec_kit.integration`, `spec_kit.dir` (`.specify`
 pipeline gate script as a machine pre-check. Gates remain authoritative. If Spec Kit is
 unavailable → **SPEC-KIT DEGRADED** (hand-written SDLC docs, same gates).
 
-Feature context is keyed to the **git branch** (`NNN-slug`). Switch branches to switch specs.
+Feature **directory** context is keyed via `.specify/feature.json` / `specs/NNN-slug/`.
+When the Spec Kit **branch-format** preset is installed, the **git branch** uses
+`{type}/{ISO-week}-{slug}` (always-on `branch-format` skill) and is independent of the
+spec directory name.
 
 ### Artifact layers
 
 | Layer | Path | When |
 |-------|------|------|
 | Constitution | `.specify/memory/constitution.md` | Long-lived; seeded at adapt |
-| Spec Kit (canonical) | `specs/NNN-slug/{spec,plan,tasks}.md` | Per feature branch |
+| Spec Kit (canonical) | `specs/NNN-slug/{spec,plan,tasks}.md` | Per feature (directory); git branch may differ |
 | Session (working) | `_code_agent/{session}/artifacts/sdlc/…` | Phases 1–8 |
 | Published (final) | `docs/sdlc/…` | After Phase 9 (`publish-sdlc.ps1`) |
 
@@ -88,7 +91,7 @@ flowchart TB
 
 | #  | Phase | Owner | Spec Kit | Input | Output | Gate / exit condition |
 |----|-------|-------|----------|-------|--------|------------------------|
-| 1  | **Intake** | coordinator | branch + `/speckit.specify` | Raw `Run SDLC for: {feature}` + input params | `INTAKE-NNNN.md` + `specs/NNN-slug/spec.md` (seed) | Params recorded; feature branch created |
+| 1  | **Intake** | coordinator | branch + `/speckit.specify` | Raw `Run SDLC for: {feature}` + input params | `INTAKE-NNNN.md` + `specs/NNN-slug/spec.md` (seed) | Params recorded; feature branch created via `branch-format` when preset installed |
 | 2  | **Business Clarification ("Grilling")** | `ba-analyst` | `/speckit.clarify` | Intake block | Updates `spec.md`; business Q&A (edge cases + functional options) | All edge cases + decisions recorded in `spec.md` |
 | 3  | **PO / Value check** *(optional)* | coordinator + human | — | Answered Q&A | Go / No-go + priority confirmation | Human says "proceed". **Skippable** |
 | 4  | **Requirements** | `ba-analyst` | `/speckit.specify` | Phases 1–3 | `spec.md` (canonical) + `REQ-NNNN-*.md` supplement + mermaid | `/speckit.analyze` → `validate-requirements.ps1` PASS + human approve |

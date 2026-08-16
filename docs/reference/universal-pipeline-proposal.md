@@ -52,7 +52,7 @@ PR/issue tooling). The same split lets you reuse the pipeline on other repos wit
     sdlc-orchestrator/      # universal playbook (reads manifest)
     spec-kit/               # Spec-Driven Development backbone (/speckit.*)
     checkpoint/             # universal
-    code-search/            # MCP → graphify → default
+    code-search/            # semantic MCP → default tools → default
     {stack}-dev-gate/       # from pack
   rules/
     human-review.mdc        # universal
@@ -204,7 +204,6 @@ second repo (e.g. empty Flutter app).
 
 ## What not to universalize
 
-- **graphify** — stays opt-in per project for final indexing.
 - **Full gate script bodies** — too different per stack; only the *interface* (exit 0 = pass) is universal.
 - **One-size agent prompts** — developer.md should stay pack-specific; coordinator stays thin.
 
@@ -213,14 +212,14 @@ second repo (e.g. empty Flutter app).
 | Step | Tool | Location |
 |------|------|----------|
 | 1. Install scaffold | `agentic-tool install` | [scripts/agentic-tool](../scripts/agentic-tool) |
-| 2. Adapt (graphify first) | `.agents` adapt skill | [.agents/SKILL.md](../.agents/SKILL.md) |
+| 2. Adapt (code-search first) | `.agents` adapt skill | [.agents/SKILL.md](../.agents/SKILL.md) |
 | 3. Verify | `verify-pipeline.ps1` | [.agents/scripts/verify-pipeline.ps1](../.agents/scripts/verify-pipeline.ps1) |
 | Contract | `pipeline.manifest.json` | repo root |
 
 Full guide: [agentic-tool-install.md](agentic-tool-install.md)
 
 `.agents/` is the **universal source**; `.cursor/` is a **projection** (`sync-to-cursor.sh`).
-**graphify** runs before adapt to detect stack (communities + files) — separate from `_code_agent/` checkpoints.
+**code-search** runs during adapt to detect stack — separate from `_code_agent/` checkpoints.
 
 ## Summary
 

@@ -43,11 +43,14 @@ Requires **PowerShell Core** (`pwsh`) and **.NET 10 SDK**.
 
 ### 1. Build & install the tool (this repo — developers)
 
+Package version: `VERSION` (catalog, e.g. `0.9.0`) + NuGet `Version` in
+`src/Agentic.Tool/Agentic.Tool.fsproj` (e.g. `0.9.0-local`).
+
 ```powershell
 # From ai-dev-pipeline repo root
 pwsh ./scripts/build.ps1              # build + pack → ./artifacts/Agentic.Tool.*.nupkg
-pwsh ./scripts/install-local.ps1    # build, pack, install global agentic-tool
-agentic-tool version
+pwsh ./scripts/install-local.ps1      # uninstall old global tool, install from ./artifacts
+agentic-tool version                  # expect catalog VERSION (e.g. 0.9.0)
 ```
 
 Or combined:
@@ -93,7 +96,7 @@ Run .agents adapt
 | Step | Action |
 |------|--------|
 | 0 | **project-intake** — ensure `PROJECT.md` (Vision + Stack) on greenfield |
-| 1 | **code-search** — mcp-codebase-search MCP → graphify → default tools |
+| 1 | **code-search** — semantic MCP (codesearch) → default tools |
 | 2 | `stack-selector` — uses MCP + graph + `PROJECT.md` → recommendation |
 | 3 | **Human confirm** packs, agents, features |
 | 4 | `agentic-tool apply` — extract agents, skills, rules into `.agents/` |
@@ -109,7 +112,6 @@ Run .agents adapt --update
 Or run the mechanical steps yourself:
 
 ```powershell
-graphify . --update --no-viz
 # confirm .agents/pipeline.recommendation.json
 agentic-tool apply --target .
 agentic-tool sync --target . --host auto
@@ -125,22 +127,50 @@ Run SDLC for: add rate limiting to the upload endpoint
 When `pipeline.manifest.json` has `status: ready`, the coordinator drives phases 1–10 with
 human gates at every boundary.
 
-### Refresh an existing workspace (after tool upgrade)
+### Update the tool on your machine (developers)
 
-When a newer `agentic-tool` is installed on the machine, refresh **each older target repo**
-so `.agents/` and host projections pick up the new catalog (skills, agents, rules, packs):
+After pulling a new `ai-dev-pipeline` (or bumping `VERSION` / fsproj):
+
+```powershell
+cd /path/to/ai-dev-pipeline
+pwsh ./scripts/install-local.ps1   # rebuilds, packs, reinstalls global agentic-tool
+agentic-tool version               # should match VERSION (e.g. 0.9.0)
+```
+
+### Update a client / target repo (after tool upgrade)
+
+When a newer `agentic-tool` is on the machine, refresh **each** older target repo so
+`.agents/`, host projections (`.cursor/`), and `pipeline-*` workflows match the catalog:
 
 ```bash
-# After upgrading/installing the new agentic-tool globally:
+# 1) Confirm the global tool
+agentic-tool version
+
+# 2) In each client project root
 cd /path/to/your-project
 agentic-tool apply --target .
 agentic-tool sync --target . --host auto
 agentic-tool verify --target .
+
+# 3) Optional: multi-workspace hub
+agentic-tool dashboard --smoke
+# or: agentic-tool dashboard --detail .
 ```
+
+What this does:
+
+| Step | Effect |
+|------|--------|
+| `apply` | Refresh package-owned skills/agents/rules; install/register `pipeline-*` workflows; set `catalog_version`; **preserve** hand-added skills |
+| `sync` | Project `.agents/` → host (e.g. `.cursor/skills`, `.cursor/agents`) |
+| `verify` | Structure + Spec Kit readiness; warn if `catalog_version` still lags |
 
 Do **not** re-run `specify init` unless Spec Kit / `.specify/` is missing. Re-adapt
 (`Run .agents adapt --update`) only when stack, packs, or `PROJECT.md` change — not for
 every tool bump. Prefer **`br`** over `bd` for beads issue tracking.
+
+If a hand-added skill **name** collides with a catalog skill: apply stops until you rename
+or re-run with `--force`.
 
 Details: [docs/install.md](docs/install.md) (Catalog refresh).
 
@@ -169,7 +199,6 @@ Output: `artifacts/Agentic.Tool.{version}.nupkg`.
 
 ```bash
 pwsh /path/to/ai-dev-pipeline/bin/agentic-tool.ps1 install --target . --host cursor
-graphify . --no-viz
 Run .agents adapt
 Run SDLC for: your feature
 ```
@@ -209,7 +238,7 @@ coordinator picks the cheapest safe lane and warns if you force a heavier one.
 - **Hub-and-spoke:** specialist agents talk only to the coordinator → small, scoped context.
 - **Manifest-driven:** no hardcoded stack — `pipeline.manifest.json` holds build/test/gate/PR/tracker.
 - **Packs:** stack behaviour as overlays you can mix (e.g. dotnet + postgres-ef + helm-k8s).
-- **Local checkpoints:** `_code_agent/{session}/` for resume across chats (not graphify).
+- **Local checkpoints:** `_code_agent/{session}/` for resume across chats (sessions under `_code_agent/`).
 - **Human review is mandatory** — agents propose, humans dispose.
 
 ## Docs

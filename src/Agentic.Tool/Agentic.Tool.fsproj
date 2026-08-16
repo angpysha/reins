@@ -10,7 +10,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>agentic-tool</ToolCommandName>
     <PackageId>Agentic.Tool</PackageId>
-    <Version>0.8.4-local</Version>
+    <Version>0.9.0-local</Version>
     <Authors>ai-dev-pipeline</Authors>
     <Description>Universal AI dev pipeline installer CLI.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -21,7 +21,12 @@
     <Compile Include="PipelineHome.fs" />
     <Compile Include="HostDetect.fs" />
     <Compile Include="HostProject.fs" />
+    <Compile Include="Registry.fs" />
+    <Compile Include="SpecKitReady.fs" />
+    <Compile Include="SpecKitPackages.fs" />
+    <Compile Include="OverlayPreserve.fs" />
     <Compile Include="Apply.fs" />
+    <Compile Include="Dashboard.fs" />
     <Compile Include="ToonEncode.fs" />
     <Compile Include="Checkpoint.fs" />
     <Compile Include="Program.fs" />
@@ -37,6 +42,7 @@
     <Content Include="../../core/**" Link="core/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="core/%(RecursiveDir)%(Filename)%(Extension)" />
     <Content Include="../../packs/**" Link="packs/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="packs/%(RecursiveDir)%(Filename)%(Extension)" />
     <Content Include="../../scripts/**" Link="scripts/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="scripts/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Content Include="../../speckit-tools/**" Link="speckit-tools/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="speckit-tools/%(RecursiveDir)%(Filename)%(Extension)" />
     <Content Include="../../pipeline.manifest.template.json" Link="pipeline.manifest.template.json" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="pipeline.manifest.template.json" />
     <Content Include="../../VERSION" Link="VERSION" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="VERSION" />
   </ItemGroup>

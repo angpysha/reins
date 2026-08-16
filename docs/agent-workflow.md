@@ -25,7 +25,7 @@ Then in agent chat:
 Run .agents adapt
 ```
 
-Adapt runs **project-intake** (greenfield `PROJECT.md`), **code-search** (MCP → graphify),
+Adapt runs **project-intake** (greenfield `PROJECT.md`), **code-search** (semantic MCP → default tools),
 stack-selector, your confirmation, then `agentic-tool apply`. After apply, initialize
 **Spec Kit** and seed `/speckit.constitution` from `PROJECT.md` (see [install.md](install.md)).
 
@@ -76,8 +76,10 @@ The coordinator will:
    `feature_directory` (and `.specify/feature.json`) **before** any specialist runs.
 3. Propose the **cheapest safe lane** (full, fast, short, micro, or spike) and wait for your
    explicit lane id — never silent `flow`.
-4. After confirm: create a **feature branch** `NNN-slug` and drive the matching
-   **`/speckit.*`** commands.
+4. After confirm: create/switch the **git branch** with the always-on **branch-format**
+   skill (`{type}/{ISO-week}-{slug}` when the Spec Kit branch-format preset is installed;
+   Spec Kit feature dirs stay `specs/NNN-slug`) and drive the matching **`/speckit.*`**
+   commands.
 5. Route work to specialist agents (you approve at each gate).
 6. Run **`/speckit.converge`** before Phase 9; loop to `/speckit.implement` until converged.
 7. Close tracker issues and open a **PR** (manifest `pr.type`) after your final approval.
@@ -157,11 +159,12 @@ flowchart LR
 
 | # | Phase | Who | Spec Kit | You get |
 |---|-------|-----|----------|---------|
-| 1 | **Intake** | Coordinator | branch `NNN-slug` + seed `/speckit.specify` | `INTAKE-NNNN.md`, lane, checkpoint session, `specs/NNN-slug/` |
+| 1 | **Intake** | Coordinator | git branch via `branch-format` + seed `/speckit.specify` | `INTAKE-NNNN.md`, lane, checkpoint session, `specs/NNN-slug/` |
 | 2 | **Business grilling** | BA | `/speckit.clarify` | Edge cases + **all functional options** per behavior (chosen + rejected); updates `spec.md` |
 | 3 | **PO check** *(optional)* | You + coordinator | — | Go / no-go |
 | 4 | **Requirements** | BA | `/speckit.specify` (finalize) | `spec.md` (canonical) + `REQ-NNNN-*.md` supplement + mermaid |
 | 5 | **Design** | Architect | `/speckit.plan` + `/speckit.checklist` | `plan.md` (canonical) + SDD, TDD, optional ADR + mermaid |
+| 5→6 | **Design context** | Architect (hub: design-context) | optional `/speckit.design-context.critique` then `/speckit.design-context.scan` if thin | `design-context.md`, ADRs/RFCs, task-split hints (supplements; critique is readonly) |
 | 6 | **Planning** | Team Lead + DevOps | `/speckit.tasks` → `/speckit.analyze` → `/speckit.taskstoissues` | `tasks.md` (canonical) + `br` tasks, implementation plan, infra |
 | 7 | **Implementation** | Developer | `/speckit.implement` (one task) | Code (steps 7.1–7.9) + TL code review |
 | 8 | **Testing** | Tester | `/speckit.analyze` + `/speckit.converge` | Adversarial tests + `TEST-NNNN-*.md` |
@@ -180,6 +183,7 @@ The **constitution** (`.specify/memory/constitution.md`, seeded from `PROJECT.md
 |-------|------|-----|----------|
 | Phase 2 | **Grill** — edge cases + functional options | `ba-analyst` | `/speckit.clarify` |
 | Phase 5 | **Grill** — design alternatives | `architect` | `/speckit.plan` |
+| Phase 5→6 | **Critique** — architecture sufficiency (readonly) | `design-context` | `/speckit.design-context.critique`; scan if recommended |
 | Phase 6 | **Critique** — plan + DoR | `team-lead` + human | `/speckit.analyze` before gate |
 | Phase 7.1–7.3 | **Grill** — code plan + mermaid (session artifact) | `developer` | reads `tasks.md` |
 | Phase 7→8 | **Critique** — code review | `team-lead` | — |
@@ -262,7 +266,6 @@ br sync --flush-only       # export to .beads/issues.jsonl for git
 |--------|--------|
 | **`br` / `.beads/`** | Issues, dependencies, close reasons |
 | **`_code_agent/`** | Pipeline step progress (resume in new chat) |
-| **graphify** | Final knowledge graph (not per-run state) |
 
 ---
 
@@ -323,7 +326,7 @@ Agents self-check; the **coordinator re-runs** the gate authoritatively before a
 
 | Layer | Path | Role |
 |-------|------|------|
-| **Spec Kit (canonical)** | `specs/NNN-slug/{spec,plan,tasks}.md` | SDD backbone — keyed to feature git branch |
+| **Spec Kit (canonical)** | `specs/NNN-slug/{spec,plan,tasks}.md` | SDD backbone — keyed via `.specify/feature.json` / session; git branch may use `{type}/{week}-{slug}` |
 | **Session (working)** | `_code_agent/{session}/artifacts/sdlc/…` | REQ/SDD/TDD supplements, code plans, gate logs |
 | **Published (final)** | `docs/sdlc/…` | After Phase 9 approval (`publish-sdlc.ps1`) |
 
@@ -387,7 +390,7 @@ Definitions: [.cursor/agents/](../.cursor/agents/) · Index: [AGENTS.md](../AGEN
 |-------|------|
 | `sdlc-orchestrator` | Full coordinator playbook |
 | `spec-kit` | Spec-Driven Development backbone (`/speckit.*` commands) |
-| `code-search` | Codebase discovery (MCP → graphify → default); Dedupe Ticket |
+| `code-search` | Codebase discovery (semantic MCP → default tools); Dedupe Ticket |
 | `api-local-test` | Local backend API smoke tests via mcp2cli |
 | `checkpoint` | Read/write `_code_agent/` sessions |
 | `grill-with-docs` | Structured grilling + glossary/ADRs |

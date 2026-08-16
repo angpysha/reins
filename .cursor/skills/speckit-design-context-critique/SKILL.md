@@ -1,0 +1,1 @@
+../../../.specify/extensions/design-context/.specify-dev/agent-commands/cursor-agent/speckit-design-context-critique/SKILL.md

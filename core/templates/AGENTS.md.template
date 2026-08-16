@@ -101,7 +101,7 @@ Before adding a new file, module, class, function, or helper, produce a **Dedupe
 ### Graceful degradation
 
 If the MCP server is unavailable: state **DEGRADED MODE** and stop before making changes.
-Full priority chain (MCP → graphify → default tools): `rules/code-search.mdc` +
+Full priority chain (semantic MCP → default tools): `rules/code-search.mdc` +
 `skills/code-search/SKILL.md`.
 
 ## Beads issue tracker (`br` only)

@@ -22,7 +22,7 @@ tool; local development uses `bin/agentic-tool.ps1` (PowerShell Core wrapper).
 - One-command install of the pipeline scaffold into any repo, on any OS.
 - This package is the **catalog of best practices for all supported technologies**; a target
   project receives **only** the agents / skills / rules / hooks its stack needs.
-- Stack detection is **code-search priority** (mcp-codebase-search MCP → graphify → filesystem)
+- Stack detection is **code-search priority** (mcp-codebase-search semantic MCP → filesystem)
   with an interactive fallback — never guesswork.
 - **Spec-Driven Development** via GitHub Spec Kit (`specify init`, `/speckit.*` commands) is
   the SDD backbone for every adapted project.
@@ -35,7 +35,6 @@ tool; local development uses `bin/agentic-tool.ps1` (PowerShell Core wrapper).
 
 - Running the SDLC itself (that is the coordinator + `sdlc-orchestrator` skill).
 - Managing per-run state (`_code_agent/` checkpoints are owned by the checkpoint skill).
-- Replacing graphify — the tool consumes its output, it does not reimplement detection.
 
 ---
 
@@ -96,13 +95,24 @@ See [cross-repo-install.md](cross-repo-install.md) for the full foreign-repo flo
 | `edit agent <name>` | planned (phase 4) | Agent variant editing — see §8 |
 
 All commands accept `--target DIR` (default cwd), `--host auto|cursor|claude|windsurf|codex|all|manual`, `--force`.
-`apply` accepts `--from recommendation.json`.
+`apply` accepts `--from recommendation.json`, `--preserve-user` (default), and `--discard-user`.
+
+### User overlay preserve (catalog refresh)
+
+On `apply`, before catalog writes:
+
+1. Detect **user-created** skills, agents, hooks, and rules (not package-owned, or `.hand-added`) under `.agents/` and host folders.
+2. List them and ask **Preserve these overlays? [Y/n]** when stdin is a TTY (default **Y**).
+3. Non-interactive / CI: preserve by default unless `--discard-user`.
+4. Stash → write catalog (skip preserved collisions) → restore; failure keeps `.agents/.overlay-stash/<runId>/`.
+5. `sync` merge-copies into host trees and **does not delete** destination-only user artifacts.
+
+`--force` allows overwriting `.hand-added` collisions when discarding / taking catalog; it does **not** by itself discard non-colliding user-only names.
 
 Conventions:
 
 - **Idempotent**: re-running `install` never destroys user customizations without `--force`.
-- **Non-interactive by default**; anything ambiguous is deferred to the adapt skill
-  (which runs inside an agent and *can* ask the human).
+- **Apply** asks about user overlays when a TTY is present; otherwise defaults to preserve.
 - Exit codes: `0` ok, `1` user error, `2` environment error (missing payload, bad target).
 
 ---
@@ -143,7 +153,7 @@ After human confirms `pipeline.recommendation.json`, `apply` extracts:
 | `.agents/SKILL.md` (`agents-adapt`) | Already present from install |
 | `skills/sdlc-orchestrator` | Phases, gates, lanes, templates |
 | `skills/spec-kit` | Spec-Driven Development backbone (`/speckit.*`) |
-| `skills/code-search` | MCP → graphify → default; Dedupe Ticket |
+| `skills/code-search` | semantic MCP → default tools → default; Dedupe Ticket |
 | `skills/checkpoint` | Session memory in `_code_agent/` |
 | `agents/` (selected personas) | Only enabled agents; others archived |
 | `rules/` (DoR, DoD, human-review, spec-kit, code-search, beads + pack rules) | Universal + pack rules |
@@ -155,8 +165,6 @@ Owned by the adapt skill (`core/SKILL.md`), refined as follows:
 
 1. **mcp-codebase-search MCP first** (see `skills/code-search/SKILL.md`). If not indexed,
    run ingest; use `list_files`, `get_codebase_stats`, `search_codebases`.
-2. **graphify** (priority 2). If `graphify-out/GRAPH_REPORT.md` exists and is newer than the
-   last adapt, use it. Otherwise run `graphify . --no-viz` if the CLI/skill is available.
 3. **Filesystem fallback.** Signals from `registry.json` (`*.csproj`, `pubspec.yaml`,
    `PROJECT.md` Stack section, …).
 4. **Ask the human** when neither yields a confident match, or on conflicts.
@@ -188,7 +196,7 @@ them silently.
 ### Phase 5 — finalize
 
 - Manifest → `"status": "ready"`, `packs`, `agents`, tracker, PR provider, gate paths,
-  graphify output dir, last-adapt timestamp.
+  last-adapt timestamp.
 - Archive unused agents (move, never delete).
 - `sync-to-host.ps1` + `verify-pipeline.ps1` must PASS.
 - Human review gate: show diff summary of mutating actions before applying (per the
@@ -234,7 +242,7 @@ them silently.
 {
   "packs": [{ "name": "dotnet-minimal", "variant": "standard" }],
   "hooks": ["dotnet-minimal/block-unsafe-publish"],
-  "adapt": { "last_run": "2026-06-09T00:00:00Z", "graph_source": "graphify-out" }
+  "adapt": { "last_run": "2026-06-09T00:00:00Z", "graph_source": "codesearch" }
 }
 ```
 
@@ -277,7 +285,6 @@ This keeps agent files reproducible: any agent can be regenerated from
 ## 10. Open questions
 
 - Final package name on NuGet.org (`Agentic.Tool` vs `agentic-tool`).
-- Should `install` auto-run graphify when the CLI is on PATH, or always leave it to adapt?
   (Current lean: leave it to adapt — keeps `install` mechanical and non-interactive.)
 - Hook projection for non-Cursor hosts (Claude hooks differ) — define per-host mapping
   table in M2.
