@@ -48,8 +48,9 @@ let ``hooks are planned for every project with a claude host, never for copilot 
         calls.Value <- calls.Value + 1
         "Edit|Write"
     let specs = Apply.hookSpecsFor [ "cursor"; "claude" ] matcher
-    Assert.Equal(5, specs.Length)
+    Assert.Equal(6, specs.Length)
     Assert.Contains(specs, fun (e, m, c) -> e = "PreToolUse" && m = Some "Bash" && c = "agentic-tool hook pre-bash")
+    Assert.Contains(specs, fun (e, m, c) -> e = "PreToolUse" && m = Some "Read|Grep|Glob" && c = "agentic-tool hook pre-read")
     Assert.Contains(specs, fun (e, m, c) -> e = "PostToolUse" && m = Some "Edit|Write" && c = "agentic-tool hook post-tool")
     Assert.Empty(Apply.hookSpecsFor [ "copilot" ] matcher)
     Assert.Empty(Apply.hookSpecsFor [ "cursor" ] matcher)

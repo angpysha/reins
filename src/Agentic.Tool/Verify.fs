@@ -38,7 +38,7 @@ let literalLaneListSeverity = Fail
 
 /// Checks this verify implements; `verify:<id>` enforcement points must name one of them.
 let implementedChecks =
-    [ "V1"; "V2"; "V3"; "V4"; "V5"; "V6"; "V7"; "V8"; "V9"; "V10"; "V11"; "V12"; "V14"; "V15"; "V16"; "V17"; "V18"; "tier"; "tools"; "hosts" ]
+    [ "V1"; "V2"; "V3"; "V4"; "V5"; "V6"; "V7"; "V8"; "V9"; "V10"; "V11"; "V12"; "V14"; "V15"; "V16"; "V17"; "V18"; "tier"; "tools"; "hosts"; "secrets" ]
 
 let private finding check severity message =
     { Check = check; Severity = severity; Message = message }
@@ -959,6 +959,38 @@ let attestFinding (laneHost: Result<HostAdapters.Adapter, string>) (promptHookIn
 let attestFindings (target: string) (manifest: Text.Json.Nodes.JsonObject option) (hosts: string list) : Finding list =
     attestFinding (HostAdapters.chooseLaneHostFor manifest hosts) (Settings.promptHookInstalled target)
 
+/// Spec 019 (pure): the `secrets` findings from the missing Claude Code hooks (host claude only) and the pre-commit
+/// status (severity "pass" | "warn" | "fail", message).
+let secretFindingsOf (claudeHost: bool) (missingHooks: string list) (preCommit: string * string) : Finding list =
+    [ if claudeHost then
+          match missingHooks with
+          | [] -> yield finding "secrets" Pass "Claude Code secret hooks installed (pre-edit, pre-bash, pre-read, prompt-submit, post-tool)"
+          | ms -> for m in ms -> finding "secrets" Fail $"Claude Code hook missing: {m}; run agentic-tool apply (secret leak protection, spec 019)"
+      let sev, msg = preCommit
+      yield finding "secrets" (match sev with "pass" -> Pass | "fail" -> Fail | _ -> Warn) msg ]
+
+/// Spec 019 (F2): the accepted allowlist snapshot: none taken (WARN), the project's allowlist differs from it (WARN, not in
+/// effect), the accepted config replaces the default rules (WARN).
+let allowlistFindings (target: string) : Finding list =
+    match Secrets.readSnapshot target with
+    | None ->
+        [ finding "secrets" Warn "no accepted secret allowlist snapshot for this project: the checks use the default rules with no allowlist; run agentic-tool update (it takes the first snapshot) or agentic-tool secrets accept" ]
+    | Some s ->
+        let state = Secrets.currentAllowlist target
+        [ match Secrets.allowlistNoteOf target with
+          | Some note -> yield finding "secrets" Warn $"secret allowlist: {note}"
+          | None -> yield finding "secrets" Pass "secret allowlist: the project's .gitleaks.toml, .gitleaksignore and orchestration.secrets match the accepted snapshot"
+          let usesDefault = match s.Meta["uses_default"] with :? Text.Json.Nodes.JsonValue as v -> (try v.GetValue<bool>() with _ -> true) | _ -> true
+          if not usesDefault then
+              yield finding "secrets" Warn "the accepted .gitleaks.toml does not extend the default rules ([extend] useDefault = true is missing): gitleaks uses only the rules written in it, so every default detection (cloud keys, tokens, private keys and the rest) is switched off at step done and at commit"
+          for w in Secrets.allowlistWarnings state do
+              if not (w.Contains("useDefault")) then yield finding "secrets" Warn (w.Substring(5)) ]
+
+let secretFindings (target: string) (hosts: string list) : Finding list =
+    let claude = List.contains "claude" hosts
+    let missing = if claude then Settings.attestHooksMissing target @ Settings.secretHooksMissing target else []
+    secretFindingsOf claude missing (Secrets.preCommitStatus target) @ allowlistFindings target
+
 /// True when the manifest still has the removed switch `orchestration.dispatch` (ignored since D).
 let hasDispatchKey (manifest: Text.Json.Nodes.JsonObject option) : bool =
     match manifest |> Option.map (fun m -> m["orchestration"]) with
@@ -1576,6 +1608,7 @@ let run (target: string) : int =
     let manifestNode = Settings.tryParseObject (Path.Combine(target, "pipeline.manifest.json"))
     for f in hostFindings manifestNode (HostDetect.hostsFromManifest target |> List.map HostDetect.hostToString) do add f
     for f in attestFindings target manifestNode (HostDetect.hostsFromManifest target |> List.map HostDetect.hostToString) do add f
+    for f in secretFindings target (HostDetect.hostsFromManifest target |> List.map HostDetect.hostToString) do add f
     if hasDispatchKey manifestNode then
         printfn "INFO  pipeline.manifest.json orchestration.dispatch is ignored since D: every lane runs on agent steps (the key can be deleted)"
     for f in v8Findings catalog target b.Discovery.Lanes do add f

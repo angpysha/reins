@@ -105,7 +105,16 @@
       }
     },
     "gate_words": {},
-    "generated_files": []
+    "generated_files": [],
+    "secrets": {
+      "strict_firebase": false,
+      "protected_files": [],
+      "readable_files": [],
+      "allow": {
+        "patterns": [],
+        "paths": []
+      }
+    }
   },
   "adapt": {
     "last_run": "",

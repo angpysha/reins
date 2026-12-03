@@ -20,6 +20,7 @@ skills:
   - { name: agent-reconcile,      class: user_command, roles: [], apply: true }
   - { name: codesearch-install,   class: user_command, roles: [], apply: true }   # tools.yml fix commands use its scripts
   - { name: serena-install,       class: user_command, roles: [], apply: false }
+  - { name: gitleaks-install,     class: user_command, roles: [], apply: true }   # tools.yml fix and the secret-scan refusals name its path
   - { name: editorconfig-install, class: user_command, roles: [], apply: true }
   - { name: spec-kit-packages,    class: user_command, roles: [], apply: true }
   # code-search: always-apply rule code-search.mdc, templates/AGENTS.md.template and stack-selector.md (roles: [], no folder) read it by path

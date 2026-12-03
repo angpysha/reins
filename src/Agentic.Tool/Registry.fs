@@ -108,6 +108,41 @@ let deleteUserState (path: string) : Result<unit, string> =
         with ex ->
             Error $"could not delete the per-user run state file {path}: {ex.Message}"
 
+/// Secret scan (spec 019): copy one project file into a scan staging folder under the per-user run state. The source
+/// must be a regular file (never a link: a link to a key outside the project is never copied); the destination is
+/// refused on a link segment, like any per-user state write.
+let stageUserFile (src: string) (dst: string) : Result<unit, string> =
+    if isLinkEntry src || not (File.Exists src) then Error $"{src} is not a regular file"
+    else
+        match userStateProblem dst with
+        | Some p -> Error $"refused to stage into the per-user run state: {p}"
+        | None ->
+            try
+                match Path.GetDirectoryName(dst) with
+                | null -> ()
+                | dir -> Directory.CreateDirectory(dir) |> ignore
+                match userStateProblem dst with
+                | Some p -> Error $"refused to stage into the per-user run state: {p}"
+                | None ->
+                    File.Copy(src, dst, true)
+                    Ok()
+            with ex ->
+                Error $"could not stage {src}: {ex.Message}"
+
+/// Secret scan (spec 019): delete a scan staging folder (or report file) under the per-user run state; never follows a
+/// link (a link inside is removed as a link).
+let deleteUserStateTree (path: string) : unit =
+    match userStateProblem path with
+    | Some _ -> ()
+    | None ->
+        let rec del (p: string) =
+            if isLinkEntry p then (try (if Directory.Exists p then Directory.Delete p else File.Delete p) with _ -> ())
+            elif Directory.Exists p then
+                for e in (try Directory.GetFileSystemEntries p with _ -> [||]) do del e
+                (try Directory.Delete p with _ -> ())
+            elif File.Exists p then (try File.Delete p with _ -> ())
+        del path
+
 /// Append one line to a per-user run state file (P1: the journal of the tool's own writes; several processes append,
 /// so a line is one small append, never a rewrite).
 let appendUserState (path: string) (line: string) : Result<unit, string> =

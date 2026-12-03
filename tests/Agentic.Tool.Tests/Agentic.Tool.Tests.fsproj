@@ -37,6 +37,7 @@
     <Compile Include="ProtectedTests.fs" />
     <Compile Include="WriteScanTests.fs" />
     <Compile Include="ToolsCacheTests.fs" />
+    <Compile Include="SecretsTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -249,7 +249,7 @@ let private commands (o:Text.Json.Nodes.JsonObject) (event: string) =
 [<Fact>]
 let ``mergeHooks keeps the user entry and adds ours once`` () =
     let merged = Settings.mergeHooks (parse userSettings) specs
-    Assert.Equal<string list>([ "echo user"; "agentic-tool hook pre-edit"; "agentic-tool hook pre-bash" ], commands merged "PreToolUse")
+    Assert.Equal<string list>([ "echo user"; "agentic-tool hook pre-edit"; "agentic-tool hook pre-bash"; "agentic-tool hook pre-read" ], commands merged "PreToolUse")
     let preBash = (nn ((nn (nn merged.["hooks"]).["PreToolUse"]).AsArray().[2])).AsObject()
     Assert.Equal("Bash", (nn preBash.["matcher"]).GetValue<string>())
     Assert.Equal<string list>([ "agentic-tool hook post-tool" ], commands merged "PostToolUse")
@@ -304,7 +304,7 @@ let ``update keeps the user hook and follows the switch for ours`` () =
         Assert.True(Settings.applyClaudeHooks dir specs)
         Assert.Empty(Settings.enforce dir backup2)
         let after2 = parse (File.ReadAllText(settingsPath))
-        Assert.Equal<string list>([ "echo user"; "agentic-tool hook pre-edit"; "agentic-tool hook pre-bash" ], commands after2 "PreToolUse")
+        Assert.Equal<string list>([ "echo user"; "agentic-tool hook pre-edit"; "agentic-tool hook pre-bash"; "agentic-tool hook pre-read" ], commands after2 "PreToolUse")
     finally
         Directory.Delete(dir, true)
 
@@ -316,23 +316,23 @@ let private req (id: string) (layer: string option) (exe: string option) (probe:
       Probe = probe; ProbeByHost = []; Fix = []; Source = "core" }
 
 [<Fact>]
-let ``postToolMatcher covers edit tools, host search, Bash and code-search MCP servers only`` () =
+let ``postToolMatcher covers edit tools, host search, code-search and the secret sources (spec 019)`` () =
     let tools =
         [ req "serena" (Some "query") (Some "serena") None
           req "host-search" (Some "fallback") None (Some(Tools.Builtin "always_ok"))
           req "mcp-codebase-search" (Some "semantic") None (Some(Tools.Argv([ "mcp-codebase-ingest"; "--help" ], 0)))
           req "pwsh" None (Some "pwsh") None ]
     let m = Apply.postToolMatcher tools
-    Assert.Equal("^(Edit|Write|MultiEdit|NotebookEdit|Grep|Glob|Bash|mcp__.*(serena|mcp[-_]codebase[-_]search).*)$", m)
+    Assert.Equal("^(Edit|Write|MultiEdit|NotebookEdit|Grep|Glob|Bash|Read|WebFetch|mcp__.*)$", m)
     let rx = Text.RegularExpressions.Regex(m)
-    for name in [ "Edit"; "Grep"; "Bash"; "mcp__serena__find_symbol"; "mcp__mcp_codebase_search__search" ] do
+    for name in [ "Edit"; "Grep"; "Bash"; "Read"; "WebFetch"; "mcp__serena__find_symbol"; "mcp__mcp_codebase_search__search"; "mcp__github__get_issue" ] do
         Assert.True(rx.IsMatch(name), name)
-    for name in [ "Read"; "TodoWrite"; "WebFetch"; "mcp__github__get_issue"; "BashOutput" ] do
+    for name in [ "TodoWrite"; "BashOutput"; "Task" ] do
         Assert.False(rx.IsMatch(name), name)
 
 [<Fact>]
-let ``postToolMatcher without code-search tools is the edit tools only`` () =
-    Assert.Equal("^(Edit|Write|MultiEdit|NotebookEdit)$", Apply.postToolMatcher [ req "pwsh" None (Some "pwsh") None ])
+let ``postToolMatcher without code-search tools is the edit tools plus the secret sources`` () =
+    Assert.Equal("^(Edit|Write|MultiEdit|NotebookEdit|Bash|Read|Grep|WebFetch|mcp__.*)$", Apply.postToolMatcher [ req "pwsh" None (Some "pwsh") None ])
 
 [<Fact>]
 let ``installed PostToolUse entry carries the matcher`` () =

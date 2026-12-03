@@ -223,7 +223,8 @@ let ``apply installs the same core skills as the former alwaysSkills literal`` (
         [ "sdlc-orchestrator"; "checkpoint"; "code-search"; "codesearch-install"; "spec-kit"; "branch-format"
           "tasks-beads"; "spec-kit-packages"; "design-context"; "grill-with-docs"; "spec-grilling"; "grilling"
           "domain-modeling"; "grill-me"; "editorconfig-install"; "project-intake"; "openapi-contract"
-          "graphql-contract"; "grpc-contract"; "api-local-test"; "azure-devops-cli"; "agent-reconcile"; "sdlc-gates" ]
+          "graphql-contract"; "grpc-contract"; "api-local-test"; "azure-devops-cli"; "agent-reconcile"; "sdlc-gates"
+          "gitleaks-install" ]
         |> Set.ofList
     let owned = Apply.packageOwnedSkillNames root []
     Assert.Equal<Set<string>>(before, Set.ofSeq owned)

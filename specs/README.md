@@ -21,6 +21,7 @@ Active feature pointer: `.specify/feature.json` → `013-speckit-design-context`
 | 015 | _(no directory yet)_ `lean-spec-kit` | Smaller Spec Kit artifacts (volume, per 014 FR-050) | Planned |
 | 016 | `016-session-memory` | Typed memory from session/run handoffs; recall before asking the human | Draft |
 | 017 | `017-local-review` | Local PR-style agent–human review in its own session; verdict gates the lane | Draft |
+| 019 | `019-secret-leak-protection` | gitleaks at step done and pre-commit, built-in secret patterns in the Claude Code hooks, human-only allowlist | Implemented |
 
 Constitution: `.specify/memory/constitution.md`
 

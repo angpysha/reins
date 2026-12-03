@@ -46,6 +46,16 @@ let roots : string list =
             for k in hostKinds do
                 yield h + "/" + k ]
     @ [ ".github/hooks/"; ".github/skills/"; ".github/agents/"; "pipeline.manifest.json"; ".mcp.json"; "_code_agent/" ]
+    // Spec 019: the gitleaks allowlist files are the human's (an agent step that changes them is refused).
+    @ [ ".gitleaks.toml"; ".gitleaksignore" ]
+
+/// Version of `roots`, stored in every print (`roots_v`). A print taken by an older build (no `roots_v`, version 1) did
+/// not walk the roots added since, so their entries are left out of its comparison: an existing `.gitleaksignore` is
+/// not "added" for a card dispatched before the upgrade.
+let rootsVersion = 2
+
+/// Roots added after a given roots version.
+let rootsAddedAfter (v: int) : string list = if v < 2 then [ ".gitleaks.toml"; ".gitleaksignore" ] else []
 
 /// Host and tool files that change in normal use while a card is out; never protected (U5). The tool status files
 /// among them are therefore writable by an agent (core/enforcement.yml says so).
@@ -225,7 +235,9 @@ type CardPrint =
       AtWork: string list
       Guarded: string list
       Entries: Entry list
-      Ms: int64 }
+      Ms: int64
+      /// `rootsVersion` of the build that took it (1: an older build).
+      RootsV: int }
 
 let private strs (n: JsonNode | null) =
     match n with
@@ -243,6 +255,7 @@ let printToJson (p: CardPrint) : JsonObject =
     o["at_work"] <- arr p.AtWork
     o["guarded"] <- arr p.Guarded
     o["ms"] <- JsonValue.Create(p.Ms)
+    o["roots_v"] <- JsonValue.Create(int64 p.RootsV)
     let es = JsonArray()
     for e in p.Entries do es.Add(entryToJson e)
     o["entries"] <- es
@@ -252,7 +265,8 @@ let printOfJson (o: JsonObject) : CardPrint option =
     match sval o "taken_at" with
     | Some at ->
         let es = match o["entries"] with :? JsonArray as a -> a |> Seq.choose entryOfJson |> Seq.toList | _ -> []
-        Some { TakenAt = at; AtWork = strs o["at_work"]; Guarded = strs o["guarded"]; Entries = es; Ms = lval o "ms" }
+        let rv = match lval o "roots_v" with 0L -> 1 | n -> int n
+        Some { TakenAt = at; AtWork = strs o["at_work"]; Guarded = strs o["guarded"]; Entries = es; Ms = lval o "ms"; RootsV = rv }
     | None -> None
 
 // ---------------------------------------------------------------------------
@@ -300,7 +314,8 @@ let take (project: string) (own: string) (now: DateTime) : CardPrint =
       AtWork = sessionsAtWork project own |> Set.toList
       Guarded = guarded |> Set.toList
       Entries = entries
-      Ms = sw.ElapsedMilliseconds }
+      Ms = sw.ElapsedMilliseconds
+      RootsV = rootsVersion }
 
 // ---------------------------------------------------------------------------
 // Card prints in the per-user state: `<state>/runs/<project-id>/<session>/<engine-run-id>.fp.json` { key: print }
@@ -607,9 +622,10 @@ let violations
             && (match Map.tryFind k before with
                 | Some e -> printedState e <> found
                 | None -> found <> "-"))
+    let newerRoots = rootsAddedAfter print.RootsV
     let changed =
         [ for c in diff print.Entries nowEntries do
-              if isProtected ctx c.Path then
+              if isProtected ctx c.Path && not (newerRoots |> List.exists (fun r -> under r (key c.Path))) then
                   let k = key c.Path
                   let byTool =
                       match Map.tryFind k journal.Last with

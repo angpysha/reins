@@ -601,6 +601,33 @@ let withProbeCache
         if r.Status = Ok then cacheStore key (now ()) r.Version (defaultArg r.ProbeText "ok") else cacheDrop key
         r
 
+/// Spec 019 (F1): builtin probe `gitleaks_scan`: proves the commands the tool uses work, not only `--help` (gitleaks
+/// 8.19.0 shows `dir --help` but fails every `dir` run): a real `gitleaks dir` scan of an empty folder under the
+/// per-user state, with the JSON report the tool reads, must exit 0 and write `[]`.
+let gitleaksScanProbe () : Result<string, string> =
+    match resolveExecutable "gitleaks" with
+    | None -> Error "'gitleaks' not found on PATH"
+    | Some exe ->
+        let root = Path.Combine(Registry.userRunsDirectory (), "probe-scan", Guid.NewGuid().ToString("N"))
+        let empty = Path.Combine(root, "empty")
+        let report = Path.Combine(root, "report.json")
+        try
+            match Registry.writeUserState (Path.Combine(empty, ".keep")) "" with
+            | Error e -> Error $"could not prepare the probe folder ({e})"
+            | Result.Ok() ->
+                let r =
+                    runArgv exe [ "dir"; empty; "--no-banner"; "--exit-code"; "3"; "--report-format"; "json"; "--report-path"; report; "--log-level"; "error" ] root probeTimeoutMs
+                let text = try (if File.Exists report then File.ReadAllText(report).Trim() else "") with _ -> ""
+                match r.StartError, r.TimedOut, r.ExitCode with
+                | Some e, _, _ -> Error $"could not start: {e}"
+                | _, true, _ -> Error $"timed out after {probeTimeoutMs / 1000}s"
+                | _, _, Some 0 when text = "[]" -> Result.Ok "ok (gitleaks dir scanned an empty folder)"
+                | _, _, Some 0 -> Error "gitleaks dir exited 0 but did not write an empty JSON report"
+                | _, _, Some code -> Error $"gitleaks dir of an empty folder exited {code} (expected 0); this gitleaks cannot run the scans agentic-tool needs"
+                | _ -> Error "no exit code"
+        finally
+            Registry.deleteUserStateTree root
+
 /// Check one tool. None when it does not apply to this target (applies_if false, or no probe for the host).
 /// `supported`: tools.yml `supported_platforms`. On a host OS outside it (e.g. macos-x64, linux-arm64)
 /// the per-tool platform lists say nothing about that OS, so the platform verdict is skipped there and
@@ -657,6 +684,7 @@ let checkToolWith (mode: CacheMode) (target: string) (os: string) (supported: st
                     | Some(Builtin "always_ok") -> Result.Ok "ok (builtin)"
                     | Some(Builtin "map_status") ->
                         Error "no code map (map build is increment E)"
+                    | Some(Builtin "gitleaks_scan") -> gitleaksScanProbe ()
                     | Some(Builtin other) -> Error $"unknown builtin probe '{other}'"
                     | Some(Argv(argv, expect)) ->
                         match resolve argv with

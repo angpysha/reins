@@ -85,6 +85,9 @@ let hookTimeoutSeconds = 10
 /// Host built-in search tools; they count as the layer tools.yml declares for `host-search`.
 let hostSearchTools = [ "Grep"; "Glob" ]
 
+/// Spec 019: matcher of the pre-read hook (tools that read a file's content or search a path).
+let readToolsMatcher = "Read|Grep|Glob"
+
 /// Our entries: (event, matcher, command). Plain `agentic-tool hook <event>`: no shell syntax, quoting or
 /// variables, so Git Bash, PowerShell and sh run it the same (FR-073). `postToolMatcher` limits
 /// PostToolUse to the tools the usage log needs (Apply.postToolMatcher builds it from tools.yml).
@@ -95,6 +98,8 @@ let ourHookSpecs (postToolMatcher: string) : (string * string option * string) l
       // D4 (heuristic): a Bash call that runs `agentic-tool hook …` or writes the per-user run state is blocked while an
       // agent-step session is in progress.
       "PreToolUse", Some "Bash", "agentic-tool hook pre-bash"
+      // Spec 019: protected secret files are not read into the conversation (Read, and Grep/Glob with a path).
+      "PreToolUse", Some readToolsMatcher, "agentic-tool hook pre-read"
       "PostToolUse", Some postToolMatcher, "agentic-tool hook post-tool" ]
 
 let private isOurHandler (h: JsonNode | null) =
@@ -247,6 +252,13 @@ let promptHookInstalled (target: string) : bool =
 let attestHooksMissing (target: string) : string list =
     [ if not (promptHookInstalled target) then yield "UserPromptSubmit → agentic-tool hook prompt-submit"
       if not (hookInstalled target "PreToolUse" (Some "Bash") "agentic-tool hook pre-bash") then yield "PreToolUse Bash → agentic-tool hook pre-bash" ]
+
+/// Spec 019: the secret-protection hooks (besides prompt-submit and pre-bash, required above) missing from
+/// `.claude/settings.json`, by name.
+let secretHooksMissing (target: string) : string list =
+    [ if not (hookInstalled target "PreToolUse" (Some editToolsMatcher) "agentic-tool hook pre-edit") then yield $"PreToolUse {editToolsMatcher} → agentic-tool hook pre-edit"
+      if not (hookInstalled target "PreToolUse" (Some readToolsMatcher) "agentic-tool hook pre-read") then yield $"PreToolUse {readToolsMatcher} → agentic-tool hook pre-read"
+      if not (hookInstalled target "PostToolUse" None "agentic-tool hook post-tool") then yield "PostToolUse → agentic-tool hook post-tool" ]
 
 /// Write our hook entries (`specs`) into `<target>/.claude/settings.json`, or remove ours (`[]`).
 /// Creates the file only to install; writes only when something changed. Returns whether it wrote.

@@ -125,7 +125,7 @@ let declaredMatch (entry: string) (path: string) : bool =
 /// the step's own run folder is where its handoff goes, but no declared file may name anything in it.
 let protectedAreas =
     [ ".git/"; ".specify/"; "_code_agent/"; ".agents/"; ".claude/"; ".cursor/"; ".windsurf/"; ".github/hooks/"; ".gemini/"
-      ".opencode/"; "pipeline.manifest.json"; ".mcp.json" ]
+      ".opencode/"; "pipeline.manifest.json"; ".mcp.json"; ".gitleaks.toml"; ".gitleaksignore" ]
 
 /// The protected area a path lies in, else None (compared as `pathKey`).
 let protectedAreaOf (path: string) : string option =

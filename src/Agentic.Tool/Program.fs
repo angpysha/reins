@@ -708,6 +708,19 @@ let private mainWith (argv: string array) : int =
                     eprintfn "WARN host sync failed (%s); run: agentic-tool sync --target %s" ex.Message (quote target)
                     1
             SkillsCli.runCli sync rest
+        // Spec 019 (F2): human-only; the pre-bash hook blocks it from an agent's Bash in every project.
+        | "secrets" :: "accept" :: rest ->
+            let rec target (xs: string list) =
+                match xs with
+                | "--target" :: v :: _ -> Some v
+                | _ :: t -> target t
+                | [] -> None
+            let t = target rest |> Option.map Path.GetFullPath |> Option.defaultValue projectRoot
+            if not (File.Exists(Path.Combine(t, "pipeline.manifest.json"))) then
+                fail $"secrets accept: {t} has no pipeline.manifest.json (run it in the project, or pass --target DIR)"
+            else
+                Secrets.acceptCli t DateTime.UtcNow
+        | "secrets" :: _ -> fail "usage: agentic-tool secrets accept [--target DIR] (human-only: puts the edited .gitleaks.toml, .gitleaksignore and orchestration.secrets into effect)"
         | "toon" :: "encode" :: rest ->
             ToonEncode.runEncode rest
         | "version" :: _ ->
@@ -718,7 +731,7 @@ let private mainWith (argv: string array) : int =
                 printfn "unknown"
             0
         | command :: _ ->
-            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | toon | version)"
+            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | secrets | toon | version)"
     with
     | PathSafety.UnsafePath msg -> fail msg
     | :? ArgumentException as ex -> fail ex.Message

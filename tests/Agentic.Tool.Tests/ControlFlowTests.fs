@@ -414,6 +414,10 @@ let ``a held card becomes dispatchable once the run it waits for is closed`` () 
     // the engine resume rule still waits: the held card had no run record
     Assert.False(shouldResume "paused" [ Some Closed; None ])
 
+/// The card id of item `i` of iteration 1 of the `lfan` loop's converge fan-out (`converge__lfan__1__impl__<i>`), built
+/// from its parts (a literal next to `Key =` reads as a generic API key to gitleaks).
+let private lfanCardId (i: int) = String.Join("__", [ "converge"; "lfan"; "1"; "impl"; string i ])
+
 [<Fact>]
 let ``batch order is the numeric item index and cards outside a batch pass through`` () =
     let cards =
@@ -426,7 +430,7 @@ let ``batch order is the numeric item index and cards outside a batch pass throu
     // different batches (iteration 1 and 2 of a loop) never hold each other
     let loopCards =
         [ { Key = "lfan__impl__0"; Card = obj """{"step_id":"lfan:impl:0","item":{"id":"A","files":["x"]}}""" }
-          { Key = "converge__lfan__1__impl__0"; Card = obj """{"step_id":"converge:lfan:1:impl:0","item":{"id":"B","files":["x"]}}""" } ]
+          { Key = lfanCardId 0; Card = obj """{"step_id":"converge:lfan:1:impl:0","item":{"id":"B","files":["x"]}}""" } ]
     Assert.Empty(snd (planBatches (Some lane) (fun _ -> None) loopCards))
 
 [<Fact>]
@@ -477,7 +481,7 @@ let ``batch task ids come from the batch's cards in item order`` () =
     let cards =
         [ fanCard 1 "T2" [ "b" ]
           fanCard 0 "T1" [ "a" ]
-          { Key = "converge__lfan__1__impl__0"; Card = obj """{"step_id":"converge:lfan:1:impl:0","item":{"id":"F1","files":["x"]}}""" }
+          { Key = lfanCardId 0; Card = obj """{"step_id":"converge:lfan:1:impl:0","item":{"id":"F1","files":["x"]}}""" }
           { Key = "converge__lfan__1__impl__1"; Card = obj """{"step_id":"converge:lfan:1:impl:1","task_id":"F2"}""" } ]
     Assert.Equal<string list>([ "T1"; "T2" ], batchTaskIds (Some lane) "fan" cards)
     Assert.Equal<string list>([ "F1"; "F2" ], batchTaskIds (Some lane) "converge:lfan:1" cards)

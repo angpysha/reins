@@ -4,7 +4,7 @@
 #
 # Per tool:
 #   id            unique tool id (also the id in .agents/tools.status.json)
-#   kind          spec-kit-cli | tracker-cli | code-search | host-cli | script-runtime
+#   kind          spec-kit-cli | tracker-cli | code-search | host-cli | script-runtime | secret-scanner
 #   layer         code_search layer for kind code-search: map | query | structural | fallback | semantic
 #   need          { default: required|optional, rules: [ { lane?, role?, work_kind?, need } ] }
 #                 `lane` and `role` accept a string or a list. The first rule whose present keys
@@ -63,6 +63,24 @@ tools:
       windows-x64: "winget install --id Microsoft.PowerShell"
       linux-x64: "See https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell-on-linux"
       macos-arm64: "brew install powershell"
+
+  # Secret scanner (spec 019). Required in every lane: `step done` of each agent step and the git
+  # pre-commit hook run it, and `step next` starts no run without it. Floor 8.20.0: in 8.19.0 every
+  # `dir`/`git` run fails (a flag-access bug fixed in 8.19.1), and 8.19.1-8.19.3 ignore
+  # `git --pre-commit --staged` (they scan the whole history instead of the staged changes). The probe
+  # runs a real `gitleaks dir` scan of an empty folder (builtin gitleaks_scan), not only `--help`.
+  # Checked against gitleaks 8.30.1 (macOS, Homebrew).
+  - id: gitleaks
+    kind: secret-scanner
+    need: { default: required }
+    platforms: [windows-x64, linux-x64, macos-arm64]
+    version: { argv: [gitleaks, version], regex: '(\d+\.\d+\.\d+)' }
+    version_range: ">=8.20.0"
+    probe: { builtin: gitleaks_scan }
+    fix:
+      windows-x64: "winget install --id Gitleaks.Gitleaks (or scoop install gitleaks); see .agents/skills/gitleaks-install/SKILL.md"
+      linux-x64: "Install gitleaks >= 8.20.0 from https://github.com/gitleaks/gitleaks/releases; see .agents/skills/gitleaks-install/SKILL.md"
+      macos-arm64: "brew install gitleaks; see .agents/skills/gitleaks-install/SKILL.md"
 
   # Host adapter CLI (FR-066). Optional until increment B dispatches through it.
   - id: host-cli

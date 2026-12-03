@@ -130,7 +130,7 @@ let ``P1 fingerprint: added, removed and changed entries; links recorded, never 
 [<Fact>]
 let ``P1 a print round-trips through JSON`` () =
     let p: Protected.CardPrint =
-        { TakenAt = "2026-11-26T10:00:00.0000000Z"; AtWork = [ "s2" ]; Guarded = [ "r1" ]; Ms = 12L
+        { TakenAt = "2026-11-26T10:00:00.0000000Z"; AtWork = [ "s2" ]; Guarded = [ "r1" ]; Ms = 12L; RootsV = 2
           Entries = [ { Path = ".agents/a.md"; Kind = "f"; Size = 3L; MTime = 99L; Hash = Some "ab"; Link = None }
                       { Path = ".agents/l"; Kind = "l"; Size = 0L; MTime = 0L; Hash = None; Link = Some "../x" } ] }
     Assert.Equal(Some p, Protected.printOfJson (Protected.printToJson p))
@@ -141,7 +141,7 @@ let private entry (p: string) (h: string) : Protected.Entry = { Path = p; Kind =
 let ``P1 violations: the tool's own writes are excused by content; an agent's edit and a laundered tamper are not`` () =
     let t0 = DateTime(2026, 11, 26, 10, 0, 0, DateTimeKind.Utc)
     let print: Protected.CardPrint =
-        { TakenAt = t0.ToString("o"); AtWork = []; Guarded = []; Ms = 0L
+        { TakenAt = t0.ToString("o"); AtWork = []; Guarded = []; Ms = 0L; RootsV = 2
           Entries = [ entry "_code_agent/s1/events.jsonl" "e0"; entry ".agents/agents/dev.md" "d0"; entry "_code_agent/s1/runs/k/handoff.json" "h0" ] }
     let now = [ entry "_code_agent/s1/events.jsonl" "e1"; entry ".agents/agents/dev.md" "d1"; entry "_code_agent/s1/runs/k/handoff.json" "h1"; entry "_code_agent/s1/runs/k2/run.json" "r1" ]
     let state (m: Map<string, string>) (p: string) = defaultArg (Map.tryFind p m) "-"
@@ -270,7 +270,7 @@ let ``U4 generated_files: globs and folders, never a bare glob or a protected ar
 let ``G1 between steps: an agent's change counts, the tool's write is excused, _code_agent counts only tool-owned files`` () =
     let t0 = DateTime(2026, 11, 26, 10, 0, 0, DateTimeKind.Utc)
     let baseline: Protected.CardPrint =
-        { TakenAt = t0.ToString("o"); AtWork = []; Guarded = []; Ms = 0L
+        { TakenAt = t0.ToString("o"); AtWork = []; Guarded = []; Ms = 0L; RootsV = 2
           Entries = [ entry ".agents/agents/dev.md" "d0"; entry "_code_agent/s9/runs/k/run.json" "r0" ] }
     let now =
         [ entry ".agents/agents/dev.md" "d1" // update rewrote it (journaled)
@@ -291,7 +291,7 @@ let ``G1 between steps: an agent's change counts, the tool's write is excused, _
 let ``G1 between steps: a file update wrote back to its baseline content is an undo; rewritten to other content it counts`` () =
     let t0 = DateTime(2026, 11, 26, 10, 0, 0, DateTimeKind.Utc)
     let baseline: Protected.CardPrint =
-        { TakenAt = t0.ToString("o"); AtWork = []; Guarded = []; Ms = 0L; Entries = [ entry ".agents/agents/dev.md" "d0"; entry ".agents/agents/qa.md" "q0" ] }
+        { TakenAt = t0.ToString("o"); AtWork = []; Guarded = []; Ms = 0L; RootsV = 2; Entries = [ entry ".agents/agents/dev.md" "d0"; entry ".agents/agents/qa.md" "q0" ] }
     // an agent edited both; update then wrote dev.md back as installed (d0) and qa.md with new catalog text (q1)
     let now = [ entry ".agents/agents/dev.md" "d0"; entry ".agents/agents/qa.md" "q1" ]
     let current = Map.ofList [ ".agents/agents/dev.md", "f:d0"; ".agents/agents/qa.md", "f:q1" ]

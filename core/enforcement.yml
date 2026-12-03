@@ -6,7 +6,7 @@
 #   full         a tool command or hook refuses, exits non-zero, or `verify` FAILS whenever the rule is broken
 #   partial      enforced only in part; `gap:` says in one line what is not covered
 #   instruction  text only (agent, rule or skill wording); no tool or hook checks it
-# A point `verify:<check>` must name a check that `verify` implements (V1-V12, V14-V18, tier, tools, hosts);
+# A point `verify:<check>` must name a check that `verify` implements (V1-V12, V14-V18, tier, tools, hosts, secrets);
 # any other point names the agentic-tool command or host hook that enforces the rule (or, for `instruction`, where
 # the text lives).
 # Increment A lists the rules A introduces; each later increment appends its own (B: the rules from
@@ -293,7 +293,7 @@ rules:
       - "verify:V9 (no role infra, no role implement, no speckit.implement in a delivers_code: false lane, overlays included)"
       - "agentic-tool step done (non_code_lane_changed_file, tracked and new untracked files)"
   - id: protected-areas-every-step
-    rule: "No agent step, whatever its role and lane, changes a protected area (.git hooks, config and info, the Spec Kit workflows, memory, templates, scripts, extensions and integrations, .agents, the host projection files, the manifest, .mcp.json, other sessions' state and the tool-owned files of its own session) between its dispatch and its step done"
+    rule: "No agent step, whatever its role and lane, changes a protected area (.git hooks, config and info, the Spec Kit workflows, memory, templates, scripts, extensions and integrations, .agents, the host projection files, the manifest, .mcp.json, the gitleaks allowlist files .gitleaks.toml and .gitleaksignore, other sessions' state and the tool-owned files of its own session) between its dispatch and its step done"
     source: "fifth fix round of D (P1; X0, X6, X7)"
     enforcement: partial
     gap: "the change is refused after it was made (an agent can run a planted git hook or read a changed file before step done); a protected change made between steps is refused only at the next card's first dispatch, and a brand-new session takes a fresh baseline when its first run starts (a change made before that is adopted); under _code_agent/ only the tool-owned files count between steps; the host volatile files and the tool status files (.agents/tools.status.json, .agents/workspace.notice.json, .agents/workspace.confirmed.json, .agents/vendored.status.json, .claude/settings.local.json) are not protected, so an agent can forge them; while another session has an agent card out its agent-writable files cannot be told from a forger's; a file over 256 KB edited with its size and mtime kept is not seen; a protected change made in the moment an installer command (install, update, apply, sync) runs counts as the tool's; the journal of the tool's own writes can lose a line when two tool processes compact it at once (a false refusal, never a missed one)"
@@ -302,3 +302,48 @@ rules:
       - "agentic-tool step done (protected_area_touched for every added, removed or changed protected entry the tool did not write; protected_area_unverified for a card without a fingerprint)"
       - "agentic-tool (every write through PathSafety journaled with its content; a tamper line when a protected file no longer holds what the tool last wrote; a file install, update, apply or sync leave as they found it keeps the authorship it had before, so a stashed and restored agent file is not the tool's)"
       - "agentic-tool hook pre-bash (heuristic: human-only commands that accept or install files, such as --retry, --accept-protected and update, are blocked from Bash while the project has a run lock the tool has not recorded completed, superseded or released)"
+  # Spec 019 (secret-leak protection) appends the rules from "secret-scan-step-done" on.
+  - id: secret-scan-step-done
+    rule: "No agent step leaves a new secret in a file it changed or created, in a commit it made, or in the session files it wrote: step done scans them with gitleaks and refuses the handoff on a finding that is new relative to the card's dispatch commit (a line already in that file there does not count; session files and new commits always count); a missing or failing scanner refuses too, never a silent pass; no run starts without gitleaks"
+    source: "spec 019 FR-001..FR-006"
+    enforcement: partial
+    gap: "the secret is found after it was written: a refused handoff stays on disk as handoff.rejected.<n>.json in the (git-ignored) session folder, and the agent's process already had the value; links, files over 50 MB, gitignored files (outside the session folder) and a file written into the session folder with an mtime older than the dispatch are not scanned; detection is gitleaks' rule set (an unknown token format is missed); new-only is judged by line text against the dispatch commit, so a pre-existing token line copied elsewhere in the same file is not new, and a file dirty at dispatch is compared with its committed version (an uncommitted token from before the step counts as new); a .gitleaks.toml without [extend] useDefault = true really switches gitleaks detection off here and at commit (only WARNed by secrets accept and verify)"
+    enforced_by:
+      - "agentic-tool step done (secret_detected: <file>:<line> (<rule>), attempt +1, event secret_detected; secret_scan_unavailable / secret_scan_failed, event secret_scan_failed, no attempt counted)"
+      - "agentic-tool step next (no engine run is started while gitleaks is not on PATH)"
+      - "agentic-tool tools check (gitleaks required in every lane, version >= 8.20.0, probe gitleaks_scan: a real gitleaks dir scan of an empty folder must exit 0)"
+      - "verify:tools"
+  - id: secret-pre-commit
+    rule: "Every commit in a project with the pipeline is scanned for secrets by the git pre-commit hook apply/update install (gitleaks on the staged changes)"
+    source: "spec 019 FR-007..FR-010"
+    enforcement: partial
+    gap: "with core.hooksPath set, husky, lefthook or pre-commit, a linked worktree or submodule, or a non-sh hook, apply writes nothing and prints a WARN with the line to add (verify WARNs until it is there); git commit --no-verify run by the human in a terminal skips it (from the agent's Bash it is blocked on Claude Code only); a gitleaks:allow comment is honoured at commit time, and the accepted snapshot's .gitleaksignore (3-part fingerprints only); stated default exception: Firebase client keys (gitleaks gcp-api-key in google-services.json, GoogleService-Info.plist, firebase_options.dart) are not refused unless orchestration.secrets.strict_firebase is true"
+    enforced_by:
+      - "agentic-tool apply / update (installs or chains the hook block, idempotent, never overwrites a user hook)"
+      - "agentic-tool hook git-pre-commit (exit 1 on a finding, a missing gitleaks or a failed scan)"
+      - "verify:secrets"
+  - id: secret-hooks-claude
+    rule: "On Claude Code no secret is written by an edit tool, run or printed by Bash, read from a protected secret file, or sent in the human's message; a secret seen in tool output is recorded"
+    source: "spec 019 FR-011..FR-017"
+    enforcement: partial
+    gap: "Claude Code only (copilot, cursor, gemini, opencode get step done and the pre-commit hook only); built-in patterns and a command-text heuristic: an unknown token format, a split or encoded value, a secret printed by a script, an alias, a variable indirection or a tool the reader list does not name, and an MCP or WebFetch result are not blocked (post-tool only warns after the output is already in the conversation); a blocked prompt may still be kept in the host's local history; stated default exceptions: Firebase client keys in google-services.json, GoogleService-Info.plist and firebase_options.dart (unless strict_firebase), a git-tracked .env*/.envrc/.npmrc/.pypirc/*.tfvars in which the built-in patterns find nothing, and a *.pem/*.crt/*.cer/*.key without a private-key header are readable or allowed (for a symbolic link or junction judged on its resolved target; the link's name, every hop and the target decide whether it is protected); a hard link to a protected file is judged by its own name only"
+    enforced_by:
+      - "agentic-tool hook pre-edit (secret in the new text; .gitleaks.toml, .gitleaksignore; orchestration.secrets in the manifest)"
+      - "agentic-tool hook pre-bash (literal secret, secret-printing command, --no-verify / core.hooksPath override, write to an allowlist file, agentic-tool secrets accept)"
+      - "agentic-tool hook pre-read (protected secret files for Read, Grep and Glob, links followed to their resolved target; content and git-tracked checks)"
+      - "agentic-tool hook prompt-submit (decision block, the rule named, not the value)"
+      - "agentic-tool hook post-tool (event secret_seen {tool, rule} and a warning)"
+      - "agentic-tool step next (a claude run starts only with the secret hooks installed)"
+      - "verify:secrets"
+  - id: secret-allowlist-human-only
+    rule: "Only the human allowlists a secret finding: every check uses the allowlist snapshot (.gitleaks.toml, .gitleaksignore, orchestration.secrets) in the per-user state that the human accepted with agentic-tool secrets accept, never the project files; .gitleaks.toml and .gitleaksignore are protected areas, orchestration.secrets in the manifest is the human's, and a gitleaks:allow comment counts only when the human wrote it"
+    source: "spec 019 FR-018..FR-020, FR-023..FR-025"
+    enforcement: partial
+    gap: "step done honours a gitleaks:allow comment only on a line already committed at the step's dispatch, and the hooks only on a line already in the file, so a marker the human wrote but did not commit is not honoured by step done and an agent-written marker committed by the human is honoured; at commit time the pre-commit hook honours every marker (gitleaks' own rule); apply/update take the first snapshot from the project files as they are (an allowlist an agent wrote before the first apply is accepted); secrets accept is blocked from Bash on Claude Code only, so an agent on another host can run it; allow.paths silences every built-in hit under the path"
+    enforced_by:
+      - "agentic-tool secrets accept (human-only: the only way to refresh the snapshot; prints what changed by name and count, appends accept.log)"
+      - "agentic-tool step done / hook git-pre-commit (gitleaks --config and --gitleaks-ignore-path from the snapshot, history and staged scans in an empty folder with GIT_DIR; secret_allowlist_changed when the files differ)"
+      - "agentic-tool step done (protected_area_touched for .gitleaks.toml and .gitleaksignore; gitleaks runs with --ignore-gitleaks-allow, markers filtered by the committed line)"
+      - "agentic-tool hook pre-edit (edits of the allowlist files and of orchestration.secrets are refused)"
+      - "agentic-tool hook pre-bash (writes to the allowlist files and agentic-tool secrets accept are refused)"
+      - "verify:secrets"

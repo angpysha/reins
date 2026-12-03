@@ -1853,6 +1853,17 @@ let hooksRefusal (project: string) (laneHost: string) : string option =
         Some $"""the agentic-tool hooks that record the human's gate answers are not in .claude/settings.json (missing: {String.Join("; ", missing)}); the human runs `agentic-tool apply` in a terminal to reinstall the hooks, then this command is run again"""
     | _ -> None
 
+/// Spec 019: a run starts only with gitleaks on PATH (every step done scans with it) and, on lane host `claude`, with the
+/// secret-protection hooks installed (pre-edit, pre-read, post-tool; prompt-submit and pre-bash are required above).
+let secretStartRefusal (project: string) (laneHost: string) : string option =
+    let hooks = if laneHost = "claude" then Settings.secretHooksMissing project else []
+    match Secrets.gitleaksExe (), hooks with
+    | None, _ ->
+        Some $"no engine run is started: gitleaks is not on PATH; every step done scans the step's files for secrets with it. The human installs gitleaks >= {Secrets.gitleaksMinVersion} (skill gitleaks-install; agentic-tool tools check shows the fix), then this command is run again"
+    | _, (_ :: _ as missing) ->
+        Some $"""no engine run is started: the agentic-tool secret-protection hooks are not in .claude/settings.json (missing: {String.Join("; ", missing)}); the human runs `agentic-tool apply` in a terminal to reinstall the hooks, then this command is run again"""
+    | _ -> None
+
 /// P2 (X9): a run on lane host `claude` whose lock is not pinned `attest: hook` (an older lock shape, or a run started
 /// without the hooks) is refused. None = fine.
 let attestRefusal (laneHost: string) (lock: RunGuard.RunLock) (session: string) : string option =
@@ -2247,6 +2258,16 @@ let private gitBaseline (project: string) : JsonObject =
         let first = head.Trim().Split('\n')[0]
         o["head"] <- JsonValue.Create(first.Trim())
         o["status"] <- strArray paths
+        // Spec 019: the content hash of every file already dirty at dispatch, so step done also scans such a file when
+        // the step changed it again (the FR-095 diff does not see it, Q-B3).
+        let dirty = JsonObject()
+        for p in paths |> List.filter (fun p -> not (p.StartsWith("_code_agent/", StringComparison.Ordinal))) |> List.truncate 2000 do
+            let full = Path.Combine(project, p)
+            if (try File.Exists full && not (PathSafety.isLink full) && FileInfo(full).Length <= 5L * 1024L * 1024L with _ -> false) then
+                match Secrets.fileSha full with
+                | Some h -> dirty[HandoffRules.normalizePath p] <- JsonValue.Create(h)
+                | None -> ()
+        o["dirty"] <- dirty
     | Error e, _
     | _, Error e -> o["skipped"] <- JsonValue.Create($"not a git repository or git failed: {e}")
     o
@@ -2537,17 +2558,11 @@ let private prepareAgent
             verdict.Overridden
             |> List.map (fun (tool, reason) -> event ctx "check_overridden" (Some entry.Agent) [ "key", textNode key; "tool", textNode tool; "reason", textNode reason ])
         let commit () =
-            // FR-095 dispatch baseline, only when the card declares a file set (none declared: skipped).
-            // Recorded at the FIRST dispatch of the step key and kept across re-issues and escalation;
-            // only a human `--retry` clears it.
-            // D3 (Q5): in a lane that delivers no code every card gets a baseline (implicit declared set).
-            let laneIsCode =
-                let lanes = Lanes.tryReadRegistryLanes ctx.Project |> Option.defaultValue []
-                lanes
-                |> List.tryFind (fun l -> Some l.Lane = ctx.LaneId)
-                |> Option.orElse (lanes |> List.tryFind (fun l -> l.Workflow = ctx.WorkflowId))
-                |> Option.exists (fun l -> l.DeliversCode)
-            if (not (jstrList card "declared_files").IsEmpty || not laneIsCode) && not (baselineRecorded finalRun.Extra) then
+            // FR-095 dispatch baseline. Recorded at the FIRST dispatch of the step key and kept across re-issues and
+            // escalation; only a human `--retry` clears it. Spec 019: every agent card gets it (step done scans the files
+            // the step changed for secrets); the FR-095 check itself still runs only for a card with a declared set or in
+            // a lane that delivers no code (D3, Q5).
+            if not (baselineRecorded finalRun.Extra) then
                 finalRun.Extra["dispatch_baseline"] <- Timing.time "card.gitBaseline" (fun () -> gitBaseline ctx.Project)
             // P1: the protected-area fingerprint, at the first dispatch of the key for every role and lane (kept across
             // re-issues, escalation and a plain --retry; taken again after --retry --accept-protected), in the per-user state.
@@ -3043,6 +3058,7 @@ let next (opts: NextOptions) (now: DateTime) : Result<NextResult, Refusal> =
         | None, _, _ -> refused "starting the workflow needs --spec TEXT"
         | Some _, Some msg, _ -> refused msg
         | Some _, None, Some msg -> refused $"no engine run is started: {msg}"
+        | Some _, None, None when (secretStartRefusal project laneHost.Host).IsSome -> refused (secretStartRefusal project laneHost.Host).Value
         | Some spec, None, None ->
             archiveRuns sdir oldRunId |> ignore
             // D4: a restart closes the old run's open gates and drops its recorded answers.
@@ -3404,6 +3420,135 @@ let runBatch (run: Runs.Run) : string list =
         |> Seq.toList
     | _ -> []
 
+// ---------------------------------------------------------------------------
+// Secret scan at step done (spec 019)
+// ---------------------------------------------------------------------------
+
+/// Files under `dir` (links never entered or listed), project-relative, at most `cap`.
+let private filesUnder (project: string) (dir: string) (skipDir: string -> bool) (keep: string -> bool) (cap: int) : string list =
+    let acc = ResizeArray<string>()
+    let rec walk (d: string) =
+        for e in (try Directory.GetFileSystemEntries d |> Array.sort with _ -> [||]) do
+            if acc.Count < cap && not (PathSafety.isLink e) then
+                if Directory.Exists e then (if not (skipDir e) then walk e)
+                elif File.Exists e && keep e then acc.Add(rel project e)
+    if Directory.Exists dir && not (PathSafety.isLink dir) then walk dir
+    acc |> Seq.toList
+
+/// Names in a run folder that are not this attempt's agent output.
+let private notStepOutput (name: string) =
+    List.contains name Protected.toolOwnedSessionFiles
+    || name = "usage.jsonl"
+    || name.EndsWith(".tmp", StringComparison.Ordinal)
+    || name.StartsWith("handoff.rejected.", StringComparison.Ordinal)
+    || name.StartsWith("handoff.preexisting.", StringComparison.Ordinal)
+    || name.StartsWith("handoff.failed.", StringComparison.Ordinal)
+
+/// Spec 019: what step done scans for secrets: the files the step changed or created in the project (the FR-095 change
+/// set, also when no file set is declared, plus a file already dirty at dispatch whose content changed since), the
+/// handoff's artifacts, and the step's own session files (its run folder; other files of the session folder written
+/// after the dispatch). A card dispatched by an older build (no baseline): every dirty and untracked file. Returns the
+/// paths and the baseline head.
+let secretScanSet (project: string) (sdir: string) (key: string) (run: Runs.Run) (artifacts: string list) : string list * string option =
+    let baseline =
+        match run.Extra["dispatch_baseline"] with
+        | :? JsonObject as b when (jstr b "skipped").IsNone -> Some b
+        | _ -> None
+    let statusNow =
+        gitStatusEntries project
+        |> Result.map (List.map (fun (_, p) -> HandoffRules.normalizePath p))
+        |> Result.defaultValue []
+        |> List.filter (fun p -> not (p.StartsWith("_code_agent/", StringComparison.Ordinal)))
+    let changed, head =
+        match baseline with
+        | Some b ->
+            let fromDiff = match gitChanged project (Some b) with Ok(files, _) -> files | Error _ -> statusNow
+            let dirty = match b["dirty"] with :? JsonObject as d -> d | _ -> JsonObject()
+            let before = jstrList b "status" |> List.map HandoffRules.normalizePath |> Set.ofList
+            let again =
+                statusNow
+                |> List.filter (fun p ->
+                    before.Contains p
+                    && (match jstr dirty p with
+                        | Some h -> Secrets.fileSha (Path.Combine(project, p)) <> Some h
+                        | None -> true))
+            fromDiff @ again, jstr b "head"
+        | None -> statusNow, None
+    let runFolder = filesUnder project (Runs.runDir sdir key) (fun _ -> false) (fun f -> not (notStepOutput (Path.GetFileName f))) 2000
+    let since =
+        run.DispatchedAt |> Option.orElse (Some run.OpenedAt) |> Option.bind RunGuard.parseTime
+    let sessionFiles =
+        match since with
+        | None -> []
+        | Some t ->
+            let skipDir (d: string) =
+                let n = Path.GetFileName d
+                n = "runs" || n = "runs.archive"
+            let keep (f: string) =
+                let n = Path.GetFileName f
+                not (notStepOutput n) && n <> ".lock" && n <> "state.json"
+                && (try File.GetLastWriteTimeUtc f >= t.ToUniversalTime() with _ -> false)
+            filesUnder project sdir skipDir keep 2000
+    let arts = artifacts |> List.filter (fun a -> a <> "" && not (Path.IsPathRooted a) && not (a.Contains("..")))
+    (changed @ arts @ runFolder @ sessionFiles) |> List.map HandoffRules.normalizePath |> List.distinct, head
+
+/// Spec 019: run gitleaks over the scan set (and over the commits since the baseline head, when the step committed).
+/// Inline `gitleaks:allow` markers count only on a line that was already in the file at the baseline commit. A finding
+/// in the scanned files counts only when it is new relative to the baseline commit (`Secrets.isNewFinding`); one in the
+/// step's own session files (`_code_agent/`) always counts. The history scan is not filtered.
+let secretScanWith (runner: Secrets.Runner) (exe: string option) (project: string) (sdir: string) (key: string) (run: Runs.Run) (artifacts: string list) : Secrets.ScanOutcome =
+    let paths, head = secretScanSet project sdir key run artifacts
+    let isSession (relPath: string) = relPath.StartsWith("_code_agent/", StringComparison.Ordinal)
+    let baselineLines = Collections.Generic.Dictionary<string, Set<string> option>()
+    // The line keys of the file at the baseline commit; None when it did not exist there (or no baseline head).
+    let baselineOf (relPath: string) : Set<string> option =
+        match head with
+        | None -> None
+        | Some h ->
+            match baselineLines.TryGetValue relPath with
+            | true, s -> s
+            | _ ->
+                let s =
+                    match gitRaw project [ "show"; $"{h}:./{relPath}" ] with
+                    | Ok text -> Some(Secrets.baselineKeys text)
+                    | Error _ -> None
+                baselineLines[relPath] <- s
+                s
+    let honour (relPath: string) (line: string) =
+        if isSession relPath then false
+        else
+            match baselineOf relPath with
+            | Some keys -> keys.Contains(Secrets.lineKey line)
+            | None -> false
+    let workLines = Collections.Generic.Dictionary<string, string[]>()
+    let lineOf (relPath: string) (n: int) : string option =
+        let lines =
+            match workLines.TryGetValue relPath with
+            | true, l -> l
+            | _ ->
+                let l =
+                    try
+                        let full = Path.Combine(project, relPath)
+                        if File.Exists full && not (PathSafety.isLink full) then File.ReadAllLines full else [||]
+                    with _ -> [||]
+                workLines[relPath] <- l
+                l
+        if n >= 1 && n <= lines.Length then Some lines[n - 1] else None
+    let files = Secrets.scanFiles runner exe project paths honour |> Secrets.newOnly isSession baselineOf lineOf
+    let history =
+        match head, git project [ "rev-parse"; "HEAD" ] with
+        | Some h, Ok now when now.Trim() <> "" && (now.Trim().Split('\n')[0]).Trim() <> h -> Some(Secrets.scanHistory runner exe project h)
+        | _ -> None
+    match files, history with
+    | Secrets.ScannerMissing, _
+    | _, Some Secrets.ScannerMissing -> Secrets.ScannerMissing
+    | Secrets.ScanFailed w, _
+    | _, Some(Secrets.ScanFailed w) -> Secrets.ScanFailed w
+    | Secrets.Findings a, Some(Secrets.Findings b) -> Secrets.Findings(a @ b)
+    | Secrets.Findings a, _ -> Secrets.Findings a
+    | _, Some(Secrets.Findings b) -> Secrets.Findings b
+    | _ -> Secrets.Clean
+
 let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
     let project = opts.Project
     let sdir = Runs.sessionDir project opts.Session
@@ -3634,8 +3779,32 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
                     Protected.violations opts.Session print nowEntries atWork guardedNow journal (fun p -> Protected.stateOf (Path.Combine(project, p)))
                     |> List.map (fun (p, what) -> Protected.reasonText p what siblingsOut)
                 let verified: Protected.CardPrint =
-                    { TakenAt = now.ToUniversalTime().ToString("o"); AtWork = atWorkHere |> Set.toList; Guarded = guardedNow |> Set.toList; Entries = nowEntries; Ms = 0L }
+                    { TakenAt = now.ToUniversalTime().ToString("o"); AtWork = atWorkHere |> Set.toList; Guarded = guardedNow |> Set.toList; Entries = nowEntries; Ms = 0L; RootsV = Protected.rootsVersion }
                 reasons, Some verified)
+        // Spec 019: gitleaks over what the step changed and its own session files. A missing or failing scanner refuses
+        // without counting an attempt (the agent cannot fix it); a finding is a refusal like any other (attempt + 1).
+        let artifactsOfHandoff = parsed |> Option.map (fun o -> jstrList o "artifacts") |> Option.defaultValue []
+        let secretOutcome =
+            Timing.time "done.secretScan" (fun () -> secretScanWith Secrets.realRunner (Secrets.gitleaksExe ()) project sdir key run artifactsOfHandoff)
+        let scanProblem =
+            match secretOutcome with
+            | Secrets.ScannerMissing -> Some("gitleaks is not on PATH", Secrets.unavailableText)
+            | Secrets.ScanFailed why -> Some(why, Secrets.failedText why)
+            | _ -> None
+        match scanProblem with
+        | Some(why, msg) ->
+            let p = JsonObject()
+            p["key"] <- JsonValue.Create(key)
+            p["reason"] <- JsonValue.Create(why)
+            Runs.appendEvents sdir [ { At = Runs.utcStamp now; Type = "secret_scan_failed"; Agent = None; Payload = p } ]
+            refused (String.Join("\n", msg :: Secrets.allowlistReason project))
+        | None ->
+        let secretReasons, secretEvents =
+            match secretOutcome with
+            | Secrets.Findings fs ->
+                Secrets.findingReasons fs @ Secrets.allowlistReason project,
+                [ { At = Runs.utcStamp now; Type = "secret_detected"; Agent = None; Payload = Secrets.findingsPayload key fs } ]
+            | _ -> [], []
         // T075 (FR-036): module names known to the dispatched agent's own index; no index = no check.
         let knownModules =
             jstr card "agent"
@@ -3694,6 +3863,7 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
             @ nonCodeReasons
             @ pathReasons
             @ protectedReasons
+            @ secretReasons
             @ usageReasons
             @ (if parsed |> Option.exists (fun o -> o.ContainsKey("accepted")) then [ "agent_wrote_accepted: only step done stamps accepted" ] else [])
             @ (match resultField with
@@ -3817,7 +3987,7 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
                     else
                         events, []
                 Runs.writeRun sdir r
-                Runs.appendEvents sdir (events @ budgetEvents @ batchEvents @ mirrorEvents)
+                Runs.appendEvents sdir (secretEvents @ events @ budgetEvents @ batchEvents @ mirrorEvents)
                 let resumedAfter =
                     if r.State = Failed then resumeIfBatchDone project sdir runId now else Ok(false, engine)
                 let refusal =

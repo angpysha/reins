@@ -40,11 +40,41 @@ type Payload =
       Prompt: string option
       Source: string option
       /// From `tool_response`: a string is the error text of a failed call (docs); an object is a result.
-      ToolOk: bool option }
+      ToolOk: bool option
+      /// Spec 019: the new text an edit tool writes (Write `content`, Edit `new_string`, MultiEdit `edits[].new_string`,
+      /// NotebookEdit `new_source`).
+      Contents: string list
+      /// Spec 019: Edit/MultiEdit replacements (old, new, replace_all), to compute the file after the edit.
+      Edits: (string * string * bool) list
+      /// Spec 019: Grep/Glob `tool_input.path`.
+      SearchPath: string option
+      /// Spec 019: Grep `tool_input.glob`.
+      Glob: string option
+      /// Spec 019: every string inside `tool_response`, joined by line breaks (capped).
+      ResponseText: string option }
 
 let emptyPayload =
     { Event = None; SessionId = None; Cwd = None; ToolName = None; FilePath = None; Command = None
-      AgentId = None; AgentType = None; Prompt = None; Source = None; ToolOk = None }
+      AgentId = None; AgentType = None; Prompt = None; Source = None; ToolOk = None
+      Contents = []; Edits = []; SearchPath = None; Glob = None; ResponseText = None }
+
+/// Cap of the tool output text the post-tool hook scans.
+let responseCap = 4 * 1024 * 1024
+
+let private responseText (n: JsonNode | null) : string option =
+    let sb = Text.StringBuilder()
+    let rec walk (x: JsonNode | null) =
+        if sb.Length < responseCap then
+            match x with
+            | :? JsonValue as v ->
+                match v.TryGetValue<string>() with
+                | true, s when not (isNull s) -> sb.Append(s).Append('\n') |> ignore
+                | _ -> ()
+            | :? JsonObject as o -> for KeyValue(_, c) in o do walk c
+            | :? JsonArray as a -> for c in a do walk c
+            | _ -> ()
+    walk n
+    if sb.Length = 0 then None else Some(sb.ToString())
 
 let private str (o: JsonObject) (name: string) : string option =
     match o[name] with
@@ -75,6 +105,36 @@ let parsePayload (text: string) : Payload =
                     | _ -> Some true
                 | :? JsonValue as v when v.GetValueKind() = JsonValueKind.String -> Some false
                 | _ -> Some true
+            // Raw text (not trimmed or dropped when blank) of a tool_input field.
+            let raw (i: JsonObject) (name: string) =
+                match i[name] with
+                | :? JsonValue as v -> (match v.TryGetValue<string>() with | true, s when not (isNull s) -> Some s | _ -> None)
+                | _ -> None
+            let boolOf (i: JsonObject) (name: string) =
+                match i[name] with
+                | :? JsonValue as v when v.GetValueKind() = JsonValueKind.True -> true
+                | _ -> false
+            let edits =
+                match input with
+                | Some i ->
+                    let one = match raw i "old_string", raw i "new_string" with | Some a, Some b -> [ a, b, boolOf i "replace_all" ] | _ -> []
+                    let many =
+                        match i["edits"] with
+                        | :? JsonArray as arr ->
+                            [ for e in arr do
+                                  match e with
+                                  | :? JsonObject as eo ->
+                                      match raw eo "old_string", raw eo "new_string" with
+                                      | Some a, Some b -> yield a, b, boolOf eo "replace_all"
+                                      | _ -> ()
+                                  | _ -> () ]
+                        | _ -> []
+                    one @ many
+                | None -> []
+            let contents =
+                match input with
+                | Some i -> ([ raw i "content"; raw i "new_source" ] |> List.choose id) @ (edits |> List.map (fun (_, n, _) -> n))
+                | None -> []
             { Event = str o "hook_event_name"
               SessionId = str o "session_id"
               Cwd = str o "cwd"
@@ -85,7 +145,12 @@ let parsePayload (text: string) : Payload =
               AgentType = str o "agent_type"
               Prompt = str o "prompt"
               Source = str o "source"
-              ToolOk = ok }
+              ToolOk = ok
+              Contents = contents
+              Edits = edits
+              SearchPath = fromInput "path"
+              Glob = fromInput "glob"
+              ResponseText = (match o["tool_response"] with null -> None | r -> responseText r) }
         | _ -> emptyPayload
     with _ ->
         emptyPayload
@@ -339,6 +404,141 @@ let bashBlockMessageFor (sessions: string list) (why: string) =
 let bashBlockMessage (why: string) = bashBlockMessageFor [] why
 
 // ---------------------------------------------------------------------------
+// Secret leak protection (spec 019; pure). Active in every project with the hooks installed, whether or not a session
+// is in progress; silent unless they block. Messages name the rule and the line, never the value.
+// ---------------------------------------------------------------------------
+
+let private falsePositiveHint =
+    "If it is a false positive, the human allowlists it: a gitleaks:allow comment on that line (one the agent adds itself does not count), or orchestration.secrets.allow in pipeline.manifest.json followed by agentic-tool secrets accept in a terminal."
+
+/// A block message with the allowlist note (when the project's allowlist differs from the accepted snapshot) as one
+/// more line.
+let withAllowlistNote (note: string option) (d: Decision) : Decision =
+    match d, note with
+    | Block m, Some n -> Block(m + "\nNote: " + n + ".")
+    | _ -> d
+
+/// pre-edit: the new text carries a built-in pattern hit, or the edit changes an allowlist (human-only).
+let secretEditDecision (display: string) (allowlistFile: bool) (manifestSecretsChanged: bool) (hits: Secrets.Hit list) : Decision =
+    if allowlistFile then
+        Block(
+            $"agentic-tool: edit of {display} blocked: the gitleaks allowlist files (.gitleaksignore, .gitleaks.toml) are the human's; "
+            + "only the human edits them, in an editor or a terminal. If a finding is a false positive, tell the human which file, line and rule."
+        )
+    elif manifestSecretsChanged then
+        Block(
+            $"agentic-tool: edit of {display} blocked: it changes orchestration.secrets (protected files, readable files, allow list), "
+            + "which only the human changes, in an editor or a terminal."
+        )
+    elif not hits.IsEmpty then
+        Block(
+            $"agentic-tool: edit of {display} blocked: the new text contains what looks like a secret ({Secrets.describeHits hits} of the new text). "
+            + "Never write a secret into a file: the program reads it at run time from an environment variable or a secret store, and the file names the variable. "
+            + falsePositiveHint
+        )
+    else Allow
+
+/// pre-read: a protected secret file named by Read `file_path`, Grep/Glob `path`, or a Grep `glob` aimed at secret files.
+/// `isProtected`: the path check (the IO-aware `Secrets.protectedReadOf` in the hook; the name rules in tests).
+let preReadDecisionWith (cfg: Secrets.Config) (isProtected: string -> string option) (tool: string option) (filePath: string option) (searchPath: string option) (glob: string option) : Decision =
+    let msg (what: string) (g: string) =
+        Block(
+            $"agentic-tool: {what} blocked: it is a protected secret file ({g}); its values must not enter the conversation. "
+            + "To learn which settings exist, read the example file (such as .env.example) or ask the human; the program reads the values at run time. "
+            + "The human can make a file readable with orchestration.secrets.readable_files in pipeline.manifest.json, then agentic-tool secrets accept in a terminal."
+        )
+    match tool with
+    | Some "Read" ->
+        match filePath |> Option.bind (fun f -> isProtected f |> Option.map (fun g -> f, g)) with
+        | Some(f, g) -> msg $"read of {f}" g
+        | None -> Allow
+    | Some("Grep" | "Glob" as t) ->
+        match searchPath |> Option.bind (fun f -> isProtected f |> Option.map (fun g -> f, g)) with
+        | Some(f, g) -> msg $"{t} in {f}" g
+        | None ->
+            match glob with
+            | Some g when t = "Grep" && Secrets.globTargetsSecrets cfg g -> msg $"Grep with glob {g}" g
+            | _ -> Allow
+    | _ -> Allow
+
+/// `preReadDecisionWith` by the name rules only.
+let preReadDecision (cfg: Secrets.Config) (tool: string option) (filePath: string option) (searchPath: string option) (glob: string option) : Decision =
+    preReadDecisionWith cfg (Secrets.protectedFileOf cfg) tool filePath searchPath glob
+
+/// pre-bash: `agentic-tool secrets accept` (human-only, always), a literal secret in the command text, a command that
+/// prints secret material, a commit that skips the pre-commit scan, or a write to the gitleaks allowlist files.
+/// `isProtected`: the path check for files read now (IO-aware in the hook).
+let bashSecretDecisionWith (cfg: Secrets.Config) (isProtected: string -> string option) (command: string) : Decision =
+    let hits = Secrets.scanWith cfg None (fun _ -> false) command
+    if Secrets.runsSecretsAccept command then
+        Block(
+            "agentic-tool: Bash command blocked: agentic-tool secrets accept is a human-only command (it puts the edited .gitleaks.toml, .gitleaksignore and orchestration.secrets into effect); "
+            + "the human runs it in a terminal. If a finding is a false positive, tell the human which file, line and rule."
+        )
+    elif not hits.IsEmpty then
+        Block(
+            $"agentic-tool: Bash command blocked: the command text contains what looks like a secret ({Secrets.describeHits hits}). "
+            + "Never put a secret in a command: it is kept in the transcript and in shell history. Let the program read it from an environment variable or a secret store, or ask the human to run the command in a terminal."
+        )
+    else
+        match Secrets.printsSecretWith isProtected (Secrets.protectedFileOf cfg) command with
+        | Some why ->
+            Block(
+                $"agentic-tool: Bash command blocked: it would print secret material into the conversation ({why}). "
+                + "Use the secret without printing it (the program reads it from the environment or the file itself), or ask the human to run the command in a terminal."
+            )
+        | None ->
+            match Secrets.skipsPreCommit command with
+            | Some why ->
+                Block(
+                    $"agentic-tool: Bash command blocked: it skips the git pre-commit secret scan ({why}). "
+                    + "Commit without it; if the scan reports a false positive, the human allowlists it (.gitleaksignore or .gitleaks.toml)."
+                )
+            | None ->
+                match Secrets.writesAllowlist command with
+                | Some f -> Block($"agentic-tool: Bash command blocked: it writes {f}, a gitleaks allowlist file that only the human edits.")
+                | None -> Allow
+
+/// `bashSecretDecisionWith` by the name rules only.
+let bashSecretDecision (cfg: Secrets.Config) (command: string) : Decision =
+    bashSecretDecisionWith cfg (Secrets.protectedFileOf cfg) command
+
+/// prompt-submit: the block decision for a human message holding a built-in pattern hit (JSON on stdout, exit 0; the
+/// prompt text is left out of the block message with suppressOriginalPrompt).
+let promptBlockJsonWith (note: string option) (hits: Secrets.Hit list) : string =
+    let o = JsonObject()
+    o["decision"] <- JsonValue.Create("block")
+    o["reason"] <-
+        JsonValue.Create(
+            $"agentic-tool: your message was not sent: it contains what looks like a secret ({Secrets.describeHits hits}). "
+            + "A secret in the chat is stored in the transcript and sent to the model. Remove it and send the message again; to point at a value, name the environment variable or the secret store entry instead. "
+            + "If it is a false positive, add gitleaks:allow on that line, or an entry under orchestration.secrets.allow in pipeline.manifest.json and then run agentic-tool secrets accept in a terminal. "
+            + "If it was a real secret, rotate it: the text may already be in your local prompt history."
+            + (match note with Some n -> "\nNote: " + n + "." | None -> "")
+        )
+    let h = JsonObject()
+    h["hookEventName"] <- JsonValue.Create("UserPromptSubmit")
+    h["suppressOriginalPrompt"] <- JsonValue.Create(true)
+    o["hookSpecificOutput"] <- h
+    o.ToJsonString()
+
+let promptBlockJson (hits: Secrets.Hit list) : string = promptBlockJsonWith None hits
+
+/// post-tool: the warning given to the agent (additionalContext, exit 0) when a tool's output holds a built-in hit.
+let postToolWarningJson (tool: string) (hits: Secrets.Hit list) : string =
+    let rulesText = String.Join(", ", hits |> List.map (fun h -> h.Rule) |> List.distinct)
+    let o = JsonObject()
+    let h = JsonObject()
+    h["hookEventName"] <- JsonValue.Create("PostToolUse")
+    h["additionalContext"] <-
+        JsonValue.Create(
+            $"agentic-tool: the output of {tool} contains what looks like a secret ({rulesText}). Do not repeat it, do not write it into any file, handoff, summary, commit or message, "
+            + "and do not send it anywhere; refer to it only by its name or location. Tell the human that it was seen, so they can rotate it if it is real."
+        )
+    o["hookSpecificOutput"] <- h
+    o.ToJsonString()
+
+// ---------------------------------------------------------------------------
 // post-tool (pure)
 // ---------------------------------------------------------------------------
 
@@ -582,8 +782,54 @@ let toolOwnedEditBlock (rel: string option) (guardSessions: string list) : Decis
         )
     | _ -> None
 
+/// Largest existing file read to judge inline markers and manifest edits (bigger: markers never honoured).
+let private maxCompareBytes = 4L * 1024L * 1024L
+
+/// Spec 019 (IO): the pre-edit secret checks, before every other pre-edit rule and whatever the session state.
+let secretEditCheck (p: Payload) (project: string option) : HookResult option =
+    let isEditTool = p.ToolName |> Option.exists (fun t -> List.contains t editTools)
+    match p.FilePath with
+    | Some file when isEditTool ->
+        let cfg = Secrets.loadConfig project
+        let rel = project |> Option.bind (fun pr -> relPath pr file)
+        let display = defaultArg rel file
+        let full =
+            if Path.IsPathRooted file then file
+            else match project with Some pr -> Path.Combine(pr, file) | None -> Path.GetFullPath file
+        let current =
+            lazy (try (if File.Exists full && FileInfo(full).Length <= maxCompareBytes then Some(File.ReadAllText full) else None) with _ -> None)
+        let isManifest = rel |> Option.exists (fun r -> r.Equals("pipeline.manifest.json", StringComparison.OrdinalIgnoreCase))
+        let manifestChanged =
+            isManifest
+            && (let before = defaultArg current.Value ""
+                let after =
+                    match p.ToolName, p.Contents with
+                    | Some "Write", c :: _ -> c
+                    | _ -> Secrets.applyEdits before p.Edits
+                Secrets.secretsSectionChanged before after)
+        // An inline gitleaks:allow counts only on a line that is already in the file as it is (the human's); a marker the
+        // edit adds does not silence the hit.
+        let existing =
+            lazy (match current.Value with
+                  | Some t -> t.Replace("\r\n", "\n").Split('\n') |> Array.map (fun l -> l.Trim()) |> Set.ofArray
+                  | None -> Set.empty)
+        let honour (line: string) = existing.Value.Contains(line.Trim())
+        // F4: only NEW hits count: a value already in the file on disk (or in the Edit's old_string) is not new.
+        let before = String.Join("\n", (defaultArg current.Value "") :: (p.Edits |> List.map (fun (o, _, _) -> o)))
+        let hits = p.Contents |> List.collect (Secrets.scanNew cfg (Some display) honour before)
+        match secretEditDecision display (Secrets.isAllowlistFile file) manifestChanged hits with
+        | Block _ as d ->
+            match withAllowlistNote (Secrets.allowlistNote project) d with
+            | Block msg -> Some { Out = ""; Err = msg; Code = 2 }
+            | Allow -> None
+        | Allow -> None
+    | _ -> None
+
 let preEdit (p: Payload) : HookResult =
     let isEditTool = p.ToolName |> Option.exists (fun t -> List.contains t editTools)
+    match secretEditCheck p (findProject p.Cwd) with
+    | Some blocked -> blocked
+    | None ->
     match findProject p.Cwd with
     | None -> ok0
     | Some project when
@@ -630,6 +876,15 @@ let preBash (p: Payload) (now: DateTime) : HookResult =
             | Some root -> RunGuard.writeChatBinding root session chat now |> ignore
             | None -> ()
         | _ -> ()
+        // Spec 019: secret checks first, in every project with the hook, whatever the session state.
+        let project = findProject p.Cwd
+        let cfg = Secrets.loadConfig project
+        match bashSecretDecisionWith cfg (Secrets.protectedReadOf cfg project p.Cwd) command with
+        | Block _ as d ->
+            match withAllowlistNote (Secrets.allowlistNote project) d with
+            | Block msg -> { Out = ""; Err = msg; Code = 2 }
+            | Allow -> ok0
+        | Allow ->
         let home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
         match bashGuardHit (stateDirSpellings (Registry.registryDirectory ()) home) command with
         | None -> ok0
@@ -644,18 +899,65 @@ let preBash (p: Payload) (now: DateTime) : HookResult =
             | _ -> ok0
     | _ -> ok0
 
+/// The usage log keeps the tools it logged before spec 019 widened the PostToolUse matcher: edit tools, host search
+/// (when declared), Bash (when a code-search tool names an executable) and code-search MCP servers.
+let usageLogged (sources: LayerSource list) (tool: string) : bool =
+    List.contains tool editTools
+    || (List.contains tool hostSearchTools && sources |> List.exists (fun s -> s.Id = "host-search"))
+    || (tool = "Bash" && sources |> List.exists (fun s -> not s.Exes.IsEmpty))
+    || (tool.StartsWith("mcp__", StringComparison.Ordinal) && (layerOf sources tool None).IsSome)
+
+/// Spec 019: a tool output holding a built-in pattern hit gets `secret_seen {tool, rule}` in every open session (no value)
+/// and a warning for the agent.
+let private secretSeen (p: Payload) (project: string option) (now: DateTime) : string option =
+    match p.ToolName, p.ResponseText with
+    | Some tool, Some text ->
+        let hits = Secrets.scanWith (Secrets.loadConfig project) None (fun _ -> true) text
+        if hits.IsEmpty then None
+        else
+            match project with
+            | Some pr ->
+                for sdir in (try openSessions pr with _ -> []) do
+                    let events =
+                        hits
+                        |> List.map (fun h -> h.Rule)
+                        |> List.distinct
+                        |> List.map (fun rule ->
+                            let o = JsonObject()
+                            o["tool"] <- JsonValue.Create(tool)
+                            o["rule"] <- JsonValue.Create(rule)
+                            { At = Runs.utcStamp now; Type = "secret_seen"; Agent = p.AgentType; Payload = o }: Journal.JournalEvent)
+                    try Runs.appendEvents sdir events with _ -> ()
+            | None -> ()
+            Some(postToolWarningJson tool hits)
+    | _ -> None
+
 let postTool (p: Payload) (now: DateTime) : HookResult =
-    match findProject p.Cwd, p.ToolName with
+    let project = findProject p.Cwd
+    let warning = secretSeen p project now
+    match project, p.ToolName with
     | Some project, Some tool when p.AgentId.IsSome ->
         let targets, ambiguous = usageTargets p (dispatchedRuns project)
         if not targets.IsEmpty then
             let catalog = try PipelineHome.resolveTargetHome project with _ -> project
             let sources = layerSources (Tools.load catalog (Lanes.manifestPacks project) project).Tools
-            let line = usageLine (Runs.utcStamp now) tool (layerOf sources tool p.Command) (defaultArg p.ToolOk true) ambiguous
-            for t in targets do
-                Journal.appendLine (Path.Combine(Runs.runDir t.SessionDir t.Key, "usage.jsonl")) line
-        ok0
-    | _ -> ok0
+            if usageLogged sources tool then
+                let line = usageLine (Runs.utcStamp now) tool (layerOf sources tool p.Command) (defaultArg p.ToolOk true) ambiguous
+                for t in targets do
+                    Journal.appendLine (Path.Combine(Runs.runDir t.SessionDir t.Key, "usage.jsonl")) line
+    | _ -> ()
+    { ok0 with Out = defaultArg warning "" }
+
+/// Spec 019: PreToolUse for Read, Grep and Glob: a protected secret file is not read into the conversation.
+let preRead (p: Payload) : HookResult =
+    let project = findProject p.Cwd
+    let cfg = Secrets.loadConfig project
+    match preReadDecisionWith cfg (Secrets.protectedReadOf cfg project p.Cwd) p.ToolName p.FilePath p.SearchPath p.Glob with
+    | Block _ as d ->
+        match withAllowlistNote (Secrets.allowlistNote project) d with
+        | Block msg -> { Out = ""; Err = msg; Code = 2 }
+        | Allow -> ok0
+    | Allow -> ok0
 
 /// True when `_code_agent/` holds at least one session (a folder with `state.json`, open or closed). Without one,
 /// `session-start` and `prompt-submit` stay silent (F3): a project that only has the pipeline installed gets no
@@ -684,7 +986,13 @@ let sessionStart (p: Payload) (now: DateTime) : HookResult =
     | _ -> ok0
 
 let promptSubmit (p: Payload) (now: DateTime) : HookResult =
-    match findProject p.Cwd with
+    // Spec 019: a message holding a built-in pattern hit is blocked before anything else (no card, no gate answer is
+    // recorded or withdrawn): stdout is only the block decision. An inline gitleaks:allow typed by the human counts.
+    let project = findProject p.Cwd
+    match Secrets.scanWith (Secrets.loadConfig project) None (fun _ -> true) (defaultArg p.Prompt "") with
+    | _ :: _ as hits -> { ok0 with Out = promptBlockJsonWith (Secrets.allowlistNote project) hits }
+    | [] ->
+    match project with
     | Some project when not (hasAnySession project) -> ok0
     | Some project ->
         // The card on every message (FR-097) and the mismatch check (FR-098); a hit writes the notice.
@@ -697,13 +1005,14 @@ let promptSubmit (p: Payload) (now: DateTime) : HookResult =
         { ok0 with Out = (if gates.IsEmpty then card else card.TrimEnd('\n') + "\n" + String.Join("\n", gates) + "\n") }
     | _ -> ok0
 
-let events = [ "session-start"; "pre-edit"; "pre-bash"; "post-tool"; "prompt-submit" ]
+let events = [ "session-start"; "pre-edit"; "pre-bash"; "pre-read"; "post-tool"; "prompt-submit" ]
 
 let private dispatch (event: string) (p: Payload) (now: DateTime) : HookResult =
     match event with
     | "session-start" -> sessionStart p now
     | "pre-edit" -> preEdit p
     | "pre-bash" -> preBash p now
+    | "pre-read" -> preRead p
     | "post-tool" -> postTool p now
     | "prompt-submit" -> promptSubmit p now
     | other -> { ok0 with Err = $"""agentic-tool hook: unknown event '{other}' (events: {String.Join(", ", events)})""" }
@@ -777,11 +1086,16 @@ let runCli (args: string list) : int =
     let r =
         try
             match args with
+            // Spec 019: run by the git pre-commit hook. Not time-boxed and no stdin payload: a missing or failing gitleaks
+            // blocks the commit (exit 1); it never turns into a pass.
+            | [ "git-pre-commit" ] ->
+                let code, err = try Secrets.gitPreCommit (Directory.GetCurrentDirectory()) with ex -> 1, $"agentic-tool: commit blocked: the secret scan failed ({ex.Message})."
+                { Out = ""; Err = err; Code = code }
             | [ event ] when List.contains event events ->
                 let read = Task.Run(fun () -> Console.In.ReadToEnd())
                 let text = if read.Wait(timeBoxMs / 2) then read.Result else ""
                 handle event text DateTime.UtcNow
-            | _ -> { ok0 with Err = $"""usage: agentic-tool hook <{String.Join("|", events)}> (hook JSON on stdin)"""; Code = 1 }
+            | _ -> { ok0 with Err = $"""usage: agentic-tool hook <{String.Join("|", events)}> (hook JSON on stdin) | agentic-tool hook git-pre-commit"""; Code = 1 }
         with ex ->
             { ok0 with Err = $"agentic-tool hook: {ex.Message} (ignored)" }
     if r.Out <> "" then Console.Out.Write(r.Out)

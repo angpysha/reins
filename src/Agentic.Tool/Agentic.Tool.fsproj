@@ -40,6 +40,7 @@
     <Compile Include="Tools.fs" />
     <Compile Include="Budget.fs" />
     <Compile Include="HandoffRules.fs" />
+    <Compile Include="Secrets.fs" />
     <Compile Include="RunState.fs" />
     <Compile Include="Escalation.fs" />
     <Compile Include="Journal.fs" />

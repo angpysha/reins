@@ -287,7 +287,9 @@ let private table (i: ReportInput) (runs: Run list) : string list =
 let sessionEventTypes =
     set [ "human_stop"; "check_overridden"; "workspace_confirmed"; "step_skipped"; "batch_serialized"; "batch_test_failed"
           "gate_rejected"; "run_aborted"; "handoff_rejected"; "handoff_set_aside"; "host_changed"
-          "gate_missing"; "run_refused"; "run_tampered"; "verdict_unattested"; "protected_changes_accepted" ]
+          "gate_missing"; "run_refused"; "run_tampered"; "verdict_unattested"; "protected_changes_accepted"
+          // Spec 019 (rule ids, files and lines only; never a value).
+          "secret_detected"; "secret_scan_failed"; "secret_seen" ]
 
 let private isSessionEvent (e: JournalEvent) : bool = sessionEventTypes.Contains(e.Type) || isBudgetEvent e
 

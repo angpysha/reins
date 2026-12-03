@@ -37,6 +37,35 @@ brew install powershell
 `agentic-tool sync` / `verify` invoke pwsh automatically. Gate and skill script paths use the
 canonical `.agents/skills/…` tree (identical for every IDE).
 
+### Secret scanner: gitleaks (required)
+
+Every lane requires [gitleaks](https://github.com/gitleaks/gitleaks) **>= 8.20.0** (`dir` and `git`
+appeared in 8.19.0 but had bugs there; `tools check` runs a real `gitleaks dir` scan of an empty
+folder to prove the commands work). Without it `step next` starts no run, `step done` refuses
+(`secret_scan_unavailable`) and the git pre-commit hook blocks commits.
+
+```bash
+# macOS
+brew install gitleaks
+# Windows
+winget install --id Gitleaks.Gitleaks -e      # or: scoop install gitleaks
+# Linux / other: a release binary from https://github.com/gitleaks/gitleaks/releases on PATH
+```
+
+Or run the skill a project gets from `apply`: `pwsh .agents/skills/gitleaks-install/scripts/install-gitleaks.ps1`
+(`-DryRun` shows the command). Check with `agentic-tool tools check` (gitleaks `ok`).
+
+What it protects, and what you control:
+
+| Point | What happens |
+|-------|--------------|
+| `step done` (every host) | gitleaks scans the files the step changed or created, its commits and the session files it wrote; a finding refuses the step: `secret_detected: <file>:<line> (<rule>)` |
+| git pre-commit hook (every host) | `apply`/`update` add a block to `.git/hooks/pre-commit` that runs `agentic-tool hook git-pre-commit`. An existing hook is kept (the block goes on top). With `core.hooksPath`, husky, lefthook or pre-commit nothing is written: apply prints a WARN with the line `agentic-tool hook git-pre-commit` to add to your hook; `verify` reports it |
+| Claude Code hooks | block new secrets in edits, Bash commands and your messages; block secret-printing commands (`cat .env`, `printenv`, `gh auth token`, `kubectl get secret -o yaml`, `git show HEAD:.env`, …) and reads of secret files (`.env`, `id_rsa*`, a `*.pem`/`*.key` with a private-key header, …; a git-tracked `.env*`, `.npmrc` or `*.tfvars` with no secret in it stays readable); record `secret_seen` when a tool output holds one |
+| allowlist (you only) | `.gitleaksignore` (one `file:rule:line` line per finding, as the refusal names it; a 4-part `commit:file:rule:line` line does not match step done or commit scans), `.gitleaks.toml` (keep `[extend] useDefault = true`, or the default rules are off; a relative `[extend] path` is resolved from the project root), a `gitleaks:allow` comment you write on the line, and `orchestration.secrets` in `pipeline.manifest.json`: `protected_files`, `readable_files` (globs), `allow.patterns` (regexes), `allow.paths` (globs), `strict_firebase` (bool) |
+| `agentic-tool secrets accept` (you only, in a terminal) | puts your edits of the allowlist into effect: every check uses the copy in your per-user state (`~/.agentic-pipeline/runs/<project id>/secrets-allowlist/`), never the project files. It prints what changed (names and counts) and logs the accept. `apply`/`update` take the first copy only; afterwards a changed file shows a `Note:` in refusals and a WARN in `verify` until you accept it. The agent's Bash is blocked from running it |
+| Firebase client keys | default exception: the Google API key in `google-services.json`, `GoogleService-Info.plist` and `firebase_options.dart` is not blocked or refused (it ships in every app build and is restricted in the Firebase console); `strict_firebase: true` turns this off |
+
 ---
 
 ## Step 0 — Install the dotnet tool

@@ -877,12 +877,9 @@ let postToolMatcher (tools: Tools.ToolReq list) : string =
         [ yield! Settings.editToolsMatcher.Split('|')
           if cs |> List.exists (fun t -> t.Id = "host-search") then yield! Settings.hostSearchTools
           if cs |> List.exists hasExe then yield "Bash" ]
-    let ids =
-        cs
-        |> List.filter (fun t -> t.Id <> "host-search")
-        |> List.map (fun t -> Text.RegularExpressions.Regex.Escape(t.Id).Replace("-", "[-_]"))
-    let mcp = if ids.IsEmpty then [] else [ "mcp__.*(" + String.Join("|", ids) + ").*" ]
-    "^(" + String.Join("|", names @ mcp) + ")$"
+    // Spec 019: the tools whose output can carry secret material (the post-tool hook warns on a built-in pattern hit).
+    let secretSources = [ "Bash"; "Read"; "Grep"; "WebFetch" ] |> List.filter (fun n -> not (List.contains n names))
+    "^(" + String.Join("|", names @ secretSources @ [ "mcp__.*" ]) + ")$"
 
 /// Best-effort Spec Kit package sync from packages.yml (merge-only). Warns; never hard-fails apply.
 let private installSpecKitPackagesFromList (target: string) (pipelineHome: string) =
@@ -1255,6 +1252,14 @@ let runApplyWith
     extractAssets target pipelineHome previousHome recommendationPath force overlayFlags hostArg
     // U6: engine run state and Claude Code's local settings are never committed (and `git clean -fd` keeps them).
     for line in ensureIgnored target [ ".specify/workflows/runs/"; ".claude/settings.local.json" ] do printfn "%s" line
+    // Spec 019: the git pre-commit secret scan, for every host (a user's hook is chained, never overwritten; a hook
+    // manager or core.hooksPath is left alone with a WARN and the line to add).
+    for line in Secrets.installPreCommit target do
+        if line.StartsWith("WARN", StringComparison.Ordinal) then eprintfn "%s" line else printfn "%s" line
+    // Spec 019 (F2): the first snapshot of the human's allowlist, after the manifest is written; an existing snapshot is
+    // never refreshed here (only `agentic-tool secrets accept`, run by the human, does that).
+    for line in Secrets.ensureSnapshot target (if previousHome.IsSome then "update" else "apply") DateTime.UtcNow do
+        if line.StartsWith("WARN", StringComparison.Ordinal) then eprintfn "%s" line else printfn "%s" line
     printfn "OK applied recommendation from %s" recommendationPath
     // Auto-register workspace in machine-global hub registry
     try
