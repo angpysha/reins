@@ -20,7 +20,7 @@ disable-model-invocation: true
 ## Command
 
 ```powershell
-$Build = '.cursor/skills/xcode-build/scripts/xcode-build.ps1'
+$Build = '.agents/skills/xcode-build/scripts/xcode-build.ps1'
 
 pwsh $Build
 pwsh $Build -Scheme MyApp -Platform iOS
@@ -40,7 +40,7 @@ Do not use `xcode-build` for release artifacts.
 ## Checkpoint
 
 ```powershell
-pwsh $Build 2>&1 | pwsh .cursor/skills/checkpoint/scripts/save-artifact.ps1 `
+pwsh $Build 2>&1 | pwsh .agents/skills/checkpoint/scripts/save-artifact.ps1 `
   -Session <session> -ArtifactRel gates/xcode-build.log -Mode --stdin
 ```
 

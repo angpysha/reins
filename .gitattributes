@@ -1,0 +1,9 @@
+# Vendored third-party skills are kept byte for byte. The sha256 values in core/vendored.yml
+# are hashes of LF bytes, so these files must never be converted to CRLF on checkout.
+# `-text` turns off end-of-line conversion and diff-safe means git treats them as exact bytes.
+core/skills/grill-me/SKILL.md eol=lf -text
+core/skills/grilling/SKILL.md eol=lf -text
+core/skills/grill-with-docs/SKILL.md eol=lf -text
+core/skills/domain-modeling/SKILL.md eol=lf -text
+core/skills/domain-modeling/GLOSSARY-FORMAT.md eol=lf -text
+core/skills/domain-modeling/ADR-FORMAT.md eol=lf -text

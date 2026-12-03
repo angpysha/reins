@@ -1,0 +1,38 @@
+# Third-party skills kept verbatim. Local behaviour lives in separate skills, never in these files.
+# File every vendored skill folder (catalog and installed copy) must contain (FR-079).
+license_file: LICENSE
+# `verify` warns when the cached pin status (`skills outdated`) is older than this many days.
+max_pin_age_days: 90
+# Vendored skills that carry no `disable-model-invocation` marker and cannot be edited (FR-075): WARN, not FAIL.
+marker_exempt: [grilling, domain-modeling]
+# Per-skill or per-source `install: false` marks a skill kept in the catalog but not installed by `apply`.
+sources:
+  - id: mattpocock-skills
+    url: https://github.com/mattpocock/skills
+    license: MIT
+    copyright: "Copyright (c) 2026 Matt Pocock"
+    version: v1.3.2
+    commit: abeeaf95660ba9e8b7c753eb38f441ca707a8823
+    skills:
+      - name: grill-me
+        upstream_path: skills/productivity/grill-me
+        files: [SKILL.md]
+        sha256:
+          SKILL.md: "caaf8b8de1684f96e26b28f3c29189db5c89cce4b73e1c93d86164f66ef88637"
+      - name: grilling
+        upstream_path: skills/productivity/grilling
+        files: [SKILL.md]
+        sha256:
+          SKILL.md: "a146842ed93ca43d833550fa9adf02e58cb63c83fea9d4b4522995b82242d4e2"
+      - name: grill-with-docs
+        upstream_path: skills/engineering/grill-with-docs
+        files: [SKILL.md]
+        sha256:
+          SKILL.md: "7de372c13488f1ee96cc11cd8907b56b6809cc93eef776eeddd37de6b6cbe3fe"
+      - name: domain-modeling
+        upstream_path: skills/engineering/domain-modeling
+        files: [SKILL.md, GLOSSARY-FORMAT.md, ADR-FORMAT.md]
+        sha256:
+          SKILL.md: "7b925d7b1e341a2eeae33ad68a8a8c0ab889a38ddd22a7598e4c240e5a7556a3"
+          GLOSSARY-FORMAT.md: "21dcc40cdec8e151a829b98ab1517c1867bc444e3665134a98c6983411996801"
+          ADR-FORMAT.md: "944c92aa790e8fbdc9199640b170979abb8a34ba8d0fe18c2a01a63bce140ca0"

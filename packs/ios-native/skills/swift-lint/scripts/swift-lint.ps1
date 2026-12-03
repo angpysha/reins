@@ -4,8 +4,8 @@
 #   lint   : SwiftLint (strict) — CI gate, non-zero on any violation       [read-only]
 #   check  : swift-format --lint + SwiftLint strict                        [read-only]
 # Usage (from repo root, PowerShell Core):
-#   pwsh .cursor/skills/swift-lint/scripts/swift-lint.ps1 -Mode lint
-#   pwsh .cursor/skills/swift-lint/scripts/swift-lint.ps1 -Mode format -Paths Sources Tests
+#   pwsh .agents/skills/swift-lint/scripts/swift-lint.ps1 -Mode lint
+#   pwsh .agents/skills/swift-lint/scripts/swift-lint.ps1 -Mode format -Paths Sources Tests
 param(
     [ValidateSet('format', 'lint', 'check')]
     [string]$Mode = 'lint',

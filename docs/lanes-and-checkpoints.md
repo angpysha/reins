@@ -352,7 +352,7 @@ Run SDLC for: spike — should we use Riverpod or Bloc for new module?
 ```
 
 1. Lane `spike` confirmed — no Phase 7 / no Spec Kit `implement` step.
-2. Coordinator may invoke **`grill-with-docs`** to stress-test options against `CONTEXT.md` and code.
+2. Coordinator may invoke **`spec-grilling`** to stress-test options against `GLOSSARY.md` and code.
 3. Outputs land in `artifacts/spike/` (options table, recommendation).
 4. You decide: abandon, or open a **new session** as short/full.
 
@@ -402,8 +402,8 @@ $S gate $SESSION pass dev-gate task-142
 | Coordinator lost context | `checkpoint resume {session}` |
 | Chat is huge / expensive | Stop pasting; use `save`/`link` + paths |
 | `agentic-tool` not found | `dotnet tool install -g Agentic.Tool` or set `AI_PIPELINE_HOME` |
-| Manifest `needs_adapt` | Run `.agents adapt` first |
-| Gate scripts missing | `agentic-tool apply` + `sync` |
+| Manifest `needs_adapt` | Run `/pipeline-adapt mode=init` first |
+| Gate scripts missing | `agentic-tool update` |
 | Wrong lane | Say an explicit lane id (*"use short"*) — coordinator updates `flow` after confirm |
 
 ---
@@ -416,4 +416,4 @@ $S gate $SESSION pass dev-gate task-142
 - [reference/pipeline-spec.md](reference/pipeline-spec.md) — canonical design
 - Spec Kit skill: `core/skills/spec-kit/SKILL.md`
 - Checkpoint skill: `core/skills/checkpoint/SKILL.md`
-- Grill with docs: `core/skills/grill-with-docs/SKILL.md` (Phase 2 / 5 / spike)
+- Spec grilling: `core/skills/spec-grilling/SKILL.md` (Phase 2 / 5 / spike)

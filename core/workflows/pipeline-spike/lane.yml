@@ -1,0 +1,13 @@
+lane: spike
+workflow: pipeline-spike
+when: "Explore an approach; no shipped code"
+cost_rank: 10
+risks_if_wrong: "Exploration is mistaken for delivery; nothing ships, so the human must re-run as another lane"
+delivers_code: false
+order: 10
+# estimates, not yet tuned from run metrics
+budgets:
+  orchestrator_tokens: 12000
+  brief_tokens: 800
+  handoff_tokens: 600
+  artifact_lines: { spec: 80 }

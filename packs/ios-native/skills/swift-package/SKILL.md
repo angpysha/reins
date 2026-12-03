@@ -109,7 +109,7 @@ rm -rf Pods Podfile Podfile.lock
 ## Checkpoint
 
 ```powershell
-swift package show-dependencies --format tree 2>&1 | pwsh .cursor/skills/checkpoint/scripts/save-artifact.ps1 `
+swift package show-dependencies --format tree 2>&1 | pwsh .agents/skills/checkpoint/scripts/save-artifact.ps1 `
   -Session <session> -ArtifactRel deps/spm-tree.txt -Mode --stdin
 ```
 

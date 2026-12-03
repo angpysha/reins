@@ -23,6 +23,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib/SafeIO.ps1')   # every write goes through the path-safety helpers
 
 function Get-RegistryPath {
     if ($env:AGENTIC_PIPELINE_HOME) { return (Join-Path $env:AGENTIC_PIPELINE_HOME 'workspace-registry.json') }
@@ -100,7 +101,7 @@ function Sync-SessionWorkflowTwin {
         }
         if ($step) { $wf.step = $step }
         $obj.workflow = [pscustomobject]$wf
-        $obj | ConvertTo-Json -Depth 12 | Set-Content -Path $statePath -Encoding UTF8
+        Write-SafeText -ProjectRoot $Root -Path $statePath -Value ($obj | ConvertTo-Json -Depth 12)
         return $obj.workflow
     } catch {
         return $null
@@ -206,20 +207,21 @@ function Get-WorkspaceSummary {
 }
 
 function Invoke-WorkflowResume {
-    param([string]$Root, [string]$RunId, [string]$Input)
+    # Not $Input / $args: both are PowerShell automatic variables.
+    param([string]$Root, [string]$RunId, [string]$ResumeInput)
     $specify = Get-Command specify -ErrorAction SilentlyContinue
     if (-not $specify) {
         Write-Error "specify CLI not found (cli_missing)"
         return 2
     }
-    $args = @('workflow', 'resume', $RunId, '--json')
-    if (-not [string]::IsNullOrWhiteSpace($Input)) {
-        $args += @('-i', $Input)
+    $specifyArgs = @('workflow', 'resume', $RunId, '--json')
+    if (-not [string]::IsNullOrWhiteSpace($ResumeInput)) {
+        $specifyArgs += @('-i', $ResumeInput)
     }
     Push-Location $Root
     try {
-        Write-Host "Running: specify $($args -join ' ') @ $Root"
-        & specify @args
+        Write-Host "Running: specify $($specifyArgs -join ' ') @ $Root"
+        & specify @specifyArgs
         $code = $LASTEXITCODE
     } finally {
         Pop-Location
@@ -400,7 +402,7 @@ $RepoRoot = (Resolve-Path $RepoRoot).Path
 
 if ($ResumeRun -and $Detail) {
     $detailRoot = (Resolve-Path $Detail).Path
-    exit (Invoke-WorkflowResume -Root $detailRoot -RunId $ResumeRun -Input $ResumeInput)
+    exit (Invoke-WorkflowResume -Root $detailRoot -RunId $ResumeRun -ResumeInput $ResumeInput)
 }
 
 if ($Detail) {
@@ -442,19 +444,19 @@ if ($Smoke -and -not $Detail) {
 }
 
 $outDir = Join-Path $RepoRoot '.session-ui'
-New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+New-SafeDirectory -ProjectRoot $RepoRoot -Path $outDir
 $hubHtml = New-HubHtml -Summaries $summaries -RegistryPath (Get-RegistryPath)
 $indexPath = Join-Path $outDir 'index.html'
-Set-Content -Path $indexPath -Value $hubHtml -Encoding UTF8
+Write-SafeText -ProjectRoot $RepoRoot -Path $indexPath -Value $hubHtml
 
 # Write per-workspace detail pages for offline browsing
 $wsDir = Join-Path $outDir 'workspaces'
-New-Item -ItemType Directory -Force -Path $wsDir | Out-Null
+New-SafeDirectory -ProjectRoot $RepoRoot -Path $wsDir
 foreach ($s in $summaries) {
     $safeName = ($s.name -replace '[^\w\.-]', '_')
     $hash = [BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($s.path))).Replace('-', '').Substring(0, 12).ToLowerInvariant()
     $page = Join-Path $wsDir "$safeName-$hash.html"
-    Set-Content -Path $page -Value (New-DetailHtml -Summary $s) -Encoding UTF8
+    Write-SafeText -ProjectRoot $RepoRoot -Path $page -Value (New-DetailHtml -Summary $s)
 }
 
 $doServe = [bool]$Serve
@@ -500,7 +502,7 @@ try {
                 $inp = $qs['input']
                 if (-not $inp) { $inp = 'spec_verdict=approve' }
                 if ($p -and $rid -and (Test-Path $p)) {
-                    $code = Invoke-WorkflowResume -Root $p -RunId $rid -Input $inp
+                    $code = Invoke-WorkflowResume -Root $p -RunId $rid -ResumeInput $inp
                     $sum = Get-WorkspaceSummary -Path $p
                     $note = if ($code -eq 0) { 'Resume invoked (exit 0). Twin refreshed if session present.' } else { "Resume exit $code — see CLI output / Spec Kit run state." }
                     $bodyHtml = "<html><body><p>$note</p>" + (New-DetailHtml -Summary $sum) + '</body></html>'

@@ -1,0 +1,13 @@
+lane: full
+workflow: pipeline-full
+when: "Feature, contract, data, infra or auth change"
+cost_rank: 50
+risks_if_wrong: "Costliest lane; chosen for small work it wastes tokens and review time"
+delivers_code: true
+order: 50
+# estimates, not yet tuned from run metrics
+budgets:
+  orchestrator_tokens: 90000
+  brief_tokens: 1500
+  handoff_tokens: 1200
+  artifact_lines: { spec: 120, plan: 200, tasks: 150, code: 400 }

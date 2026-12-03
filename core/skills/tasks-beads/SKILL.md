@@ -35,7 +35,7 @@ $ASSERT = 'core/skills/tasks-beads/scripts/Assert-BeadsReady.ps1'
 
 # After agentic-tool apply
 # $ASSERT = '.agents/skills/tasks-beads/scripts/Assert-BeadsReady.ps1'
-# $ASSERT = '.cursor/skills/tasks-beads/scripts/Assert-BeadsReady.ps1'
+# $ASSERT = '.agents/skills/tasks-beads/scripts/Assert-BeadsReady.ps1'
 
 pwsh -NoProfile -File $ASSERT
 ```

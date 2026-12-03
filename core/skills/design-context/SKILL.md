@@ -86,7 +86,7 @@ Application/source/test code, `tasks.md`, beads/`br` graph.
 4. Optionally spawn **architect** then **team-lead** as **readonly** Task subagents (max two unless the human asks). This command is the hub. Instruct: no source edits, no tasks/implement, no calling other specialists, return findings only. If Task is unavailable, continue solo and note `degraded`.
 5. Close questions in documents:
    - Answerable from code/docs → write pack (+ ADR/RFC if needed); do **not** grill.
-   - Not answerable → **grill** (`grilling` + `grill-with-docs`), one question at a time, recommended answer.
+   - Not answerable → **grill** (`grilling` + `spec-grilling`), one question at a time, recommended answer.
    - **Recommend** grill when irreversible forks lack ADRs or task-split seams are ambiguous.
    - Operator deferral → leave item in Open blockers as `deferred-by-operator`. Do not claim complete for that topic.
 6. ADR only when all three domain-modeling criteria hold; otherwise RFC or a named section in the pack. Reuse existing docs; do not duplicate numbers for the same fork.

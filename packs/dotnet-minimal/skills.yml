@@ -1,0 +1,10 @@
+# Class and roles of the skills this pack ships (spec 014 FR-085; decisions Q-C2, Q-C8). See core/skills.yml for the keys.
+# Modules (applies_to in their own frontmatter) are not listed.
+version: 1
+skills:
+  - { name: dotnet-unit-tests, class: user_command, roles: [], apply: true }   # manifest_defaults test command uses its script by fixed path
+  # dotnet-format and dotnet-dotgraph: deviation from Q-C8 (was user_command). Their scripts are run only by the developer agent
+  # (developer.overlay.md, dotnet-code-style.mdc); no manifest key, gate or tools.yml command names their path.
+  - { name: dotnet-format,     class: run_only, roles: [implement], apply: true }
+  - { name: dotnet-dotgraph,   class: run_only, roles: [implement], apply: true }
+  - { name: aot-compat-check,  class: run_only, roles: [implement], apply: true }

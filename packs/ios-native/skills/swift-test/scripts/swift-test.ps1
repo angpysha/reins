@@ -5,9 +5,9 @@
 # Auto-detects workspace/project and scheme when not supplied. macOS + Xcode required.
 #
 # Usage (from repo root, PowerShell Core):
-#   pwsh .cursor/skills/swift-test/scripts/swift-test.ps1
-#   pwsh .cursor/skills/swift-test/scripts/swift-test.ps1 -Scheme MyApp -Destination 'platform=iOS Simulator,name=iPhone 16'
-#   pwsh .cursor/skills/swift-test/scripts/swift-test.ps1 -Filter MyAppTests/CounterModelTests -NoCoverage
+#   pwsh .agents/skills/swift-test/scripts/swift-test.ps1
+#   pwsh .agents/skills/swift-test/scripts/swift-test.ps1 -Scheme MyApp -Destination 'platform=iOS Simulator,name=iPhone 16'
+#   pwsh .agents/skills/swift-test/scripts/swift-test.ps1 -Filter MyAppTests/CounterModelTests -NoCoverage
 param(
     [string]$Workspace = '',
     [string]$Project = '',

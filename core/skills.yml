@@ -1,0 +1,43 @@
+# Class and roles of every catalog skill (spec 014 FR-085, FR-086; decisions Q-C2, Q-C8).
+# Modules are not listed here: they carry `applies_to` in their own SKILL.md frontmatter.
+#
+# class:
+#   user_command  host-visible skill, `disable-model-invocation: true`; roles do not apply (empty list).
+#                 Used when scripts or files are reached by a fixed `.agents/skills/<skill>/` path outside an agent run.
+#   run_only      copied into the folder of each agent that wins one of `roles`; "*" means every winner that has roles.
+# apply: false marks a skill `apply` never installs (not in `alwaysSkills`).
+# Vendored files that cannot take the marker (FR-075) are listed as `marker_exempt` in core/vendored.yml (Q-C1).
+version: 1
+skills:
+  # Always-installed core skills, user_command
+  - { name: sdlc-orchestrator,    class: user_command, roles: [], apply: true }   # thin entry ("Run SDLC for: ..."); gate scripts moved to sdlc-gates (D, T095)
+  - { name: checkpoint,           class: user_command, roles: [], apply: true }   # developer.md and pack skills call its scripts by fixed path
+  - { name: branch-format,        class: user_command, roles: [], apply: true }   # Spec Kit preset path
+  - { name: tasks-beads,          class: user_command, roles: [], apply: true }   # Spec Kit preset path
+  - { name: design-context,       class: user_command, roles: [], apply: true }   # Spec Kit extension path
+  - { name: project-intake,       class: user_command, roles: [], apply: true }
+  - { name: pipeline-adapt,       class: user_command, roles: [], apply: false }
+  - { name: agent-reconcile,      class: user_command, roles: [], apply: true }
+  - { name: codesearch-install,   class: user_command, roles: [], apply: true }   # tools.yml fix commands use its scripts
+  - { name: serena-install,       class: user_command, roles: [], apply: false }
+  - { name: editorconfig-install, class: user_command, roles: [], apply: true }
+  - { name: spec-kit-packages,    class: user_command, roles: [], apply: true }
+  # code-search: always-apply rule code-search.mdc, templates/AGENTS.md.template and stack-selector.md (roles: [], no folder) read it by path
+  - { name: code-search,          class: user_command, roles: [], apply: true }
+  # Grill set (Q-C1)
+  - { name: grill-me,             class: user_command, roles: [], apply: true }
+  - { name: grill-with-docs,      class: user_command, roles: [], apply: true }
+  - { name: grilling,             class: user_command, roles: [], apply: true }   # marker_exempt: see core/vendored.yml
+  - { name: domain-modeling,      class: user_command, roles: [], apply: true }   # marker_exempt: see core/vendored.yml
+  - { name: spec-grilling,        class: user_command, roles: [], apply: true }
+  # Agent-only skills, run_only
+  # stable_scripts: true also places the skill's `scripts/` and `catalog/` folders at .agents/scripts/<skill>/ (T068), self-contained
+  # sdlc-gates: gate and publish scripts. Reached by .agents/scripts/sdlc-gates/ (manifest gates.*, Apply.fs gate map, agents)
+  - { name: sdlc-gates,           class: run_only, roles: [requirements, design, planning, implement, review, test, docs], apply: true, stable_scripts: true }
+  # spec-kit: Q-C8 gap closed in D; the host-wide user_command and its fixed path are gone
+  - { name: spec-kit,             class: run_only, roles: ["*"], apply: true }
+  - { name: azure-devops-cli,     class: run_only, roles: [infra], apply: true, stable_scripts: true }
+  - { name: openapi-contract,     class: run_only, roles: [design, planning, implement], apply: true, stable_scripts: true }
+  - { name: graphql-contract,     class: run_only, roles: [design, planning, implement], apply: true, stable_scripts: true }
+  - { name: grpc-contract,        class: run_only, roles: [design, planning, implement], apply: true, stable_scripts: true }
+  - { name: api-local-test,       class: run_only, roles: [test, implement], apply: true }

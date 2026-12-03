@@ -1,8 +1,8 @@
 # xc-export.ps1 — export .ipa / .pkg from an .xcarchive using ExportOptions.
 #
 # Usage:
-#   pwsh .cursor/skills/xc-export/scripts/xc-export.ps1 -Method app-store-connect
-#   pwsh .cursor/skills/xc-export/scripts/xc-export.ps1 -ArchivePath build/MyApp.xcarchive -Method ad-hoc
+#   pwsh .agents/skills/xc-export/scripts/xc-export.ps1 -Method app-store-connect
+#   pwsh .agents/skills/xc-export/scripts/xc-export.ps1 -ArchivePath build/MyApp.xcarchive -Method ad-hoc
 param(
     [string]$ArchivePath = '',
     [string]$Scheme = '',

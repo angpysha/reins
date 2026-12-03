@@ -100,7 +100,7 @@ let private sha256Tree (path: string) =
 
 let buildPackageOwned
     (pipelineHome: string)
-    (alwaysSkills: string list)
+    (coreSkillNames: string list)
     (coreAgents: string list)
     (enabledAgents: string list)
     (packNames: string list)
@@ -110,7 +110,7 @@ let buildPackageOwned
     let agents = System.Collections.Generic.HashSet<string>(ordinal)
     let rules = System.Collections.Generic.HashSet<string>(ordinal)
 
-    for s in alwaysSkills do
+    for s in coreSkillNames do
         skills.Add(s) |> ignore
 
     for a in coreAgents do
@@ -211,6 +211,18 @@ let private addUnique (acc: ResizeArray<UserArtifact>) (art: UserArtifact) =
     else
         acc.Add(art)
 
+/// Host entries that are links into `.agents/` are projections, not user artifacts.
+let private isLink (path: string) =
+    try
+        let info: FileSystemInfo =
+            if Directory.Exists(path) then DirectoryInfo(path) :> FileSystemInfo else FileInfo(path) :> FileSystemInfo
+        not (isNull info.LinkTarget)
+    with _ ->
+        false
+
+/// Skill directories Spec Kit (`specify`, its extensions and presets) puts into host skill directories.
+let specKitSkillPrefix = "speckit-"
+
 let detectUserArtifacts (target: string) (owned: PackageOwnedSet) : UserArtifact list =
     let acc = ResizeArray<UserArtifact>()
     let excludeNames = System.Collections.Generic.HashSet<string>(ordinal)
@@ -222,9 +234,10 @@ let detectUserArtifacts (target: string) (owned: PackageOwnedSet) : UserArtifact
         if Directory.Exists(root) then
             for d in Directory.GetDirectories(root) do
                 let name = Path.GetFileName(d)
-                if not (excludeNames.Contains(name)) then
+                if not (excludeNames.Contains(name)) && not (isLink d) then
                     let hand = isHandAddedPath d
-                    let collision = owned.Skills.Contains(name)
+                    // Spec Kit installs its own `speckit-*` skills into the host skill directories: not user content.
+                    let collision = owned.Skills.Contains(name) || name.StartsWith(specKitSkillPrefix, StringComparison.Ordinal)
                     if hand || not collision then
                         addUnique
                             acc
@@ -237,7 +250,7 @@ let detectUserArtifacts (target: string) (owned: PackageOwnedSet) : UserArtifact
 
     for root in hostAgentRoots target do
         if Directory.Exists(root) then
-            for f in Directory.GetFiles(root, "*.md") do
+            for f in Directory.GetFiles(root, "*.md") |> Array.filter (isLink >> not) do
                 let name = Path.GetFileNameWithoutExtension(f)
                 let hand = isHandAddedPath f
                 let collision = owned.Agents.Contains(name)
@@ -253,7 +266,7 @@ let detectUserArtifacts (target: string) (owned: PackageOwnedSet) : UserArtifact
 
     for root in hostRuleRoots target do
         if Directory.Exists(root) then
-            for f in Directory.GetFiles(root) do
+            for f in Directory.GetFiles(root) |> Array.filter (isLink >> not) do
                 let name = Path.GetFileName(f)
                 if name <> handAddedMarker && not (name.EndsWith(".hand-added", StringComparison.OrdinalIgnoreCase)) then
                     let hand = isHandAddedPath f
@@ -385,7 +398,7 @@ let private copyPathToStash (target: string) (stashFilesRoot: string) (absolute:
     let dest = Path.Combine(stashFilesRoot, relative.Replace('/', Path.DirectorySeparatorChar))
     if File.Exists(absolute) then
         ensureDir (Path.GetDirectoryName(dest))
-        File.Copy(absolute, dest, true)
+        PathSafety.SafeFile.Copy(absolute, dest, true)
     elif Directory.Exists(absolute) then
         recCopyDirectory absolute dest
 
@@ -415,7 +428,7 @@ let createStash (target: string) (artifacts: UserArtifact list) : OverlayStash o
         manifest["status"] <- "open"
         manifest["artifacts"] <- arr
         let manifestPath = Path.Combine(stashRoot, "manifest.json")
-        File.WriteAllText(manifestPath, manifest.ToJsonString(JsonSerializerOptions(WriteIndented = true)))
+        PathSafety.SafeFile.WriteAllText(manifestPath, manifest.ToJsonString(JsonSerializerOptions(WriteIndented = true)))
         Some
             { RunId = runId
               StashRoot = stashRoot
@@ -426,10 +439,10 @@ let private restoreOne (target: string) (filesRoot: string) (relative: string) =
     let dest = Path.Combine(target, relative.Replace('/', Path.DirectorySeparatorChar))
     if File.Exists(src) then
         ensureDir (Path.GetDirectoryName(dest))
-        File.Copy(src, dest, true)
+        PathSafety.SafeFile.Copy(src, dest, true)
     elif Directory.Exists(src) then
         if Directory.Exists(dest) then
-            Directory.Delete(dest, true)
+            PathSafety.SafeDir.Delete(dest, true)
         recCopyDirectory src dest
     else
         raise (FileNotFoundException($"Stash missing entry: {relative}"))
@@ -462,14 +475,14 @@ let markStashRestored (stash: OverlayStash) =
         let json = File.ReadAllText(stash.ManifestPath)
         let node = JsonNode.Parse(json)
         node.["status"] <- "restored"
-        File.WriteAllText(stash.ManifestPath, node.ToJsonString(JsonSerializerOptions(WriteIndented = true)))
+        PathSafety.SafeFile.WriteAllText(stash.ManifestPath, node.ToJsonString(JsonSerializerOptions(WriteIndented = true)))
     with _ ->
         ()
 
 let deleteStash (stash: OverlayStash) =
     try
         if Directory.Exists(stash.StashRoot) then
-            Directory.Delete(stash.StashRoot, true)
+            PathSafety.SafeDir.Delete(stash.StashRoot, true)
     with _ ->
         ()
 
@@ -479,27 +492,28 @@ let failPreserveMessage (stash: OverlayStash) (details: string list) =
         else Environment.NewLine + String.Join(Environment.NewLine, details |> List.map (fun d -> "  - " + d))
     $"ERROR overlay preserve incomplete. Stash kept at:{Environment.NewLine}  {stash.StashRoot}{detail}{Environment.NewLine}Re-run apply after inspecting paths listed in manifest.json, or copy files/ back into the target."
 
-/// Extract ## local overlay section (from heading to EOF or next ## at same level after it).
+/// Extract the `## local overlay` region: from the heading to EOF, byte for byte (FR-037: line endings and a
+/// missing final newline are the user's and are kept).
 let extractLocalOverlay (content: string) : string option =
     let marker = localOverlayHeading
     let idx = content.IndexOf(marker, StringComparison.Ordinal)
     if idx < 0 then
         None
     else
-        Some(content.Substring(idx).TrimEnd() + Environment.NewLine)
+        Some(content.Substring(idx))
 
+/// Catalog text, one blank line, then the previous file's local overlay region verbatim. The joining newlines
+/// follow the catalog file (LF), never the platform (`Environment.NewLine` is CRLF on Windows).
 let mergeLocalOverlay (catalogContent: string) (previousContent: string) =
     match extractLocalOverlay previousContent with
     | None -> catalogContent
     | Some local ->
+        let eol = if catalogContent.Contains("\r\n") then "\r\n" else "\n"
         let stripped =
-            match extractLocalOverlay catalogContent with
-            | Some _ ->
-                let idx = catalogContent.IndexOf(localOverlayHeading, StringComparison.Ordinal)
-                if idx < 0 then catalogContent
-                else catalogContent.Substring(0, idx).TrimEnd() + Environment.NewLine
-            | None -> catalogContent.TrimEnd() + Environment.NewLine
-        stripped + Environment.NewLine + local
+            match catalogContent.IndexOf(localOverlayHeading, StringComparison.Ordinal) with
+            | idx when idx >= 0 -> catalogContent.Substring(0, idx).TrimEnd() + eol
+            | _ -> catalogContent.TrimEnd() + eol
+        stripped + eol + local
 
 let copyAgentPreservingLocal (src: string) (dst: string) (preserveLocal: bool) =
     if not (File.Exists(src)) then
@@ -509,9 +523,9 @@ let copyAgentPreservingLocal (src: string) (dst: string) (preserveLocal: bool) =
         if preserveLocal && File.Exists(dst) then
             let prev = File.ReadAllText(dst)
             let catalog = File.ReadAllText(src)
-            File.WriteAllText(dst, mergeLocalOverlay catalog prev)
+            PathSafety.SafeFile.WriteAllText(dst, mergeLocalOverlay catalog prev)
         else
-            File.Copy(src, dst, true)
+            PathSafety.SafeFile.Copy(src, dst, true)
 
 /// Copy rules directory file-by-file, skipping preserved user rule basenames.
 let copyRulesMerging
@@ -529,7 +543,7 @@ let copyRulesMerging
             let name = Path.GetFileName(file)
             let skip = shouldSkipCatalogWrite decision artifacts Rule name force
             if not skip then
-                File.Copy(file, Path.Combine(dstDir, name), true)
+                PathSafety.SafeFile.Copy(file, Path.Combine(dstDir, name), true)
 
 let runPreApply
     (target: string)

@@ -11,7 +11,10 @@ type CommonOptions =
       Force: bool
       From: string option
       /// Some true = --preserve-user; Some false = --discard-user; None = default preserve
-      PreserveUser: bool option }
+      PreserveUser: bool option
+      /// serena | codesearch | mcp-codebase-search | none (None = manifest, else serena)
+      CodeSearch: string option
+      NoMcp: bool }
 
 let private log message = printfn "  %s" message
 
@@ -25,83 +28,51 @@ let private fail message =
     eprintfn "\u001b[31mERROR\u001b[0m %s" message
     1
 
-let private writeManifestStub (target: string) (host: string) (forceWrite: bool) =
+let private writeManifestStub (target: string) (pipelineHome: string) (hosts: string list) (codeSearch: string) (forceWrite: bool) =
     let manifestPath = Path.Combine(target, "pipeline.manifest.json")
     if File.Exists(manifestPath) && not forceWrite then
         warn "pipeline.manifest.json exists — keeping it (use --force to overwrite)"
     else
-        let templatePath = Path.Combine(resolvePipelineHome (), "pipeline.manifest.template.json")
-        if File.Exists(templatePath) then
-            let content = File.ReadAllText(templatePath).Replace("REPLACE_ME", DirectoryInfo(target).Name)
-            File.WriteAllText(manifestPath, content)
-        else
-            let projectName = DirectoryInfo(target).Name
-            File.WriteAllText(
-                manifestPath,
-                $"""{{
-  "pipeline_version": "1",
-  "status": "needs_adapt",
-  "host": "{host}",
-  "catalog_home": ".agents/pipeline.home",
-  "recommendation": ".agents/pipeline.recommendation.json",
-  "project": {{ "name": "{projectName}", "brief": "PROJECT.md", "default_lane": "full" }},
-  "tracker": {{ "type": "beads", "prefix": "task" }},
-  "pr": {{ "type": "manual", "org": "", "project": "", "repo": "", "target_branch": "main", "branch_prefix": {{ "feature": "feature/", "fix": "fix/", "chore": "chore/" }} }},
-  "build": {{ "command": "" }},
-  "test": {{
-    "command": "",
-    "filter": "",
-    "results": {{
-      "directory": "TestResults",
-      "trx": "TestResults/test-results.trx",
-      "cobertura": "TestResults/coverage/cobertura.xml",
-      "summary": "TestResults/azure-devops-results.json"
-    }}
-  }},
-  "format": {{ "command": "" }},
-  "dotgraph": {{ "toolVersion": "0.3.0", "snapshot": ".dotgraph.json" }},
-  "artifacts": {{
-    "intake": "docs/sdlc/requirements/INTAKE-{{id}}.md",
-    "requirements": "docs/sdlc/requirements/REQ-{{id}}-{{slug}}.md",
-    "sdd": "docs/sdlc/design/SDD-{{id}}-{{slug}}.md",
-    "tdd": "docs/sdlc/design/TDD-{{id}}-{{slug}}.md",
-    "plan": "docs/sdlc/design/IMPLEMENTATION-PLAN-{{id}}.md",
-    "adr": "docs/sdlc/adr/{{n}}-{{slug}}.md",
-    "test_report": "docs/sdlc/test-reports/TEST-{{id}}-{{slug}}.md",
-    "openapi": "docs/sdlc/api/OAPI-{{id}}-{{slug}}.yaml",
-    "openapi_brief": "docs/sdlc/api/OAPI-{{id}}-{{slug}}-brief.md",
-    "graphql": "docs/sdlc/api/GQL-{{id}}-{{slug}}.graphql",
-    "graphql_brief": "docs/sdlc/api/GQL-{{id}}-{{slug}}-brief.md",
-    "grpc_proto": "docs/sdlc/api/GRPC-{{id}}-{{slug}}.proto",
-    "grpc_brief": "docs/sdlc/api/GRPC-{{id}}-{{slug}}-brief.md"
-  }},
-  "gates": {{
-    "requirements": ".cursor/skills/sdlc-orchestrator/scripts/validate-requirements.ps1",
-    "design": ".cursor/skills/sdlc-orchestrator/scripts/validate-design.ps1",
-    "tasks": ".cursor/skills/sdlc-orchestrator/scripts/validate-tasks.ps1",
-    "dev": ".cursor/skills/sdlc-orchestrator/scripts/run-dev-gate.ps1",
-    "test": ".cursor/skills/sdlc-orchestrator/scripts/run-test-gate.ps1"
-  }},
-  "checkpoints": {{ "dir": "_code_agent" }},
-  "packs": [],
-  "packs_extra": [],
-  "agents": [],
-  "agents_extra": [],
-  "agents_disable": [],
-  "features": {{}},
-  "code_search": {{ "primary": "codesearch", "codebase_name": "" }},
-  "spec_kit": {{ "enabled": true, "integration": "{host}", "dir": ".specify", "specs_dir": "specs", "constitution": ".specify/memory/constitution.md" }}
-}}"""
-            )
-        ok "wrote pipeline.manifest.json (status: needs_adapt)"
+        let templatePath = Path.Combine(pipelineHome, "pipeline.manifest.template.json")
+        match Settings.tryParseObject templatePath with
+        | None -> raise (FileNotFoundException($"manifest template missing: {templatePath}"))
+        | Some node ->
+            let primary = match hosts with h :: _ -> h | [] -> "manual"
+            node["project"].["name"] <- Text.Json.Nodes.JsonValue.Create(DirectoryInfo(target).Name)
+            node["host"] <- Text.Json.Nodes.JsonValue.Create(primary)
+            let arr = Text.Json.Nodes.JsonArray()
+            for h in hosts do arr.Add(Text.Json.Nodes.JsonValue.Create(h))
+            node["hosts"] <- arr
+            node["code_search"].["primary"] <- Text.Json.Nodes.JsonValue.Create(codeSearch)
+            node["spec_kit"].["integration"] <- Text.Json.Nodes.JsonValue.Create(if primary = "manual" then "cursor" else primary)
+            Settings.writeObject manifestPath node
+            ok "wrote pipeline.manifest.json (status: needs_adapt)"
+
+/// Set selected manifest values after an update (explicit CLI intent wins over the backup).
+let private setManifestValues (target: string) (values: (string list * Text.Json.Nodes.JsonNode) list) =
+    let path = Path.Combine(target, "pipeline.manifest.json")
+    match Settings.tryParseObject path with
+    | None -> ()
+    | Some node ->
+        for (keys, value) in values do
+            let mutable cur = node
+            for k in keys |> List.take (keys.Length - 1) do
+                match cur[k] with
+                | :? Text.Json.Nodes.JsonObject as o -> cur <- o
+                | _ ->
+                    let o = Text.Json.Nodes.JsonObject()
+                    cur[k] <- o
+                    cur <- o
+            cur[List.last keys] <- value
+        Settings.writeObject path node
 
 let private updateGitignore (target: string) =
     let gitignorePath = Path.Combine(target, ".gitignore")
     if not (File.Exists(gitignorePath)) then
-        File.WriteAllText(gitignorePath, String.Empty)
+        PathSafety.SafeFile.WriteAllText(gitignorePath, String.Empty)
     let lines = File.ReadAllLines(gitignorePath) |> Array.toList
     if not (lines |> List.contains "_code_agent/") then
-        File.AppendAllText(gitignorePath, "_code_agent/" + Environment.NewLine)
+        PathSafety.SafeFile.AppendAllText(gitignorePath, "_code_agent/" + Environment.NewLine)
 
 let private minimalScaffold (target: string) (pipelineHome: string) =
     log $"minimal install into: {target}"
@@ -121,7 +92,8 @@ let private minimalScaffold (target: string) (pipelineHome: string) =
         (Path.Combine(pipelineHome, "core", "SKILL.md"))
         (Path.Combine(target, ".agents", "SKILL.md"))
 
-    for preSkill in [ "project-intake"; "spec-kit" ] do
+    // user_command skills only: `spec-kit` is run_only since D (agent folders, placed by apply), never .agents/skills/
+    for preSkill in [ "pipeline-adapt"; "project-intake"; "code-search"; "serena-install"; "codesearch-install" ] do
         let skillSrc = Path.Combine(pipelineHome, "core", "skills", preSkill)
         let skillDst = Path.Combine(target, ".agents", "skills", preSkill)
         if Directory.Exists(skillSrc) then
@@ -144,24 +116,21 @@ let private minimalScaffold (target: string) (pipelineHome: string) =
     if Directory.Exists(libSrc) then
         recCopyDirectory libSrc libDst
 
-    File.WriteAllText(Path.Combine(target, ".agents", "pipeline.home"), pipelineHome + Environment.NewLine)
+    PathSafety.SafeFile.WriteAllText(Path.Combine(target, ".agents", "pipeline.home"), pipelineHome + Environment.NewLine)
 
-let private printNextSteps () =
+let private printNextSteps (hosts: string list) =
+    let hostList = String.Join(",", hosts)
     printfn ""
     printfn "Next steps:"
-    printfn "  1. In your agent host, run: Run .agents adapt"
-    printfn "       (greenfield: creates PROJECT.md via project-intake, then stack-selector + apply)"
-    printfn "  2. Code discovery uses codesearch MCP → default tools."
-    printfn "  3. Spec Kit: install ensures specify CLI + init when possible; or:"
-    printfn "       uv tool install specify-cli --from git+https://github.com/github/spec-kit.git"
-    printfn "       specify init . --integration cursor"
-    printfn "  4. Dashboard hub: agentic-tool dashboard"
-    printfn "  5. Then: \"Run SDLC for: {your feature}\" (lane confirm → pipeline-* workflow)"
+    printfn "  1. In your IDE agent (%s) run the native skill:" hostList
+    printfn "       /pipeline-adapt mode=init"
+    printfn "     (greenfield: project-intake → PROJECT.md, then `agentic-tool recommend` + apply)"
+    printfn "  2. Code discovery: Serena MCP (primary) → codesearch / mcp-codebase-search → Grep/Glob/Read."
+    printfn "  3. Then: \"Run SDLC for: {your feature}\" (lane confirm → pipeline-* workflow)"
     printfn ""
-    printfn "Safe catalog refresh after updating agentic-tool (preserves user overlays by default):"
-    printfn "  agentic-tool apply --target . && agentic-tool sync --host auto && agentic-tool verify"
-    printfn "  (apply prompts to save user skills/agents/hooks/rules; default Y; use --discard-user to opt out)"
-    printfn "Re-adapt only when stack/packs/PROJECT.md change: Run .agents adapt --update"
+    printfn "After upgrading agentic-tool (keeps manifest, IDE settings, user skills/agents/hooks/rules):"
+    printfn "  agentic-tool update"
+    printfn "Re-adapt only when stack/packs/PROJECT.md change: /pipeline-adapt mode=update"
 
 let private parseCommonOptions (args: string array) =
     let mutable i = 0
@@ -170,6 +139,8 @@ let private parseCommonOptions (args: string array) =
     let mutable forceWrite = false
     let mutable fromPath: string option = None
     let mutable preserveUser: bool option = None
+    let mutable codeSearch: string option = None
+    let mutable noMcp = false
 
     while i < args.Length do
         match args.[i] with
@@ -201,6 +172,17 @@ let private parseCommonOptions (args: string array) =
                 raise (ArgumentException("cannot combine --preserve-user and --discard-user"))
             preserveUser <- Some false
             i <- i + 1
+        | "--code-search" ->
+            if i + 1 >= args.Length then
+                raise (ArgumentException("missing value for --code-search"))
+            let v = args.[i + 1].ToLowerInvariant()
+            if not (List.contains v Recommend.codeSearchBackends) then
+                raise (ArgumentException($"--code-search must be one of: {csv (Recommend.codeSearchBackends)}"))
+            codeSearch <- Some v
+            i <- i + 2
+        | "--no-mcp" ->
+            noMcp <- true
+            i <- i + 1
         | unknown ->
             raise (ArgumentException($"unknown arg: {unknown}"))
 
@@ -208,86 +190,235 @@ let private parseCommonOptions (args: string array) =
       Host = host
       Force = forceWrite
       From = fromPath
-      PreserveUser = preserveUser }
+      PreserveUser = preserveUser
+      CodeSearch = codeSearch
+      NoMcp = noMcp }
 
-let private syncHostArg (options: CommonOptions) (target: string) =
-    match options.Host with
-    | Some "all" -> "all"
-    | Some h -> h
-    | None ->
-        let hosts = detectHosts target
-        if hosts.Length > 1 then "all" else primaryHost hosts
+let private resolvedHostNames (options: CommonOptions) =
+    resolveHosts options.Target options.Host |> List.map hostToString
+
+/// N1 path safety: guard every write to the project root, and first remove links in `.agents/` and the host
+/// folders that resolve outside the project, loop or point into themselves (PathSafety.fs).
+let private safeStart (target: string) =
+    if Directory.Exists target then
+        PathSafety.setRoot target
+        let catalog = try resolveTargetHome target with _ -> resolvePipelineHome ()
+        PathSafety.repairLinks target (LegacyCleanup.managedHostEntry target catalog) (fun s -> eprintfn "%s" s) |> ignore
 
 let private cmdSync (options: CommonOptions) (pipelineHome: string) =
+    safeStart options.Target
     let scriptPath = resolvePipelineScript options.Target pipelineHome "sync-to-host"
-    let host = syncHostArg options options.Target
-    let exitCode = runPipelineScript scriptPath $"{quote options.Target} {quote host}"
-    if exitCode = 0 then 0 else fail "sync step failed"
-
-let private cmdVerify (options: CommonOptions) (pipelineHome: string) =
-    let scriptPath = resolvePipelineScript options.Target pipelineHome "verify-pipeline"
-    runPipelineScript scriptPath $"{quote options.Target}"
-
-let private mcpHostForCodesearch (host: string) =
-    match host with
-    | "cursor"
-    | "claude"
-    | "windsurf" -> Some host
-    | _ -> None
-
-let private runCodesearchInstall (target: string) (pipelineHome: string) (detectedHost: string) =
-    let scriptPath =
-        Path.Combine(pipelineHome, "core", "skills", "codesearch-install", "scripts", "install-codesearch.ps1")
-
-    if File.Exists(scriptPath) then
-        log "checking codesearch (semantic search MCP)..."
-
-        let mcpArgs =
-            match mcpHostForCodesearch detectedHost with
-            | Some h -> $" -ConfigureMcp -McpHost {h}"
-            | None -> ""
-
-        let args = $"-Target {quote target} -AddToPath{mcpArgs}"
-
+    let hosts = String.Join(",", resolvedHostNames options)
+    let exitCode =
         try
-            let exitCode = runPipelineScript scriptPath args
-            if exitCode = 0 then
-                ok "codesearch ready"
-            else
-                warn "codesearch install failed (non-fatal) — run 'codesearch-install' skill manually later"
+            runPipelineScript scriptPath $"-Target {quote options.Target} -AgentHost {quote hosts}"
         with ex ->
-            warn $"codesearch install skipped: {ex.Message}"
+            eprintfn "ERROR %s" ex.Message
+            1
+    if exitCode = 0 then
+        0
+    else
+        // N2: say what state the host folders are in and how to recover.
+        eprintfn "WARN host sync failed: .claude/.cursor/.windsurf may lack some tool-made links or copies (nothing made by hand was removed; .agents/ is complete). Recover with: agentic-tool sync --target %s (needs a working pwsh 7), or run agentic-tool update again" (quote options.Target)
+        fail "sync step failed"
+
+/// Registry/footprint/tool checks (Verify.fs, need YAML) first, then the structural script.
+/// Exit 1 when either fails; the script always runs so every problem is listed in one pass.
+let private cmdVerify (options: CommonOptions) (pipelineHome: string) (session: string option) =
+    let checkFails =
+        try
+            Verify.run options.Target
+        with ex ->
+            eprintfn "FAIL verify checks crashed: %s" ex.Message
+            1
+    // `verify --session S` (SC-011): run records against card.json files, in Runs.fs.
+    let sessionFails =
+        match session with
+        | None -> 0
+        | Some name ->
+            try
+                printfn "=== session %s: run records (SC-011) ===" name
+                let findings = Runs.sessionFindings (Runs.sessionDir options.Target name) name DateTime.UtcNow
+                for f in findings do Verify.printFinding f
+                findings |> List.filter (fun f -> f.Severity = Verify.Fail) |> List.length
+            with ex ->
+                eprintfn "FAIL session check crashed: %s" ex.Message
+                1
+    let checkFails = checkFails + sessionFails
+    let scriptPath = resolvePipelineScript options.Target pipelineHome "verify-pipeline"
+    let pwshMissing = not (canRunPipelineScripts ())
+    let scriptExit =
+        if pwshMissing then
+            // Decision 4 after retest 2: say exactly why verify fails without pwsh.
+            eprintfn "FAIL verify fails until pwsh (PowerShell 7) is installed: the structural checks (verify-pipeline.ps1) cannot run, and the host sync cannot refresh .claude/.cursor/.windsurf, so host copies stay as an older sync left them (any host FAIL above is from that). Install pwsh, then run: agentic-tool update"
+            1
+        else
+            runPipelineScript scriptPath $"{quote options.Target}"
+    if checkFails > 0 then
+        if pwshMissing then
+            eprintfn "FAIL: %d check(s) failed; they stay failed until pwsh is installed and agentic-tool update has run" checkFails
+        eprintfn "FAIL: %d registry/footprint/tool check(s) failed (see the checks section above)" checkFails
+        1
+    else
+        scriptExit
+
+let private manifestCodeSearch (target: string) =
+    match Settings.tryParseObject (Path.Combine(target, "pipeline.manifest.json")) with
+    | Some node ->
+        match node["code_search"] with
+        | :? Text.Json.Nodes.JsonObject as cs ->
+            match cs["primary"] with
+            | null -> None
+            | v ->
+                let s = v.GetValue<string>()
+                if List.contains s Recommend.codeSearchBackends then Some s else None
+        | _ -> None
+    | None -> None
+
+let private codeSearchBackend (options: CommonOptions) =
+    options.CodeSearch
+    |> Option.orElse (manifestCodeSearch options.Target)
+    |> Option.defaultValue "serena"
+
+/// Install + wire the code-search MCP for every host. MCP config writes are add-only.
+let private runCodeSearchSetup (options: CommonOptions) (pipelineHome: string) (hosts: string list) =
+    let mcpHosts = hosts |> List.filter (fun h -> h = "cursor" || h = "claude" || h = "windsurf")
+    let backend = codeSearchBackend options
+    let script skill file = Path.Combine(pipelineHome, "core", "skills", skill, "scripts", file)
+    let runScript (path: string) (args: string) (label: string) =
+        if File.Exists(path) then
+            try
+                if runPipelineScript path args = 0 then ok $"{label} ready"
+                else warn $"{label} setup failed (non-fatal) — run the {label}-install skill manually later"
+            with ex ->
+                warn $"{label} setup skipped: {ex.Message}"
+    if options.NoMcp then
+        log "MCP setup skipped (--no-mcp)"
+    else
+        match backend with
+        | "serena" ->
+            let hostList = String.Join(",", mcpHosts)
+            let mcp = if mcpHosts.IsEmpty then "" else $" -ConfigureMcp -Hosts {quote hostList}"
+            runScript (script "serena-install" "install-serena.ps1") $"-Target {quote options.Target}{mcp}" "serena"
+        | "codesearch" ->
+            let path = script "codesearch-install" "install-codesearch.ps1"
+            match mcpHosts with
+            | [] -> runScript path $"-Target {quote options.Target} -AddToPath" "codesearch"
+            | hs ->
+                for h in hs do
+                    runScript path $"-Target {quote options.Target} -AddToPath -ConfigureMcp -McpHost {h}" "codesearch"
+        | "mcp-codebase-search" ->
+            log "mcp-codebase-search: npm install -g @teknologika/mcp-codebase-search && mcp-codebase-ingest --path . --name <project>"
+        | _ -> log "code search MCP: none (default tools only)"
+
+let private isInstalled (target: string) =
+    File.Exists(Path.Combine(target, ".agents", "pipeline.home"))
+    && File.Exists(Path.Combine(target, "pipeline.manifest.json"))
+
+let private registerWorkspace (target: string) (source: string) =
+    try
+        Registry.register target source None |> ignore
+        ok $"registered workspace in {Registry.registryPath ()}"
+    with ex ->
+        warn $"workspace registry: {ex.Message}"
 
 let private cmdInstall (options: CommonOptions) (pipelineHome: string) =
+    safeStart options.Target
     let coreDir = Path.Combine(pipelineHome, "core")
     if not (Directory.Exists(coreDir)) then
         fail $"package core not found at {coreDir}"
+    elif isInstalled options.Target && not options.Force then
+        fail "pipeline already installed here — run 'agentic-tool update' (keeps settings), or 'install --force' to re-initialize"
     else
+        // Existing repos may already have IDE/MCP settings: guard them like update does.
+        let backup = Settings.snapshot options.Target
         minimalScaffold options.Target pipelineHome
-        let detectedHost = projectHosts options.Target pipelineHome options.Host options.Force
-        writeManifestStub options.Target detectedHost options.Force
+        let hosts = projectHosts options.Target pipelineHome options.Host |> List.map hostToString
+        let backend = codeSearchBackend options
+        writeManifestStub options.Target pipelineHome hosts backend options.Force
         updateGitignore options.Target
-        ok $"detected host: {detectedHost}"
-        runCodesearchInstall options.Target pipelineHome detectedHost
-        let integration = SpecKitReady.integrationFromManifest options.Target detectedHost
-        let initExit = SpecKitReady.tryInit options.Target integration
-        if initExit <> 0 then
+        ok $"hosts: {csv (hosts)}"
+        cmdSync options pipelineHome |> ignore
+        runCodeSearchSetup options pipelineHome hosts
+        let integration = SpecKitReady.integrationFromManifest options.Target (List.head (hosts @ [ "cursor" ]))
+        if SpecKitReady.tryInit options.Target integration <> 0 then
             warn "Spec Kit init incomplete — see messages above (cli_missing / init failure)"
-        try
-            Registry.register options.Target "install" None |> ignore
-            ok $"registered workspace in {Registry.registryPath ()}"
-        with ex ->
-            warn $"workspace registry: {ex.Message}"
-        ok "install complete (adapt skill only — run '.agents adapt' to extract catalog)"
-        printNextSteps ()
+        SpecKitReady.ensureIntegrations options.Target hosts
+        for r in Settings.enforce options.Target backup do
+            warn $"restored user setting changed during install: {r}"
+        cmdSync options pipelineHome |> ignore // re-link after Spec Kit wrote its host files
+        registerWorkspace options.Target "install"
+        ok "install complete — run /pipeline-adapt in your IDE to extract the catalog"
+        printNextSteps hosts
         0
 
+/// `update` = refresh an existing install with the newer tool, as `install` + `apply` + `sync`
+/// did before, but settings-safe: snapshot → refresh → restore user values → verify.
+let private cmdUpdate (options: CommonOptions) (pipelineHome: string) =
+    if not (isInstalled options.Target) then
+        fail "no pipeline install found here — run 'agentic-tool install' first"
+    else
+        safeStart options.Target
+        // E3: the home the install was made from, read before minimalScaffold re-homes `.agents/pipeline.home`; its
+        // sources count as tool-made when legacy copies are classified.
+        let previousHome =
+            try
+                let f = Path.Combine(options.Target, ".agents", "pipeline.home")
+                if File.Exists f then Some(File.ReadAllText(f).Trim()) |> Option.filter (fun s -> s <> "") else None
+            with _ -> None
+        let backup = Settings.snapshot options.Target
+        ok $"settings backup: {Path.GetRelativePath(options.Target, backup.Root)} ({backup.Files.Length} file(s))"
+        minimalScaffold options.Target pipelineHome
+        let hosts = projectHosts options.Target pipelineHome options.Host |> List.map hostToString
+        let recommendation = Path.Combine(options.Target, ".agents", "pipeline.recommendation.json")
+        let applyExit =
+            if File.Exists(recommendation) then
+                let overlayFlags: OverlayPreserve.OverlayCliFlags =
+                    { PreserveUser = options.PreserveUser; Force = options.Force }
+                Apply.runApplyWith previousHome options.Target (resolveTargetHome options.Target) None options.Force overlayFlags options.Host
+            else
+                warn "no recommendation yet — skipping catalog apply (run /pipeline-adapt mode=init)"
+                0
+        if applyExit <> 0 then
+            fail "apply step failed — settings backup kept"
+        else
+            let hadRecommendation = File.Exists(recommendation)
+            let freshSpecKit = SpecKitReady.probe options.Target = SpecKitReady.NotInitialized
+            if freshSpecKit then
+                SpecKitReady.tryInit options.Target (List.head (hosts @ [ "cursor" ])) |> ignore
+            SpecKitReady.ensureIntegrations options.Target hosts
+            // apply already syncs packages.yml, but only with a recommendation and an existing .specify/.
+            if freshSpecKit || not hadRecommendation then
+                SpecKitPackages.installFromListBestEffort options.Target pipelineHome
+            runCodeSearchSetup options pipelineHome hosts
+            let restored = Settings.enforce options.Target backup
+            match restored with
+            | [] -> ok "settings preserved (no user values changed)"
+            | items ->
+                warn $"restored {items.Length} user setting(s) the refresh had changed:"
+                for r in items do log r
+            // Explicit CLI intent is applied after the restore.
+            let explicit =
+                [ if options.Host.IsSome then
+                      let arr = Text.Json.Nodes.JsonArray()
+                      for h in hosts do arr.Add(Text.Json.Nodes.JsonValue.Create(h))
+                      yield [ "hosts" ], (arr :> Text.Json.Nodes.JsonNode)
+                      yield [ "host" ], (Text.Json.Nodes.JsonValue.Create(List.head (hosts @ [ "manual" ])) :> Text.Json.Nodes.JsonNode)
+                  match options.CodeSearch with
+                  | Some cs -> yield [ "code_search"; "primary" ], (Text.Json.Nodes.JsonValue.Create(cs) :> Text.Json.Nodes.JsonNode)
+                  | None -> () ]
+            if not explicit.IsEmpty then setManifestValues options.Target explicit
+            let syncExit = cmdSync options pipelineHome
+            registerWorkspace options.Target "update"
+            if syncExit <> 0 then syncExit else cmdVerify options pipelineHome None
+
 let private cmdApply (options: CommonOptions) (pipelineHome: string) =
+    safeStart options.Target
     let home = resolveTargetHome options.Target
     let overlayFlags: OverlayPreserve.OverlayCliFlags =
         { PreserveUser = options.PreserveUser
           Force = options.Force }
-    let exitCode = Apply.runApply options.Target home options.From options.Force overlayFlags
+    let exitCode = Apply.runApply options.Target home options.From options.Force overlayFlags options.Host
     if exitCode <> 0 then
         exitCode
     else
@@ -295,7 +426,7 @@ let private cmdApply (options: CommonOptions) (pipelineHome: string) =
         if syncExit <> 0 then
             syncExit
         else
-            cmdVerify options pipelineHome
+            cmdVerify options pipelineHome None
 
 let private parseDashboardArgs (args: string list) : Dashboard.DashboardOptions =
     let mutable target = Directory.GetCurrentDirectory()
@@ -355,32 +486,133 @@ let private parseDashboardArgs (args: string list) : Dashboard.DashboardOptions 
       ResumeRun = resumeRun
       ResumeInput = resumeInput }
 
+/// `agentic-tool lanes --doc [--write]` (T097, FR-017): print the generated §1 lane catalog and §5 phase flow of
+/// `docs/reference/pipeline-flows.md` from the core lane packages of the catalog home; `--write` rewrites the marked
+/// regions of that file in the catalog (guarded write; refused when the file or a marker is missing). Exit 0, 1 refused.
+let private cmdLaneDoc (args: string list) =
+    let mutable target = Directory.GetCurrentDirectory()
+    let mutable write = false
+    let rec parse (rest: string list) =
+        match rest with
+        | [] -> ()
+        | "--doc" :: tail -> parse tail
+        | "--write" :: tail -> write <- true; parse tail
+        | "--target" :: value :: tail -> target <- normalizePath value; parse tail
+        | other :: _ -> raise (ArgumentException($"unknown lanes --doc arg: {other} (usage: agentic-tool lanes --doc [--write] [--target DIR])"))
+    parse args
+    let catalog = LaneDocs.docCatalog resolveTargetHome target
+    match LaneDocs.generate catalog with
+    | Error e ->
+        eprintfn "ERROR lanes --doc: %s" e
+        1
+    | Ok sections when not write ->
+        Console.Out.Write(LaneDocs.renderDoc sections)
+        0
+    | Ok sections ->
+        let path = LaneDocs.docPath catalog
+        if not (File.Exists path) then
+            eprintfn "ERROR lanes --doc --write: %s is not in the catalog %s; nothing was written (only a catalog checkout carries it)" LaneDocs.docRelPath catalog
+            1
+        else
+            let current = File.ReadAllText path
+            match LaneDocs.replaceRegions current sections with
+            | Error e ->
+                eprintfn "ERROR lanes --doc --write: %s %s; nothing was written (add the start and end markers around the section)" LaneDocs.docRelPath e
+                1
+            | Ok _ when (LaneDocs.drift current sections).IsEmpty ->
+                printfn "OK %s is up to date (drift 0)" LaneDocs.docRelPath
+                0
+            | Ok updated ->
+                PathSafety.withRoot catalog (fun () -> PathSafety.SafeFile.WriteAllText(path, updated))
+                printfn "OK rewrote the generated regions (%s) of %s" (csv (sections |> List.map fst)) LaneDocs.docRelPath
+                0
+
+/// `agentic-tool lanes` — proposal-card data: `lanes[]` ordered by `order` plus `reply_with[]`.
+/// Reads `.agents/registry.json`; without one (not applied yet) it discovers lanes live and says so.
+/// Exit 0 with lanes, 2 when no lane resolves.
+let private cmdLanes (args: string list) =
+    let mutable target = Directory.GetCurrentDirectory()
+    let mutable asJson = false
+    let rec parse (rest: string list) =
+        match rest with
+        | [] -> ()
+        | "--json" :: tail -> asJson <- true; parse tail
+        | "--target" :: value :: tail -> target <- normalizePath value; parse tail
+        | "--write" :: _ -> raise (ArgumentException("--write needs --doc (usage: agentic-tool lanes --doc --write)"))
+        | other :: _ -> raise (ArgumentException($"unknown lanes arg: {other} (usage: agentic-tool lanes [--target DIR] [--json] | lanes --doc [--write] [--target DIR])"))
+    parse args
+    let source, lanes, discoveryErrors = Lanes.loadForTarget target
+    let errors =
+        match source with
+        | Lanes.FromDiscovery -> discoveryErrors
+        | Lanes.FromRegistry ->
+            match Settings.tryParseObject (Lanes.registryPath target) with
+            | Some reg ->
+                match reg["errors"] with
+                | :? Text.Json.Nodes.JsonArray as arr -> arr |> Seq.choose (fun n -> match n with null -> None | n -> Some(n.ToString())) |> Seq.toList
+                | _ -> []
+            | None -> []
+    let root = Text.Json.Nodes.JsonObject()
+    root["source"] <-
+        Text.Json.Nodes.JsonValue.Create(
+            match source with
+            | Lanes.FromRegistry -> ".agents/registry.json"
+            | Lanes.FromDiscovery -> "discovery (no .agents/registry.json; run agentic-tool apply)"
+        )
+    let lanesArr = Text.Json.Nodes.JsonArray()
+    for l in lanes do lanesArr.Add(Roles.laneToJson l)
+    root["lanes"] <- lanesArr
+    let reply = Text.Json.Nodes.JsonArray()
+    for l in lanes do reply.Add(Text.Json.Nodes.JsonValue.Create(l.Lane))
+    root["reply_with"] <- reply
+    let errs = Text.Json.Nodes.JsonArray()
+    for e in errors do errs.Add(Text.Json.Nodes.JsonValue.Create(e))
+    root["errors"] <- errs
+    let json = root.ToJsonString(if asJson then jsonOptions else Text.Json.JsonSerializerOptions())
+    printfn "%s" (if asJson then json else ToonEncode.encodeJsonString json)
+    if lanes.IsEmpty then 2 else 0
+
 let private printHelp () =
     printfn "agentic-tool — universal AI dev pipeline installer."
     printfn ""
-    printfn "Usage:"
-    printfn "  agentic-tool install [--target DIR] [--host auto|cursor|claude|windsurf|codex|all|manual] [--force]"
-    printfn "  agentic-tool apply   [--target DIR] [--from recommendation.json] [--force]"
-    printfn "                       [--preserve-user | --discard-user]"
-    printfn "  agentic-tool sync    [--target DIR] [--host ...]"
-    printfn "  agentic-tool verify  [--target DIR]"
-    printfn "  agentic-tool dashboard [--target DIR] [--port N] [--register PATH] [--smoke] [--generate-only] [--serve]"
-    printfn "                         [--detail DIR] [--resume-run ID] [--resume-input key=value]"
-    printfn "  agentic-tool speckit-packages list|install|update [--target DIR] [--file PATH] [--id ID]"
-    printfn "  agentic-tool checkpoint <command> <session> [args...]"
-    printfn "  agentic-tool toon encode [--file PATH | --stdin] [--stats]"
-    printfn "  agentic-tool version"
+    printfn "Usage: agentic-tool <command> [options]"
     printfn ""
-    printfn "Catalog lives in the tool package. apply preserves user-created skills, agents, hooks, and rules by default."
-    printfn "Before overwriting, apply lists non-catalog overlays and asks [Y/n] (TTY); non-interactive defaults to preserve."
-    printfn "  --preserve-user   keep user overlays (default)"
-    printfn "  --discard-user    allow catalog to overwrite colliding user overlays"
-    printfn "  --force           overwrite .hand-added collisions when discarding / taking catalog"
-    printfn "speckit-packages: merge-only sync from speckit-tools/packages.yml (never prunes unlisted packages)."
-    printfn "Dashboard: hub + workspace detail/sessions/workflow resume. Default writes HTML (use --serve to host)."
+    printfn "Commands:"
+    for c in Help.commands do
+        printfn "  %-17s %s" c.Name c.Summary
+    printfn "  %-17s %s" "examples" "Common end-to-end workflows."
+    printfn "  %-17s %s" "help <command>" "Options + examples for one command (same as: <command> --help)."
+    printfn ""
+    printfn "Quick examples:"
+    printfn "  agentic-tool install --host cursor,claude      # first setup (then /pipeline-adapt mode=init in the IDE)"
+    printfn "  agentic-tool update                            # after a tool upgrade — keeps your settings"
+    printfn "  agentic-tool update --host cursor,claude       # add an IDE (relative links into .agents/)"
+    printfn "  agentic-tool recommend --list                  # valid packs / features / agents"
+    printfn "  agentic-tool verify                            # health check"
+    printfn ""
+    printfn "More: agentic-tool examples | agentic-tool help update | docs/reference/cli.md"
 
-[<EntryPoint>]
-let main argv =
+let private wantsHelp (args: string list) =
+    args |> List.exists (fun a -> a = "--help" || a = "-h")
+
+let private mainWith (argv: string array) : int =
+    // P1: every write the tool makes through PathSafety is journaled (per-user state), so the protected-area check at
+    // `step done` can tell the tool's own writes from an agent's.
+    Protected.install ()
+    // Hooks run on every host tool call: no catalog lookup before them, and they never throw (T046).
+    match argv |> Array.toList with
+    | "hook" :: rest when not (wantsHelp rest) -> Hooks.runCli rest
+    | _ ->
+    // Without --target a verb works on the nearest project above the current directory (like the hooks): the
+    // root becomes the default `--target`. The working directory is left alone, so relative path arguments
+    // keep resolving against the caller's directory.
+    let argv = Runs.withDefaultTarget (Directory.GetCurrentDirectory()) (argv |> Array.toList) |> List.toArray
+    // Path safety (one rule for every write): the project root of this command guards every file operation.
+    let projectRoot =
+        match argv |> Array.tryFindIndex (fun a -> a = "--target") with
+        | Some i when i + 1 < argv.Length -> Path.GetFullPath argv[i + 1]
+        | _ -> Runs.projectRootFrom (Directory.GetCurrentDirectory()) |> Option.defaultValue (Directory.GetCurrentDirectory())
+    (try PathSafety.setRoot projectRoot with _ -> ())
     try
         let pipelineHome = resolvePipelineHome ()
 
@@ -388,30 +620,94 @@ let main argv =
         | [] ->
             printHelp ()
             0
-        | ("-h" | "--help" | "help") :: _ ->
+        | ("-h" | "--help") :: _
+        | [ "help" ] ->
             printHelp ()
             0
+        | "help" :: name :: _
+        | name :: ("--help" | "-h") :: _ when name <> "help" && (Help.tryFind name).IsSome ->
+            match Help.tryFind name with
+            | Some c ->
+                Help.printCommand c
+                0
+            | None -> fail $"no help for '{name}' (try: agentic-tool help)"
+        | "help" :: name :: _ -> fail $"unknown command: {name} (try: agentic-tool help)"
+        | "examples" :: _ ->
+            Help.printScenarios ()
+            0
+        | name :: rest when wantsHelp rest && (Help.tryFind name).IsSome && name <> "speckit-packages" ->
+            Help.tryFind name |> Option.iter Help.printCommand
+            0
+        // P1: pwsh and `specify` write protected files too; what changed while an installer command ran is journaled.
         | "install" :: rest ->
             let options = parseCommonOptions (rest |> List.toArray)
-            cmdInstall options pipelineHome
+            Protected.recordAround options.Target (fun () -> cmdInstall options pipelineHome)
+        | "update" :: rest ->
+            let options = parseCommonOptions (rest |> List.toArray)
+            Protected.recordAround options.Target (fun () -> cmdUpdate options pipelineHome)
+        | "recommend" :: rest ->
+            Recommend.run pipelineHome rest
         | "apply" :: rest ->
             let options = parseCommonOptions (rest |> List.toArray)
-            cmdApply options pipelineHome
+            Protected.recordAround options.Target (fun () -> cmdApply options pipelineHome)
         | "sync" :: rest ->
             let options = parseCommonOptions (rest |> List.toArray)
-            cmdSync options pipelineHome
+            Protected.recordAround options.Target (fun () -> cmdSync options pipelineHome)
         | "verify" :: rest ->
-            let options = parseCommonOptions (rest |> List.toArray)
+            // `--session S` is verify's own flag; everything else is a common option.
+            let rec split (xs: string list) (kept: string list) (session: string option) =
+                match xs with
+                | [] -> List.rev kept, session
+                | "--session" :: v :: tail -> split tail kept (Some v)
+                | [ "--session" ] -> raise (ArgumentException("missing value for --session"))
+                | x :: tail -> split tail (x :: kept) session
+            let common, session = split rest [] None
+            let options = parseCommonOptions (common |> List.toArray)
             let readiness = SpecKitReady.probe options.Target
             printfn "Spec Kit readiness: %s" (SpecKitReady.label readiness)
-            cmdVerify options pipelineHome
+            cmdVerify options pipelineHome session
         | "dashboard" :: rest ->
             let opts = parseDashboardArgs rest
             Dashboard.run opts pipelineHome
         | "speckit-packages" :: rest ->
             SpecKitPackages.run pipelineHome rest
+        | "lanes" :: rest when List.contains "--doc" rest ->
+            cmdLaneDoc rest
+        | "lanes" :: rest ->
+            cmdLanes rest
+        | "tools" :: rest ->
+            Tools.runCli rest
         | "checkpoint" :: rest ->
             Checkpoint.run rest
+        | "runs" :: rest when List.contains "--report" rest ->
+            // Report.fs compiles after Runs.fs, so the flag is routed here rather than inside Runs.runCli.
+            Report.runCli (rest |> List.filter (fun a -> a <> "--report"))
+        | "runs" :: rest ->
+            Runs.runCliWith Steps.runOrder rest
+        | "step" :: rest ->
+            Steps.runCli rest
+        | "workspace" :: rest ->
+            Workspace.runCli rest
+        | "skills" :: rest ->
+            // Like the other target verbs: without --target use the project above the current directory.
+            let rest =
+                if List.contains "--target" rest then
+                    rest
+                else
+                    match Runs.projectRootFrom (Directory.GetCurrentDirectory()) with
+                    | Some root -> rest @ [ "--target"; root ]
+                    | None -> rest
+            // D9: skills add/bind/remove end with the same host sync apply runs, so a user_command skill is
+            // linked into .claude/skills, .cursor/skills at once.
+            let sync (target: string) =
+                let options =
+                    { Target = target; Host = None; Force = false; From = None; PreserveUser = None; CodeSearch = None; NoMcp = true }
+                try
+                    cmdSync options pipelineHome
+                with ex ->
+                    eprintfn "WARN host sync failed (%s); run: agentic-tool sync --target %s" ex.Message (quote target)
+                    1
+            SkillsCli.runCli sync rest
         | "toon" :: "encode" :: rest ->
             ToonEncode.runEncode rest
         | "version" :: _ ->
@@ -422,9 +718,17 @@ let main argv =
                 printfn "unknown"
             0
         | command :: _ ->
-            fail $"unknown command: {command} (try: install | apply | sync | verify | dashboard | speckit-packages | checkpoint | toon | version)"
+            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | toon | version)"
     with
+    | PathSafety.UnsafePath msg -> fail msg
     | :? ArgumentException as ex -> fail ex.Message
     | :? InvalidOperationException as ex -> fail ex.Message
     | :? FileNotFoundException as ex -> fail ex.Message
     | ex -> fail ex.Message
+
+[<EntryPoint>]
+let main argv =
+    // AGENTIC_TOOL_TIMING=1: the whole command's time since process start, on stderr (off by default). Not for the
+    // hooks, whose stderr is the host's block message.
+    let isHook = argv.Length > 0 && argv[0] = "hook"
+    try mainWith argv finally (if not isHook then Timing.total "process")

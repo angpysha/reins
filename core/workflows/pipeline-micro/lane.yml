@@ -1,0 +1,13 @@
+lane: micro
+workflow: pipeline-micro
+when: "One-file or trivial chore; no API, data, infra or auth change"
+cost_rank: 20
+risks_if_wrong: "Hidden design impact ships without a plan or tester pass"
+delivers_code: true
+order: 20
+# estimates, not yet tuned from run metrics
+budgets:
+  orchestrator_tokens: 20000
+  brief_tokens: 1000
+  handoff_tokens: 800
+  artifact_lines: { spec: 60, code: 150 }

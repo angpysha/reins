@@ -17,6 +17,10 @@ Active feature pointer: `.specify/feature.json` → `013-speckit-design-context`
 | 011 | `011-speckit-tasks-beads` | Beads-first tasks presets (`br` graph, render, grill, implement sync) | Implementing |
 | 012 | `012-preserve-user-overlays` | Preserve user skills/agents/hooks across tool update | Implementing |
 | 013 | `013-speckit-design-context` | Spec Kit extension: architecture scan, ADRs/RFCs, readonly critique hooks | Implementing |
+| 014 | `014-dynamic-agent-dispatch` | Discovered lanes, role registry, engine-driven step cards, isolated agent briefs | Draft |
+| 015 | _(no directory yet)_ `lean-spec-kit` | Smaller Spec Kit artifacts (volume, per 014 FR-050) | Planned |
+| 016 | `016-session-memory` | Typed memory from session/run handoffs; recall before asking the human | Draft |
+| 017 | `017-local-review` | Local PR-style agent–human review in its own session; verdict gates the lane | Draft |
 
 Constitution: `.specify/memory/constitution.md`
 

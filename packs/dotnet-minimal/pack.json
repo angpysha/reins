@@ -4,7 +4,6 @@
   "signals": ["*.csproj", "*.slnx", "*.sln", "Minimal API", "xUnit"],
   "rules": ["dotnet-code-style", "minimal-api-migration"],
   "skills": ["dotnet-format", "dotnet-unit-tests", "dotnet-dotgraph"],
-  "agent_overlays": ["developer"],
   "optional_features": {
     "native-aot": {
       "signals": ["Native AOT", "PublishAot", "TrimMode"],
@@ -15,7 +14,7 @@
   "manifest_defaults": {
     "build": { "command": "dotnet build --configuration Release --verbosity minimal" },
     "test": {
-      "command": "pwsh .cursor/skills/dotnet-unit-tests/scripts/dotnet-unit-tests.ps1",
+      "command": "pwsh .agents/skills/dotnet-unit-tests/scripts/dotnet-unit-tests.ps1",
       "filter": "",
       "results": {
         "directory": "TestResults",

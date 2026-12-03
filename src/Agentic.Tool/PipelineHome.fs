@@ -7,6 +7,9 @@ open System.Runtime.InteropServices
 
 let jsonOptions = System.Text.Json.JsonSerializerOptions(WriteIndented = true)
 
+let csv (items: string seq) = String.Join(", ", items)
+let bars (items: string seq) = String.Join(" | ", items)
+
 let normalizePath (path: string) =
     Path.GetFullPath(path)
 
@@ -82,7 +85,7 @@ let private commandExists (name: string) =
                 false
         )
     else
-        runProcess "sh" $"-c \"command -v {name}\"" = 0
+        runProcess "sh" $"-c \"command -v {name} >/dev/null 2>&1\"" = 0
 
 let private shellForScript (scriptPath: string) =
     if commandExists "pwsh" then
@@ -91,6 +94,9 @@ let private shellForScript (scriptPath: string) =
         "powershell", $"-NoProfile -File {quote scriptPath}"
     else
         raise (InvalidOperationException("PowerShell Core (pwsh) is required. Install: https://aka.ms/powershell"))
+
+/// True when a PowerShell to run the pipeline scripts (`sync-to-host`) is on PATH.
+let canRunPipelineScripts () = commandExists "pwsh" || commandExists "powershell"
 
 /// Resolve `sync-to-host` / `verify-pipeline` (base name, no extension).
 let resolvePipelineScript (target: string) (pipelineHome: string) (baseName: string) =
@@ -113,20 +119,36 @@ let copyFileIfExists (sourcePath: string) (targetPath: string) =
     if File.Exists(sourcePath) then
         let targetDir = Path.GetDirectoryName(targetPath)
         if not (String.IsNullOrWhiteSpace(targetDir)) then
-            Directory.CreateDirectory(targetDir) |> ignore
-        File.Copy(sourcePath, targetPath, true)
+            PathSafety.SafeDir.CreateDirectory(targetDir) |> ignore
+        PathSafety.SafeFile.Copy(sourcePath, targetPath, true)
 
 let rec recCopyDirectory (sourceDir: string) (targetDir: string) =
     if not (Directory.Exists(sourceDir)) then
         ()
     else
-        Directory.CreateDirectory(targetDir) |> ignore
+        PathSafety.SafeDir.CreateDirectory(targetDir) |> ignore
         for file in Directory.GetFiles(sourceDir) do
             let fileName = Path.GetFileName(file)
-            File.Copy(file, Path.Combine(targetDir, fileName), true)
+            PathSafety.SafeFile.Copy(file, Path.Combine(targetDir, fileName), true)
         for directory in Directory.GetDirectories(sourceDir) do
             let dirName = Path.GetFileName(directory)
             recCopyDirectory directory (Path.Combine(targetDir, dirName))
 
 let ensureDir (path: string) =
-    Directory.CreateDirectory(path) |> ignore
+    PathSafety.SafeDir.CreateDirectory(path) |> ignore
+
+/// N2: true when the host sync can run for `target` now: PowerShell is on PATH and the catalog's
+/// `sync-to-host.ps1 -Check` (a dry run, no writes) exits 0. Nothing destructive happens in a host folder otherwise.
+/// Memoised per target and host list for one process.
+let private syncChecks = Collections.Concurrent.ConcurrentDictionary<string, bool>()
+
+let syncCanRun (pipelineHome: string) (target: string) (hosts: string list) : bool =
+    let hostCsv = String.Join(",", hosts)
+    syncChecks.GetOrAdd(
+        target + "|" + hostCsv,
+        fun _ ->
+            canRunPipelineScripts ()
+            && (let script = Path.Combine(pipelineHome, "scripts", "sync-to-host" + scriptExtension ())
+                File.Exists script
+                && (try runPipelineScript script $"-Target {quote target} -AgentHost {quote hostCsv} -Check" = 0 with _ -> false))
+    )

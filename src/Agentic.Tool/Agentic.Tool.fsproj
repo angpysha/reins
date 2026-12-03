@@ -10,7 +10,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>agentic-tool</ToolCommandName>
     <PackageId>Agentic.Tool</PackageId>
-    <Version>0.9.0-local</Version>
+    <Version>0.11.1-local</Version>
     <Authors>ai-dev-pipeline</Authors>
     <Description>Universal AI dev pipeline installer CLI.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -18,23 +18,57 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="Timing.fs" />
+    <Compile Include="PathSafety.fs" />
     <Compile Include="PipelineHome.fs" />
     <Compile Include="HostDetect.fs" />
+    <Compile Include="HostAdapters.fs" />
     <Compile Include="HostProject.fs" />
+    <Compile Include="Settings.fs" />
+    <Compile Include="Lanes.fs" />
+    <Compile Include="History.fs" />
+    <Compile Include="SkillMeta.fs" />
+    <Compile Include="Roles.fs" />
+    <Compile Include="Placement.fs" />
+    <Compile Include="ModuleIndex.fs" />
+    <Compile Include="Vendored.fs" />
+    <Compile Include="Recommend.fs" />
     <Compile Include="Registry.fs" />
     <Compile Include="SpecKitReady.fs" />
     <Compile Include="SpecKitPackages.fs" />
+    <Compile Include="Footprint.fs" />
+    <Compile Include="Tools.fs" />
+    <Compile Include="Budget.fs" />
+    <Compile Include="HandoffRules.fs" />
+    <Compile Include="RunState.fs" />
+    <Compile Include="Escalation.fs" />
+    <Compile Include="Journal.fs" />
+    <Compile Include="LaneDocs.fs" />
+    <Compile Include="LaneOverlays.fs" />
+    <Compile Include="Verify.fs" />
+    <Compile Include="RunGuard.fs" />
     <Compile Include="OverlayPreserve.fs" />
+    <Compile Include="OverlayMigrate.fs" />
+    <Compile Include="LegacyCleanup.fs" />
     <Compile Include="Apply.fs" />
+    <Compile Include="SkillsCli.fs" />
     <Compile Include="Dashboard.fs" />
     <Compile Include="ToonEncode.fs" />
     <Compile Include="Checkpoint.fs" />
+    <Compile Include="Runs.fs" />
+    <Compile Include="Protected.fs" />
+    <Compile Include="Workspace.fs" />
+    <Compile Include="Steps.fs" />
+    <Compile Include="Hooks.fs" />
+    <Compile Include="Report.fs" />
+    <Compile Include="Help.fs" />
     <Compile Include="Program.fs" />
     <None Include="../../README.md" Pack="true" PackagePath="\" Link="README.md" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="ToonEncoder" Version="2.0.0" />
+    <PackageReference Include="YamlDotNet" Version="16.3.0" />
   </ItemGroup>
 
   <!-- Ship full catalog inside tool package (not copied to target on install) -->
@@ -46,4 +80,11 @@
     <Content Include="../../pipeline.manifest.template.json" Link="pipeline.manifest.template.json" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="pipeline.manifest.template.json" />
     <Content Include="../../VERSION" Link="VERSION" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="VERSION" />
   </ItemGroup>
+
+  <!-- E12: the catalog copy in the output folder holds exactly the current catalog. PreserveNewest never removes what
+       the catalog dropped (empty folders stayed behind and an install from that home created them), so the copied
+       folders are removed right before the content copy, which then writes them afresh (a few hundred files). -->
+  <Target Name="RemoveStaleCatalogCopy" BeforeTargets="_CopyOutOfDateSourceItemsToOutputDirectory" Condition="'$(OutDir)' != ''">
+    <RemoveDir Directories="$(OutDir)core;$(OutDir)packs;$(OutDir)scripts;$(OutDir)speckit-tools" />
+  </Target>
 </Project>

@@ -18,4 +18,4 @@ agentic-tool speckit-packages install --id grill-tasks
 3. Optional grill prompt → if risk → warn + recommend
 4. Accept → mutate `br` first → re-render; decline → note risks, continue
 
-Uses existing **grilling** / **grill-with-docs** skills — this preset only mandates when/how.
+Uses existing **grilling** / **spec-grilling** skills — this preset only mandates when/how.

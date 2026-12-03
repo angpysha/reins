@@ -1,7 +1,7 @@
 # AI Dev Pipeline
 
 A universal, reusable, **agent-orchestrated SDLC pipeline**. Drop it into any repo, run a
-one-time adapt step, and get a hub-and-spoke set of specialist AI agents that take work from
+one-time `/pipeline-adapt` step, and get a hub-and-spoke set of specialist AI agents that take work from
 intake → requirements → design → planning → implementation → testing → review → PR, with
 human review gates at every phase.
 
@@ -20,9 +20,10 @@ Every phase drives the matching `/speckit.*` command and the `spec.md` → `plan
 ai-dev-pipeline/
 ├── bin/agentic-tool.ps1             # installer CLI (pwsh wrapper)
 ├── core/                            # universal pipeline (synced into a repo's .agents/)
-│   ├── SKILL.md                     # `.agents adapt` skill
+│   ├── SKILL.md                     # legacy pointer → skills/pipeline-adapt
 │   ├── agents/                      # 9 genericized agent personas
-│   ├── skills/sdlc-orchestrator/    # coordinator playbook + gates + templates
+│   ├── skills/pipeline-adapt/       # native /pipeline-adapt skill (strict parameters)
+│   ├── skills/sdlc-orchestrator/    # thin entry skill (starts a run); gates in skills/sdlc-gates, templates in role modules
 │   ├── skills/spec-kit/             # GitHub Spec Kit — SDD backbone (/speckit.*)
 │   ├── skills/checkpoint/           # local session memory (_code_agent/)
 │   ├── rules/                       # universal rules (spec-kit, beads, human-review, DoR, DoD)
@@ -43,14 +44,14 @@ Requires **PowerShell Core** (`pwsh`) and **.NET 10 SDK**.
 
 ### 1. Build & install the tool (this repo — developers)
 
-Package version: `VERSION` (catalog, e.g. `0.9.0`) + NuGet `Version` in
-`src/Agentic.Tool/Agentic.Tool.fsproj` (e.g. `0.9.0-local`).
+Package version: `VERSION` (catalog, e.g. `0.10.0`) + NuGet `Version` in
+`src/Agentic.Tool/Agentic.Tool.fsproj` (e.g. `0.10.0-local`).
 
 ```powershell
 # From ai-dev-pipeline repo root
 pwsh ./scripts/build.ps1              # build + pack → ./artifacts/Agentic.Tool.*.nupkg
 pwsh ./scripts/install-local.ps1      # uninstall old global tool, install from ./artifacts
-agentic-tool version                  # expect catalog VERSION (e.g. 0.9.0)
+agentic-tool version                  # expect catalog VERSION (e.g. 0.10.0)
 ```
 
 Or combined:
@@ -59,64 +60,48 @@ Or combined:
 pwsh ./scripts/build-tool.ps1 -Pack -Install
 ```
 
-### 2. Scaffold a target repository
+### 2. Scaffold a target repository (initial install)
 
-```powershell
-cd /path/to/your-project
-agentic-tool install --host cursor   # or: auto | claude | manual
-```
-
-Creates `.agents/`, `_code_agent/`, `docs/sdlc/`, `pipeline.manifest.json` (`status: needs_adapt`).
-
-### 2.5. Install Spec Kit (SDD backbone)
-
-The pipeline drives **[GitHub Spec Kit](https://github.github.com/spec-kit/)**. Install the
-`specify` CLI once (needs **uv** + Python 3.11+), then initialize it in the repo:
+Prerequisites on the machine: **uv** (for Spec Kit and Serena) and the Spec Kit CLI:
 
 ```bash
 uv tool install specify-cli --from git+https://github.com/github/spec-kit.git
-specify init . --integration cursor          # --script ps on Windows; --ignore-agent-tools offline
 ```
 
-This adds the `/speckit.*` slash commands and `.specify/`. `adapt` also reminds you to do
-this (Step 4.5) and seeds `/speckit.constitution` from `PROJECT.md`. If Spec Kit can't be
-installed, set `spec_kit.enabled: false` — the pipeline runs in **SPEC-KIT DEGRADED** mode
-(hand-written SDLC docs, same gates).
+Without `specify`, the pipeline runs in **SPEC-KIT DEGRADED** mode (`spec_kit.enabled: false`).
 
-### 3. Adapt to the project stack
+```powershell
+cd /path/to/your-project
+agentic-tool install --host claude,cursor   # one or more hosts (lanes run on claude); or: auto | all | manual
+```
 
-In your agent host (Cursor, Claude, etc.):
+Creates `.agents/` (single source of truth), relative symlinks from every IDE folder into it
+(`.cursor/skills/x -> ../../.agents/skills/x`, same for `.claude/`), `_code_agent/`,
+`docs/sdlc/`, `pipeline.manifest.json` (`status: needs_adapt`), initializes Spec Kit with one
+integration per IDE, and installs **Serena** as the code-search MCP (add-only MCP entries;
+`--code-search codesearch|mcp-codebase-search|none` to choose another backend, `--no-mcp` to skip).
+
+### 3. Adapt to the project stack (native skill)
+
+In Cursor or Claude Code:
 
 ```text
-Run .agents adapt
+/pipeline-adapt mode=init
 ```
 
-**What adapt does** (see [core/SKILL.md](core/SKILL.md)):
+Strict `key=value` parameters (`mode`, `hosts`, `packs`, `features`, `code_search`, `lane`,
+`yes`); every mechanical step is a CLI call:
 
 | Step | Action |
 |------|--------|
 | 0 | **project-intake** — ensure `PROJECT.md` (Vision + Stack) on greenfield |
-| 1 | **code-search** — semantic MCP (codesearch) → default tools |
-| 2 | `stack-selector` — uses MCP + graph + `PROJECT.md` → recommendation |
+| 1 | **code-search** — Serena MCP → codesearch / mcp-codebase-search → Grep/Glob/Read |
+| 2 | stack-selector scoring against `agentic-tool recommend --list` |
 | 3 | **Human confirm** packs, agents, features |
-| 4 | `agentic-tool apply` — extract agents, skills, rules into `.agents/` |
-| 4.5 | **Spec Kit init** — `specify init . --integration cursor` + `/speckit.constitution` from `PROJECT.md` |
-| 5 | `agentic-tool sync` + `agentic-tool verify` — project to host (`.cursor/`, etc.) |
+| 4 | `agentic-tool recommend …` — strictly validated recommendation |
+| 5 | `agentic-tool update` — apply, Spec Kit, MCP, links, verify |
 
-**Re-adapt** after stack or catalog changes:
-
-```text
-Run .agents adapt --update
-```
-
-Or run the mechanical steps yourself:
-
-```powershell
-# confirm .agents/pipeline.recommendation.json
-agentic-tool apply --target .
-agentic-tool sync --target . --host auto
-agentic-tool verify --target .
-```
+Stack or `PROJECT.md` changed later: `/pipeline-adapt mode=update`.
 
 ### 4. Run the pipeline
 
@@ -134,45 +119,70 @@ After pulling a new `ai-dev-pipeline` (or bumping `VERSION` / fsproj):
 ```powershell
 cd /path/to/ai-dev-pipeline
 pwsh ./scripts/install-local.ps1   # rebuilds, packs, reinstalls global agentic-tool
-agentic-tool version               # should match VERSION (e.g. 0.9.0)
+agentic-tool version               # should match VERSION (e.g. 0.10.0)
 ```
 
 ### Update a client / target repo (after tool upgrade)
 
-When a newer `agentic-tool` is on the machine, refresh **each** older target repo so
-`.agents/`, host projections (`.cursor/`), and `pipeline-*` workflows match the catalog:
-
 ```bash
-# 1) Confirm the global tool
-agentic-tool version
-
-# 2) In each client project root
 cd /path/to/your-project
-agentic-tool apply --target .
-agentic-tool sync --target . --host auto
-agentic-tool verify --target .
-
-# 3) Optional: multi-workspace hub
-agentic-tool dashboard --smoke
-# or: agentic-tool dashboard --detail .
+agentic-tool update
 ```
 
-What this does:
+`update` re-runs the installer steps **without losing anything you configured**:
 
-| Step | Effect |
-|------|--------|
-| `apply` | Refresh package-owned skills/agents/rules; install/register `pipeline-*` workflows; set `catalog_version`; **preserve** hand-added skills |
-| `sync` | Project `.agents/` → host (e.g. `.cursor/skills`, `.cursor/agents`) |
-| `verify` | Structure + Spec Kit readiness; warn if `catalog_version` still lags |
+| Kept | How |
+|------|-----|
+| `pipeline.manifest.json` values (PR, tracker, test filter, `*_extra`, `agents_disable`, `features`, custom keys) | merge, not rebuild; only tool-owned keys change |
+| IDE / MCP settings (`.mcp.json`, `.cursor/mcp.json`, `.claude/settings*.json`, hooks) | backup in `.agents/.backup/<ts>/`; any changed/removed user value is restored and reported |
+| Your skills, agents, rules, hooks | detected + stashed + restored; `## local overlay` sections in agents survive |
+| Host-only content (Spec Kit `speckit-*`, your links) | never touched by sync |
 
-Do **not** re-run `specify init` unless Spec Kit / `.specify/` is missing. Re-adapt
-(`Run .agents adapt --update`) only when stack, packs, or `PROJECT.md` change — not for
-every tool bump. Prefer **`br`** over `bd` for beads issue tracking.
+Then refreshes catalog skills/agents/rules, Spec Kit integrations per IDE, code-search MCP,
+relative links, and runs `verify`. `--host cursor,claude` / `--code-search B` change those
+settings explicitly. Details: [docs/install.md](docs/install.md#update-after-a-tool-upgrade).
 
-If a hand-added skill **name** collides with a catalog skill: apply stops until you rename
-or re-run with `--force`.
+---
 
-Details: [docs/install.md](docs/install.md) (Catalog refresh).
+## Command examples
+
+Every command prints its own options and examples:
+
+```bash
+agentic-tool help                 # all commands + quick examples
+agentic-tool help update          # one command (same as: agentic-tool update --help)
+agentic-tool examples             # end-to-end workflows
+```
+
+Most common:
+
+```bash
+# first setup in a repo (Cursor + Claude Code), then /pipeline-adapt mode=init in the IDE
+agentic-tool install --host cursor,claude
+
+# after upgrading agentic-tool — keeps manifest values, MCP/IDE settings, your skills/agents/hooks
+agentic-tool update
+
+# add an IDE / switch code search backend
+agentic-tool update --host cursor,claude,windsurf
+agentic-tool update --code-search codesearch
+
+# scripted adapt: list valid values, write a validated recommendation, apply it
+agentic-tool recommend --list
+agentic-tool recommend --packs dotnet-minimal,postgres-ef --features dotnet-minimal:native-aot --hosts cursor,claude --confidence high
+agentic-tool update
+
+# health check, re-link IDE folders, multi-repo hub
+agentic-tool verify
+agentic-tool sync --host claude
+agentic-tool dashboard --smoke
+
+# Spec Kit packages, session resume
+agentic-tool speckit-packages install --id spec-branch
+agentic-tool checkpoint resume rate-limit
+```
+
+Full reference (generated from the CLI help): [docs/reference/cli.md](docs/reference/cli.md).
 
 ---
 
@@ -184,29 +194,26 @@ Details: [docs/install.md](docs/install.md) (Catalog refresh).
 | Install global tool | `pwsh ./scripts/install-local.ps1` |
 | Build + pack + install | `pwsh ./scripts/build-tool.ps1 -Pack -Install` |
 | Run tool from source (no install) | `pwsh ./bin/agentic-tool.ps1 install --target .` |
-| Adapt skill | `Run .agents adapt` in agent |
-| Re-adapt | `Run .agents adapt --update` |
-| Apply recommendation | `agentic-tool apply` |
-| Refresh catalog after tool upgrade | `agentic-tool apply` → `sync` → `verify` |
-| Sync to Cursor/Claude | `agentic-tool sync --host auto` |
+| Initial install in a repo | `agentic-tool install --host cursor,claude` |
+| Adapt (in IDE) | `/pipeline-adapt mode=init` |
+| Write recommendation (strict) | `agentic-tool recommend --packs … ` |
+| Refresh after tool upgrade | `agentic-tool update` |
+| Re-link IDE folders | `agentic-tool sync --host cursor,claude` |
+| Command help / examples | `agentic-tool help <command>` · `agentic-tool examples` |
+| Regenerate CLI docs (after editing `Help.fs`) | `pwsh ./scripts/gen-cli-docs.ps1` |
 
 Package version is read from `src/Agentic.Tool/Agentic.Tool.fsproj` (`Version` property).
 Output: `artifacts/Agentic.Tool.{version}.nupkg`.
 
 ---
 
-## Legacy quick start (local wrapper, no global install)
+## Quick start without global install
 
 ```bash
-pwsh /path/to/ai-dev-pipeline/bin/agentic-tool.ps1 install --target . --host cursor
-Run .agents adapt
+pwsh /path/to/ai-dev-pipeline/bin/agentic-tool.ps1 install --target . --host cursor,claude
+/pipeline-adapt mode=init
 Run SDLC for: your feature
 ```
-
-`install` scaffolds `.agents/`, `_code_agent/`, `docs/sdlc/`, writes a
-`pipeline.manifest.json` stub (`status: needs_adapt`), and syncs the host projection.
-`.agents adapt` detects the stack, applies packs, sets build/test commands, archives
-unused agents, and flips the manifest to `status: ready`.
 
 ## The 10-phase pipeline
 
@@ -225,12 +232,73 @@ unused agents, and flips the manifest to `status: ready`.
 | 10 | Closeout & PR | coordinator | — |
 
 The **constitution** (`/speckit.constitution`, seeded from `PROJECT.md`) is created during
-adapt and enforced across all phases.
+`/pipeline-adapt` and enforced across all phases.
 
 **Lanes:** Spike (explore), Micro (one-file), Short, Fast (bugs), Full (features). The
 coordinator picks the cheapest safe lane and warns if you force a heavier one.
 
+### How a lane runs
+
+Every lane is a list of **agent steps** and human **gates**. The orchestrator only runs a loop:
+
+```text
+agentic-tool step next   →  one card per step (role, agent, brief)  →  isolated agent run  →  handoff.json
+agentic-tool step done   →  checks the handoff (outputs, files, size)  →  next step, or the gate question to you
+```
+
+| Lane | Steps |
+|------|-------|
+| spike | specify-ready → specify → review-spec |
+| micro | … implement → review-impl → verify → closeout |
+| short, fast, full | implement fans out over the planner's `parallel_tasks` (3 at a time; overlapping files run one after the other) → `test` → converge loop (review, fix, re-review, max 3) → escalation gate only if findings remain |
+| full only | security check (only when the plan says it touches security) with its gate, `docs` |
+
+Every code lane ends with `closeout` (tracker, PR) **after** the last human gate. Budgets per lane are estimates.
+
+At a gate you answer in the chat with **just the word**: `approve` or `reject` (also `Approve.`, `yes`, `ok`, `lgtm`, `так`, `схвалюю`; `no`, `ні`, `відхиляю`), optionally with the gate id or session (`20261126-x review-final approve`). A sentence, a question or a negation records nothing, and a message that is not an answer withdraws an answer you gave before; each message gets one line saying what was recorded. On Claude Code the prompt hook records your answer and `step done --verdict` is refused without it; a run starts only with the agentic-tool hooks in `.claude/settings.json` (`agentic-tool apply` reinstalls them). Extra words per option go into `"orchestration": { "gate_words": { "approve": ["looks good"] } }` in `pipeline.manifest.json` (exact words too, read when the run starts); other hosts record the verdict unattested.
+
+Files a build tool generates while a task runs (lock files, `dist/`) go into `"orchestration": { "generated_files": ["web/package-lock.json"] }`: they are never counted as outside the task's declared files. If a task is refused for a file **you** changed meanwhile, run `agentic-tool step next <session> --retry <key>` in a terminal (add `--accept-protected` when what you changed is protected, such as the manifest). No agent step may change the protected areas (`.git/` hooks and config, `.specify/`, `.agents/`, the `.claude/` projection, the manifest); such a change refuses the step. If you changed a protected file yourself between steps and the next card is refused for it, run `agentic-tool step next <session> --accept-protected` in a terminal. To end an abandoned session, run `agentic-tool step close <session>` in a terminal; the Bash guard of the project stays on until every started run is completed or closed (`step next <session> --spec …` later restarts the session). Do not move or copy the project folder while a run is in progress: the run lock is kept per project path (move it back to continue). `apply`/`update` add `.specify/workflows/runs/` and `.claude/settings.local.json` to `.gitignore`, so `git clean -fd` and `git stash -u` keep the run state.
+
+### Supported hosts
+
+| Host | Lanes |
+|------|-------|
+| Claude Code | **proven** |
+| Copilot CLI, Gemini CLI, OpenCode | unverified (no live run yet); headless, no approval-bypass flag by default, opt-in through `orchestration.hosts.<host>.extra_args` in the manifest |
+| Cursor, Windsurf, Codex | skills and rules only; `step next` refuses lanes |
+
+Details and the host choice rule: [docs/install.md](docs/install.md#hosts-where-lanes-run).
+
+### Upgrading from an earlier install
+
+`agentic-tool update`, then see [docs/install.md](docs/install.md#upgrading-from-an-earlier-install). In short:
+
+- A copy of a catalog skill the tool does not recognise is **moved** to `.agents/custom/migrated/`, never deleted.
+- Gate scripts are now at `.agents/scripts/sdlc-gates/`; `spec-kit` lives in the agent folders (`.agents/agents/<agent>/skills/`).
+- The manifest key `orchestration.dispatch` is ignored.
+
+### Pack lane overlays and lane docs
+
+A pack adds lane steps with `packs/<pack>/workflows/overlays/<workflow>/<pack>-<name>.yml` (id starts with `<pack>-`; `verify` refuses an overlay that removes or replaces a gate). `agentic-tool lanes --doc [--write]` regenerates the lane tables in `docs/reference/pipeline-flows.md`; `verify` fails when they drift.
+
+**Maintainers:** after committing a release, run `pwsh scripts/gen-history.ps1` and commit `core/migrations/history.yml`. Without it, upgrades whose old tool home is gone get copies moved instead of replaced.
+
 **Gates** run at every phase boundary; a **human reviews** before advancing.
+
+## Your own skills
+
+Add a skill that only some agents (or all of them) should use:
+
+```bash
+agentic-tool skills add ./my-skill --roles implement,test   # chosen roles
+agentic-tool skills add ./my-skill --all-roles              # every role, also agents added later
+agentic-tool skills bind my-skill --roles review            # change the roles later
+agentic-tool skills list                                    # layer, class, roles, where copies are
+agentic-tool skills remove my-skill [--delete-source]       # unbind; the source stays unless asked
+```
+
+In a terminal, `skills add` without flags lists the roles of your installed lanes and asks. Your skill folder is never edited: it needs a `SKILL.md` with `name` and `description`.
+Where files live: your source is `.agents/custom/skills/<skill>/` and the binding is `.agents/custom/skills.yml`. `apply` copies the skill into `.agents/agents/<agent>/skills/<skill>/` for each agent serving a bound role, so other agents never see it. Use `--class user_command` for a skill you run yourself by name: it goes to `.agents/skills/` and takes no roles. A file you drop into an agent folder by hand is reported by `verify` and not deleted; run `skills add` on it to bind it.
 
 ## Key ideas
 
@@ -244,7 +312,8 @@ coordinator picks the cheapest safe lane and warns if you force a heavier one.
 ## Docs
 
 - [docs/agent-workflow.md](docs/agent-workflow.md) — how to drive the pipeline day to day
-- [docs/install.md](docs/install.md) — install + adapt details
+- [docs/install.md](docs/install.md) — install, adapt, update details
+- [docs/reference/cli.md](docs/reference/cli.md) — every `agentic-tool` command with examples
 - [docs/reference/agentic-tool-spec.md](docs/reference/agentic-tool-spec.md) — installer CLI distribution & bootstrap spec (npm, hooks, agent variants)
 - [docs/reference/pipeline-flows.md](docs/reference/pipeline-flows.md) — lanes, parallel tasks, critics, session artifacts
 - [docs/reference/pipeline-spec.md](docs/reference/pipeline-spec.md) — canonical phase spec

@@ -1,7 +1,7 @@
 ---
 title: Cross-Repo Pipeline Install
 status: active
-version: 0.1.0
+version: 0.10.0
 parent: docs/install.md
 ---
 
@@ -9,7 +9,8 @@ parent: docs/install.md
 
 End-to-end guide for installing the AI dev pipeline into **any** repository using the
 `Agentic.Tool` dotnet global tool. The catalog stays in the tool package; target repos
-receive only what they need after adapt.
+receive only what they need after adapt. Every command below is also printed by the CLI:
+`agentic-tool help <command>` and `agentic-tool examples` (full reference: [cli.md](cli.md)).
 
 ---
 
@@ -17,195 +18,182 @@ receive only what they need after adapt.
 
 ```mermaid
 flowchart LR
-  A[dotnet tool install -g] --> B[agentic-tool install]
-  B --> B2[specify init . --integration cursor]
-  B2 --> C[Run .agents adapt]
-  C --> D[agentic-tool apply]
-  D --> S[/speckit.constitution from PROJECT.md]
-  S --> E[sync + verify]
-  E --> F[Run SDLC for: feature]
+  A[dotnet tool install -g] --> B[agentic-tool install --host cursor,claude]
+  B --> C[/pipeline-adapt mode=init/]
+  C --> R[agentic-tool recommend]
+  R --> U[agentic-tool update]
+  U --> S[/speckit.constitution from PROJECT.md/]
+  S --> F[Run SDLC for: feature]
+  F -.tool upgraded.-> U
 ```
 
-| Phase | What happens | What lands in target repo |
-|-------|--------------|---------------------------|
-| **Tool install** | Install CLI from local nupkg | Global `agentic-tool` command |
-| **`install`** | Minimal scaffold + host wiring | Adapt skill, manifest stub, `AGENTS.md`, `spec-kit` rule |
-| **Spec Kit init** | `specify init . --integration cursor` | `.specify/`, `/speckit.*` commands, `spec_kit` in manifest |
-| **`adapt`** | PROJECT.md → code-search → stack-selector → human confirm | `pipeline.recommendation.json` |
-| **`apply`** | Extract selected assets from catalog | Agents, skills, rules, packs |
-| **constitution** | `/speckit.constitution` from `PROJECT.md` | `.specify/memory/constitution.md` |
-| **sync / verify** | Project to host folders | `.cursor/`, `.claude/`, `CLAUDE.md`, gates |
+| Phase | Command | What lands in the target repo |
+|-------|---------|-------------------------------|
+| Tool install | `pwsh ./scripts/install-local.ps1` (in this repo) | global `agentic-tool` |
+| Initial install | `agentic-tool install --host cursor,claude` | `.agents/` bootstrap skills, manifest stub, `AGENTS.md`/`CLAUDE.md` blocks, relative IDE links, Spec Kit (one integration per IDE), Serena MCP |
+| Adapt | `/pipeline-adapt mode=init` (IDE) | `PROJECT.md`, validated `.agents/pipeline.recommendation.json` |
+| Apply + refresh | `agentic-tool update` (run by adapt) | agents, skills, rules, pack overlays, `status: ready` |
+| Constitution | `/speckit.constitution` | `.specify/memory/constitution.md` |
+| Every tool upgrade | `agentic-tool update` | refreshed catalog; your settings restored |
 
 ---
 
-## Step 0 — Install the dotnet tool (local)
+## Step 0 — Install the dotnet tool
 
 From the `ai-dev-pipeline` repo root:
 
 ```powershell
-pwsh ./scripts/build-tool.ps1 -Pack -Install
-agentic-tool version
+pwsh ./scripts/install-local.ps1     # build, pack, uninstall old, install new
+agentic-tool version                 # e.g. 0.10.0
+agentic-tool help                    # commands + quick examples
 ```
 
-```bash
-dotnet pack src/Agentic.Tool/Agentic.Tool.fsproj -o ./artifacts
-dotnet tool install -g Agentic.Tool --add-source ./artifacts --version 0.1.0-local
-agentic-tool version
-```
-
-To update after changes:
+Local dev without a global install:
 
 ```bash
-dotnet tool uninstall -g Agentic.Tool
-dotnet pack src/Agentic.Tool/Agentic.Tool.fsproj -o ./artifacts
-dotnet tool install -g Agentic.Tool --add-source ./artifacts --version 0.1.0-local
-```
-
-For local dev without global install:
-
-```bash
-export AI_PIPELINE_HOME=/Volumes/CoreProjects/ai-dev-pipeline
-dotnet run --project src/Agentic.Tool/Agentic.Tool.fsproj -- install --target /path/to/repo
+export AI_PIPELINE_HOME=/path/to/ai-dev-pipeline
+dotnet run --project src/Agentic.Tool/Agentic.Tool.fsproj -- install --target /path/to/repo --host cursor,claude
 ```
 
 ---
 
-## Step 1 — `agentic-tool install`
+## Step 1 — `agentic-tool install` (first time only)
 
 ```bash
 cd /path/to/my-project
-agentic-tool install --host auto
+agentic-tool install --host cursor,claude
 ```
 
-### Flags
-
-| Flag | Default | Purpose |
-|------|---------|---------|
-| `--target DIR` | cwd | Repository root |
-| `--host auto` | auto | Detect cursor/claude/windsurf/codex |
-| `--host cursor\|claude\|windsurf\|codex\|all\|manual` | | Override detection |
-| `--force` | off | Overwrite stub files |
-
-### Created in target repo
-
-- `.agents/SKILL.md` — adapt skill
-- `.agents/pipeline.home` — path to tool catalog
-- `.agents/scripts/sync-to-host.ps1`, `verify-pipeline.ps1`
-- `.agents/rules/spec-kit.mdc`, `code-search.mdc`, `beads.mdc` — always-on rules
-- `.agents/skills/spec-kit/`, `project-intake/` — pre-apply skills
-- `pipeline.manifest.json` — `status: needs_adapt`, `spec_kit.enabled: true`
-- `_code_agent/`, `docs/sdlc/` skeleton
-- `AGENTS.md` / `CLAUDE.md` marker blocks (idempotent)
-- `.cursor/skills/agents-adapt/`, `spec-kit/` (when host is cursor)
-- `.claude/skills/agents-adapt/`, `spec-kit/` (when host is claude)
-
-**Not copied** until adapt: core agents, remaining skills, pack overlays.
-
-`sync` copies `.agents/` into a single host folder, but links (symlink on macOS/Linux,
-directory junction on Windows) when projecting to more than one host at once
-(`--host all`), so `.cursor/`, `.claude/`, `.windsurf/` don't drift out of sync with
-each other.
-
-After adapt + apply, run:
+More examples:
 
 ```bash
-uv tool install specify-cli --from git+https://github.com/github/spec-kit.git
-specify init . --integration cursor
+agentic-tool install                                         # detect IDEs (.cursor/, .claude/, CLAUDE.md)
+agentic-tool install --host claude --code-search codesearch  # Claude Code only, codesearch backend
+agentic-tool install --host cursor --no-mcp                  # offline / CI: skip MCP install
+agentic-tool install --host manual                           # .agents/ only, no IDE folders
+agentic-tool install --force                                 # re-initialize an existing install
 ```
 
-Then seed `/speckit.constitution` from `PROJECT.md`. See [install.md](../install.md) Step 1b.
+Running `install` again on an installed repo stops with
+`pipeline already installed here — run 'agentic-tool update'`.
+
+### Created in the target repo
+
+- `.agents/skills/` — `pipeline-adapt`, `project-intake`, `spec-kit`, `code-search`,
+  `serena-install`, `codesearch-install`; `.agents/rules/` — always-on rules
+- `.agents/pipeline.home`, `.agents/scripts/` (sync / verify)
+- `pipeline.manifest.json` — `status: needs_adapt`, `hosts`, `code_search.primary: serena`
+- `.cursor/skills/<name> -> ../../.agents/skills/<name>` (and `.claude/…`) — relative links
+- `.mcp.json` / `.cursor/mcp.json` — `serena` entry (only if no entry of that name exists)
+- `.specify/` + `/speckit.*` for each IDE
+- `AGENTS.md` / `CLAUDE.md` marker blocks (your text outside the markers is kept)
+- `_code_agent/`, `docs/sdlc/` skeleton
 
 ---
 
-## Step 2 — Run `.agents adapt`
-
-In Cursor, Claude, or any agent reading the adapt skill:
+## Step 2 — `/pipeline-adapt` (in the IDE)
 
 ```text
-Run .agents adapt
+/pipeline-adapt mode=init
+/pipeline-adapt mode=init packs=dotnet-minimal,postgres-ef features=dotnet-minimal:native-aot yes=true
 ```
 
-Phases (see `core/SKILL.md`):
-
-0. **project-intake** — `PROJECT.md` (Vision + Stack) on greenfield
-1. **code-search** — mcp-codebase-search semantic MCP → default tools
-2. **stack-selector** — writes `.agents/pipeline.recommendation.json`
-3. **Human confirm** — review `.agents/install-report.md`
-4. **`agentic-tool apply`** — extract selected assets
-4.5. **Spec Kit** — `specify init . --integration cursor` + `/speckit.constitution`
-5. **sync + verify**
-
----
-
-## Step 3 — `agentic-tool apply`
-
-Mechanical extraction (no LLM):
+The skill runs intake (PROJECT.md) → code search (Serena) → stack scoring → your confirmation →
+the two CLI calls below. You can also run them yourself (scripted adapt):
 
 ```bash
-agentic-tool apply --target .
-# optional: --from .agents/pipeline.recommendation.json
+agentic-tool recommend --list
+agentic-tool recommend --packs dotnet-minimal,postgres-ef --features dotnet-minimal:native-aot \
+  --hosts cursor,claude --confidence high --signal "PROJECT.md: .NET 10"
+agentic-tool update
 ```
 
-Sets `pipeline.manifest.json` `status: ready` with build/test commands and gate paths.
+Bad values are rejected before anything is written:
+
+```text
+$ agentic-tool recommend --packs dotnet-minimal,react
+ERROR packs: unknown pack 'react' (available: dotnet-minimal, flutter-bloc, generic, helm-k8s, ios-native, node-typescript, postgres-ef)
+```
 
 ---
 
-## Step 4 — Sync and verify
+## Step 3 — Keep it current: `agentic-tool update`
 
 ```bash
-agentic-tool sync --target . --host auto
-agentic-tool verify --target .
+agentic-tool update                                  # after each tool upgrade
+agentic-tool update --host cursor,claude,windsurf    # add an IDE
+agentic-tool update --code-search codesearch         # switch code-search backend
+agentic-tool update --target ~/src/other-repo        # another repo
+```
+
+Typical output:
+
+```text
+OK settings backup: .agents/.backup/20261012T210927Z (5 file(s))
+OK preserve mode (default) — 15 user overlay(s)
+OK applied recommendation from .agents/pipeline.recommendation.json
+OK settings preserved (no user values changed)
+sync -> .claude/skills     linked=1 unchanged=27 deduped=0 kept=0 stale-removed=0 fallback=0
+OK   host cursor: 48 link(s) into .agents (0 absolute), 0 host copy(ies) kept
+PASS: pipeline structure OK (0 warning(s))
+```
+
+If the refresh touched one of your values, it is put back and listed:
+
+```text
+WARN restored 1 user setting(s) the refresh had changed:
+  .mcp.json: mcpServers.serena.args
 ```
 
 ---
 
-## Examples by host
+## Examples by stack / host
 
-### Cursor + .NET API
+### .NET API, Cursor + Claude Code
 
 ```bash
 cd ~/projects/my-api
-agentic-tool install --host auto
-# In Cursor: Run .agents adapt
-agentic-tool apply --target .
-agentic-tool sync --target . --host cursor
+agentic-tool install --host cursor,claude
+# IDE: /pipeline-adapt mode=init     → dotnet-minimal (+ postgres-ef if EF Core is detected)
+agentic-tool verify
 ```
 
-Expected packs: `dotnet-minimal` (+ add-ons like `postgres-ef` if detected).
-
-### Flutter + Cursor
+### Flutter app, Cursor only
 
 ```bash
 cd ~/projects/my-flutter-app
 agentic-tool install --host cursor
-# Run .agents adapt → flutter-bloc pack, devops archived
+# IDE: /pipeline-adapt mode=init packs=flutter-bloc
 ```
 
 ### Manual host (`.agents/` only)
 
 ```bash
 agentic-tool install --host manual
-# No .cursor/ projection; run sync manually after apply
-agentic-tool sync --target . --host manual
+agentic-tool recommend --packs generic
+agentic-tool update --host manual
 ```
 
-### Re-adapt after manifest edits
+### Add packs / agents through the manifest
 
-Edit `pipeline.manifest.json`:
+Edit `pipeline.manifest.json` (these lists survive every update):
 
 ```json
 {
   "packs_extra": ["helm-k8s"],
   "agents_extra": ["devops"],
+  "agents_disable": ["security-reviewer"],
   "features": { "dotnet-minimal": ["native-aot"] }
 }
 ```
 
 Then:
 
-```text
-Run .agents adapt --update
+```bash
+agentic-tool update
 ```
+
+Stack itself changed → `/pipeline-adapt mode=update`.
 
 ---
 
@@ -213,10 +201,13 @@ Run .agents adapt --update
 
 | Symptom | Fix |
 |---------|-----|
-| `Unable to resolve pipeline home` | Set `AI_PIPELINE_HOME` or reinstall global tool |
-| verify warns `needs_adapt` | Run adapt + apply |
-| Duplicate `AGENTS.md` blocks | Markers prevent dupes; use `--force` to replace block |
-| Gates not executable | `agentic-tool apply` runs chmod; re-run sync |
+| `Unable to resolve pipeline home` | Set `AI_PIPELINE_HOME` or reinstall the global tool |
+| `pipeline already installed here` | Use `agentic-tool update` (or `install --force` to re-initialize) |
+| `Invalid recommendation (N error(s))` | Re-run `agentic-tool recommend …` with values from `--list` |
+| verify: `MISS host projection` | `agentic-tool sync --host <ide>` |
+| verify: `host-local copies that differ` | move the edit into `.agents/` (or a `## local overlay`), then `agentic-tool sync` |
+| `serena not on PATH` | `uv tool update-shell`, restart the shell, `agentic-tool update` |
+| Need an old setting back | copy from `.agents/.backup/<ts>/` |
 
 ---
 

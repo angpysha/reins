@@ -40,7 +40,7 @@ Example: `feature/33-speckit-branch-format`
 5. Do **not** rename Spec Kit feature directories to match the git branch.
 6. Do **not** auto-rename remotes that use a different scheme — report and ask the human.
 
-This skill is **always-on** (all lanes: spike, micro, short, fast, full) after
+This skill is **always-on** (every lane in `agentic-tool lanes`) after
 `agentic-tool apply`. When the Spec Kit **branch-format** preset is installed, using
 this skill for feature git branches is **mandatory**.
 
@@ -54,8 +54,6 @@ $BF = 'core/skills/branch-format/scripts/create-branch.ps1'
 
 # After apply into a target repo
 $BF = '.agents/skills/branch-format/scripts/create-branch.ps1'
-# Host projection (Cursor):
-# $BF = '.cursor/skills/branch-format/scripts/create-branch.ps1'
 
 pwsh $BF -Type feature -Description 'speckit branch format' -Week 33 -DryRun
 pwsh $BF -Type feature -Description 'speckit branch format' -Week 33

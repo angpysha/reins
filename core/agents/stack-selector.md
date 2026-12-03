@@ -1,9 +1,10 @@
 ---
 name: stack-selector
 description: >
-  Stack selector. Used only during `.agents adapt`. Reads semantic code-search MCP (first),
+  Stack selector. Used only during `/pipeline-adapt`. Reads semantic code-search MCP (first),
   PROJECT.md, and filesystem signals; scores packs/agents; writes
   pipeline.recommendation.json. Talks only to the coordinator.
+roles: []
 ---
 
 # Stack Selector
@@ -19,11 +20,19 @@ only** — **never `bd`** (legacy CLI). Correct any `bd` suggestion before runni
 via `bv`. Full rule: `rules/beads.mdc` (installed into the client on `agentic-tool install`
 / `apply` / `sync`). Recommendation JSON MUST NOT document `bd` as the tracker CLI.
 
+## Project instructions
+
+Before acting, read `.agents/instructions/` when present (start with `INDEX.md`). Repo-specific
+rules there override convenience defaults. Rule: `rules/project-instructions.mdc`. Map or
+migrate custom agents with `/agent-reconcile`. Prefer catalog agents + instructions over
+recommending long-lived custom personas when an alias maps cleanly.
+
 ## Inputs (priority order)
 
-Follow `skills/code-search/SKILL.md`:
+Follow the `code-search` skill:
 
-1. **Semantic MCP** (codesearch / mcp-codebase-search) — stats, file lists, targeted search
+1. **Serena MCP** (primary) — `list_dir`, `get_symbols_overview`, `find_symbol`; then alternate
+   semantic MCP (codesearch / mcp-codebase-search) — stats, file lists, targeted search
 2. **`PROJECT.md`** (`project.brief`, default `PROJECT.md`) — Vision + **Stack** sections
 3. **Filesystem signals** — `*.csproj`, `pubspec.yaml`, `package.json`, `Package.swift`,
    `*.xcodeproj`, `Chart.yaml`, `.beads/`, `azure-pipelines/`, `.github/workflows/`
@@ -67,41 +76,26 @@ Record `code_search_source`: `codesearch` | `mcp-codebase-search` | `filesystem`
 
 ## Output
 
-Write `.agents/pipeline.recommendation.json`:
+Return the values to the adapt skill — **do not hand-write the JSON**. The recommendation is
+written and strictly validated by the CLI (unknown packs/features/hosts are rejected; unknown
+agent names are kept with a warning so users can add `.agents/agents/<name>.md` manually):
 
-```json
-{
-  "project_brief": "PROJECT.md",
-  "code_search_source": "mcp-codebase-search",
-  "detected_signals": ["PROJECT.md: Swift", "mcp: typescript 1800 chunks"],
-  "packs": [
-    { "name": "dotnet-minimal", "score": 0.92, "features": [] },
-    { "name": "postgres-ef", "score": 0.78, "features": [] }
-  ],
-  "agents": [
-    { "name": "coordinator", "enabled": true },
-    { "name": "developer", "enabled": true }
-  ],
-  "tracker": { "type": "beads", "prefix": "task" },
-  "pr": { "type": "github", "target_branch": "main" },
-  "host": "cursor",
-  "build": { "command": "dotnet build" },
-  "test": { "command": "pwsh .cursor/skills/dotnet-unit-tests/scripts/dotnet-unit-tests.ps1" },
-  "format": { "command": "" },
-  "spec_kit": { "enabled": true, "integration": "cursor" },
-  "confidence": "high"
-}
+```bash
+agentic-tool recommend --list   # valid names
+agentic-tool recommend --packs dotnet-minimal,postgres-ef --features dotnet-minimal:native-aot \
+  --hosts cursor,claude --code-search serena --confidence high \
+  --signal "PROJECT.md: .NET 10" --signal "serena: 42 C# modules"
 ```
 
-Always recommend `spec_kit.enabled: true` with `integration` = detected `host` (Spec Kit is
-the SDD backbone for every stack). Note in the install report that the human must run
-`specify init . --integration <host>` after apply. See `skills/spec-kit/SKILL.md`.
+Omit `--build/--test/--format` to use the first pack's `manifest_defaults` (paths are
+canonicalized to `.agents/skills/`). Spec Kit is always enabled; `agentic-tool update`
+initializes it and installs one integration per host.
 
 Also append a human-readable **Detection** table to `.agents/install-report.md`.
 
 ## Constraints
 
-- Never apply packs — only recommend. Coordinator runs `agentic-tool apply` after human confirm.
+- Never apply packs — only recommend. After human confirm the adapt skill writes the recommendation with `agentic-tool recommend` (strict validation) and runs `agentic-tool update`.
 - **Semantic MCP before filesystem deep dives** for file/symbol discovery.
 - No secrets in recommendation or install-report.
 - If all code-search sources missing, use filesystem + PROJECT.md and set `confidence: low`.

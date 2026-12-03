@@ -1,0 +1,1 @@
+../../../.specify/extensions/spec-branch/.specify-dev/agent-commands/cursor-agent/speckit-spec-branch-create/SKILL.md

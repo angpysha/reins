@@ -1,0 +1,25 @@
+# Role tiers and run limits for dynamic agent dispatch (spec 014 FR-088, FR-091; decisions Q-B1, Q-B4, Q-B10).
+# Read by `agentic-tool apply`/`update` (copied into `.agents/registry.json`) and by `step next`/`step done`.
+# Project override for one role: manifest key `orchestration.tiers.<role>` (simple | strong).
+version: 1
+
+# Tier a step of this role starts at. `simple` roles escalate to `strong` after `escalate_after` refusals.
+tiers:
+  requirements: strong
+  design: strong
+  planning: strong
+  implement: simple
+  review: strong
+  test: strong
+  security: strong
+  infra: simple
+  docs: simple
+
+# Refusals at `simple` before the step moves to `strong` (per step key, never per run or session).
+escalate_after: 2
+
+# Refusals allowed at `strong` after an escalation, then the step stops for the human.
+strong_attempts: 1
+
+# A `dispatched` run with no handoff older than this shows as `stale` (every role).
+stale_after_min: 30

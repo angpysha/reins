@@ -52,7 +52,7 @@ jobs:
 
       # 2) Archive with manual signing (CI). Local dev uses Automatic from .xcodeproj via xc-archive.
       - pwsh: >-
-          .cursor/skills/xc-archive/scripts/xc-archive.ps1
+          .agents/skills/xc-archive/scripts/xc-archive.ps1
           -Scheme "${{ parameters.scheme }}"
           -Platform ${{ parameters.platform }}
           -SigningStyle Manual
@@ -63,7 +63,7 @@ jobs:
 
       # 3) Export IPA/pkg for the chosen distribution method.
       - pwsh: >-
-          .cursor/skills/xc-export/scripts/xc-export.ps1
+          .agents/skills/xc-export/scripts/xc-export.ps1
           -Scheme "${{ parameters.scheme }}"
           -Method ${{ parameters.distribution }}
         displayName: Export (${{ parameters.distribution }})

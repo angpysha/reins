@@ -1,33 +1,48 @@
 # Agent Workflow — Universal SDLC Pipeline
 
-How to run features and changes through the **10-phase, Spec-Driven, coordinator-led** agent
-pipeline in Cursor (or any agent that reads `AGENTS.md`).
+How to run features and changes through the **Spec-Driven, coordinator-led** agent pipeline.
+Lanes run in **Claude Code** (proven); Copilot CLI, Gemini CLI and OpenCode have unverified
+adapters. Cursor, Windsurf and Codex get the skills and rules only: `agentic-tool step next`
+refuses to run a lane there.
 
 **Spec-Driven backbone:** [GitHub Spec Kit](https://github.github.com/spec-kit/) — every phase
 drives a `/speckit.*` command; `spec.md` / `plan.md` / `tasks.md` are canonical. Playbook:
-`skills/spec-kit/SKILL.md` · **Checkpoints:** [reference/agent-checkpoints.md](reference/agent-checkpoints.md)
+`core/skills/spec-kit/SKILL.md` (agent-folder skill) · **Checkpoints:** [reference/agent-checkpoints.md](reference/agent-checkpoints.md)
 
 ---
 
 ## Bootstrap (new repo or re-adapt)
 
-For **foreign repos**, install the dotnet tool then minimal scaffold:
+Install the tool once (from this repo: `pwsh ./scripts/install-local.ps1`), then in the target repo:
 
 ```bash
-dotnet tool install -g Agentic.Tool --add-source /path/to/ai-dev-pipeline/artifacts --version 0.1.0-local
 cd /path/to/target-repo
-agentic-tool install --host auto
+agentic-tool install --host claude     # first time only (add cursor for its skills and rules)
 ```
 
-Then in agent chat:
+Then in Claude Code:
 
 ```text
-Run .agents adapt
+/pipeline-adapt mode=init
 ```
 
-Adapt runs **project-intake** (greenfield `PROJECT.md`), **code-search** (semantic MCP → default tools),
-stack-selector, your confirmation, then `agentic-tool apply`. After apply, initialize
-**Spec Kit** and seed `/speckit.constitution` from `PROJECT.md` (see [install.md](install.md)).
+Adapt runs **project-intake** (greenfield `PROJECT.md`), **code-search** (Serena MCP →
+codesearch / mcp-codebase-search → Grep/Glob), stack scoring, your confirmation, then
+`agentic-tool recommend` + `agentic-tool update`, and seeds `/speckit.constitution` from
+`PROJECT.md`.
+
+Day-to-day commands (all print examples with `agentic-tool help <command>`):
+
+| When | Command |
+|------|---------|
+| `agentic-tool` was upgraded | `agentic-tool update` |
+| Add / change IDEs | `agentic-tool update --host cursor,claude` |
+| Stack or PROJECT.md changed | `/pipeline-adapt mode=update` |
+| Something looks off | `agentic-tool verify` |
+| Resume a session in a new chat | `agentic-tool checkpoint resume <session>` |
+| All repos at a glance | `agentic-tool dashboard` |
+
+Full reference with examples: [reference/cli.md](reference/cli.md).
 
 When `pipeline.manifest.json` has `"status": "ready"`, use the workflow below.
 
@@ -46,21 +61,21 @@ these pass, in order: **ready manifest → session bound → lane confirmed**.
 
 | Failure | What you see / next action |
 |---------|----------------------------|
-| Manifest missing or `status` ≠ `ready` (e.g. `needs_adapt`) | Stop. Run `agentic-tool install` if needed, then **`.agents adapt`** (or `agentic-tool apply` after stack recommendation). Re-check `pipeline.manifest.json`. |
-| `catalog_version` ≠ `agentic-tool version` | Stop. Run `agentic-tool apply`, then `agentic-tool sync --host auto`, then `agentic-tool verify`. |
-| `spec_kit.enabled` but `.specify/` missing | Stop. Run `specify init . --integration cursor`. |
+| Manifest missing or `status` ≠ `ready` (e.g. `needs_adapt`) | Stop. Run `agentic-tool install` if needed, then **`/pipeline-adapt mode=init`**. Re-check `pipeline.manifest.json`. |
+| `catalog_version` ≠ `agentic-tool version` | Stop. Run `agentic-tool update` (keeps your settings, re-links IDEs, verifies). |
+| `spec_kit.enabled` but `.specify/` missing | Stop. Run `agentic-tool update` (initializes Spec Kit + one integration per IDE). |
 | No `_code_agent/{session}/` or incomplete `state.json` | Stop. Coordinator **creates/resumes** the session and binds Spec Kit twin ids (`feature_directory` + `.specify/feature.json`) before specialists. |
-| `lane_status=pending_human_decision` / no `flow` | Stop. Reply with an explicit lane id: `spike` \| `micro` \| `short` \| `fast` \| `full`. Vague “just do it” is not enough — coordinator re-asks. |
+| `lane_status=pending_human_decision` / no `flow` | Stop. Reply with an explicit lane id from `agentic-tool lanes`. Vague “just do it” is not enough — coordinator re-asks; `step next` refuses a session without a confirmed lane. |
 | Verify named MISS (pack skill, beads rule, host projection) | Fix the named gap, re-run verify, then restart SDLC. |
 
-Playbook: `core/skills/sdlc-orchestrator/SKILL.md` (Preflight) · Agent:
+Entry skill: `core/skills/sdlc-orchestrator/SKILL.md` · Agent (preflight):
 `core/agents/coordinator.md` (When invoked).
 
 ---
 
 ## Quick start
 
-In Cursor chat:
+In Claude Code chat:
 
 ```text
 Run SDLC for: {short description of the feature or change}
@@ -74,15 +89,17 @@ The coordinator will:
    a lane (see table above).
 2. **Create or resume** `_code_agent/{YYYYMMDD-slug}/` and bind `state.json` to the Spec Kit
    `feature_directory` (and `.specify/feature.json`) **before** any specialist runs.
-3. Propose the **cheapest safe lane** (full, fast, short, micro, or spike) and wait for your
+3. Propose the **cheapest safe lane** (from `agentic-tool lanes`) and wait for your
    explicit lane id — never silent `flow`.
 4. After confirm: create/switch the **git branch** with the always-on **branch-format**
    skill (`{type}/{ISO-week}-{slug}` when the Spec Kit branch-format preset is installed;
    Spec Kit feature dirs stay `specs/NNN-slug`) and drive the matching **`/speckit.*`**
    commands.
-5. Route work to specialist agents (you approve at each gate).
-6. Run **`/speckit.converge`** before Phase 9; loop to `/speckit.implement` until converged.
-7. Close tracker issues and open a **PR** (manifest `pr.type`) after your final approval.
+5. Run the lane's step loop: `agentic-tool step next` hands one card per step to an isolated
+   run of the role's agent; you approve at each gate.
+6. In lanes with a converge step: review (`/speckit.converge`), then fix + re-review while
+   findings remain (cap 3 rounds); an escalation gate appears only when findings remain at the cap.
+7. The `closeout` step (tracker close, PR per manifest `pr.type`) comes after the final gate.
 
 **Session + Spec Kit bind is mandatory on every SDLC start** (including micro/spike), even in
 SPEC-KIT DEGRADED mode. See [lanes-and-checkpoints.md](lanes-and-checkpoints.md) and
@@ -92,56 +109,43 @@ SPEC-KIT DEGRADED mode. See [lanes-and-checkpoints.md](lanes-and-checkpoints.md)
 
 ---
 
-## Five lanes — which one runs?
+## Lanes — which one runs?
+
+The lane catalog (when to use, cost rank, steps, human gates, roles, budgets) and each lane's
+flowchart and step table are **generated from the lane packages** in
+[reference/pipeline-flows.md](reference/pipeline-flows.md) §1 and §5; `agentic-tool lanes`
+lists the lanes of your install (packs and project lanes included).
 
 The coordinator **proposes** the **cheapest safe lane** and waits for your explicit lane id.
-If you ask for **full** but a lighter lane is enough, it **warns you** to save tokens; you
-can override.
+If you ask for a heavier lane than needed, it **warns you** to save tokens; you can override.
 
-**Practical guide:** [lanes-and-checkpoints.md](lanes-and-checkpoints.md) · **Spec:**
-[reference/pipeline-flows.md](reference/pipeline-flows.md)
+**Practical guide:** [lanes-and-checkpoints.md](lanes-and-checkpoints.md)
 
-```mermaid
-flowchart TD
-  Start([New work]) --> Q0{Exploration only?}
-  Q0 -- yes --> SPIKE[[Spike]]
-  Q0 -- no --> Q1{Bug + repro?}
-  Q1 -- yes --> FAST[[Fast]]
-  Q1 -- no --> Q2{Single file / trivial?}
-  Q2 -- yes --> MICRO[[Micro]]
-  Q2 -- no --> Q3{Small, unit-testable?}
-  Q3 -- yes --> SHORT[[Short]]
-  Q3 -- no --> FULL[[Full]]
-```
-
-| Lane | Use when | Phases (summary) | Tester? |
-|------|----------|------------------|---------|
-| **Spike** | Explore approach; no code delivery | 1 → 2-lite → 5-lite → session | No |
-| **Micro** | One-file trivial chore | 7 → 9 → 10 | No — dev unit tests |
-| **Short** | Small refactor; no API/data/infra/auth | 6 → 7 → TL → 9 → 10 | No |
-| **Fast** | Bug with repro; no contract/data | 1 → 6 → 7 → 8 → 9 → 10 | Yes |
-| **Full** | Feature, API/data, infra, auth | 1 → 10 | Yes |
-
-Tag: `flow: spike|micro|short|fast|full` on the tracker issue + `state.json`. Only **full**
-writes `INTAKE-NNNN.md`.
+Tag: `flow: <lane id>` on the tracker issue + `state.json`.
 
 ---
 
 ## Grilling with docs (optional skill)
 
 For structured one-question-at-a-time grilling with inline glossary and ADR updates, the
-coordinator or specialist may invoke **`grill-with-docs`**:
+coordinator or specialist may invoke **`spec-grilling`**:
 
 ```text
-Run grill-with-docs for: {brief — phase 2 business options | phase 5 design fork | spike question}
+Run spec-grilling for: {brief — phase 2 business options | phase 5 design fork | spike question}
 ```
 
-See `core/skills/grill-with-docs/SKILL.md` (from
-[mattpocock/skills](https://github.com/mattpocock/skills/tree/main/skills/engineering/grill-with-docs)).
+See `core/skills/spec-grilling/SKILL.md` (ours). The skills `grill-me`, `grilling`,
+`grill-with-docs` and `domain-modeling` are vendored verbatim from
+[mattpocock/skills](https://github.com/mattpocock/skills) v1.3.2 (MIT), see `core/vendored.yml`;
+`spec-grilling` adds the Spec Kit routing on top and is not part of upstream.
 
 ---
 
-## The 10 phases (full pipeline)
+## The 10 phases (role view of the full lane)
+
+The phases below say **who** does what. The **order of steps** in every lane, including which
+steps a lighter lane drops, is only what its package defines: see the generated §5 of
+[reference/pipeline-flows.md](reference/pipeline-flows.md).
 
 ```mermaid
 flowchart LR
@@ -166,11 +170,12 @@ flowchart LR
 | 5 | **Design** | Architect | `/speckit.plan` + `/speckit.checklist` | `plan.md` (canonical) + SDD, TDD, optional ADR + mermaid |
 | 5→6 | **Design context** | Architect (hub: design-context) | optional `/speckit.design-context.critique` then `/speckit.design-context.scan` if thin | `design-context.md`, ADRs/RFCs, task-split hints (supplements; critique is readonly) |
 | 6 | **Planning** | Team Lead + DevOps | `/speckit.tasks` → `/speckit.analyze` → `/speckit.taskstoissues` | `tasks.md` (canonical) + `br` tasks, implementation plan, infra |
-| 7 | **Implementation** | Developer | `/speckit.implement` (one task) | Code (steps 7.1–7.9) + TL code review |
-| 8 | **Testing** | Tester | `/speckit.analyze` + `/speckit.converge` | Adversarial tests + `TEST-NNNN-*.md` |
-| 8.5 | **Security** *(if auth/storage)* | Security reviewer | — | Sign-off or findings |
-| 9 | **Review** | You + tech-writer | — (after `/speckit.converge` green) | Docs/OpenAPI sync; final approval |
-| 10 | **Closeout & PR** | Coordinator | — | `br` close, sync, Azure DevOps PR |
+| 7 | **Implementation** | Developer | `/speckit.implement` (one card per parallel task) | Code (steps 7.1–7.9) |
+| 8 | **Testing** | Tester | — (one `test` step for the whole batch) | Adversarial tests + `TEST-NNNN-*.md` |
+| 8→9 | **Converge** | Team Lead (review role) | `/speckit.converge`; fix with `/speckit.implement` while findings remain (cap 3) | Findings list; escalation gate only if findings remain at the cap |
+| 8.5 | **Security** *(only when the planning handoff reports `touches_security`; a missing value counts as true)* | Security reviewer | — | Sign-off or findings; otherwise skipped with a `step_skipped` event |
+| 9 | **Review** | Tech-writer (`docs` step), then you (final gate) | — | Docs/OpenAPI sync; final approval |
+| 10 | **Closeout & PR** | DevOps (`closeout` step, after the final gate) | — | `br` close, sync, PR |
 
 **Pattern at every step:** `/speckit.*` command → artifact → `/speckit.analyze` or `/speckit.checklist` (pre-check) → gate script PASS → **your approval** → next phase.
 
@@ -186,8 +191,8 @@ The **constitution** (`.specify/memory/constitution.md`, seeded from `PROJECT.md
 | Phase 5→6 | **Critique** — architecture sufficiency (readonly) | `design-context` | `/speckit.design-context.critique`; scan if recommended |
 | Phase 6 | **Critique** — plan + DoR | `team-lead` + human | `/speckit.analyze` before gate |
 | Phase 7.1–7.3 | **Grill** — code plan + mermaid (session artifact) | `developer` | reads `tasks.md` |
-| Phase 7→8 | **Critique** — code review | `team-lead` | — |
-| Phase 8 | **Critique** — adversarial tests | `tester` | `/speckit.analyze`, `/speckit.converge` |
+| Phase 8 | **Critique** — adversarial tests | `tester` | — |
+| Phase 8→9 | **Critique** — converge review | `team-lead` | `/speckit.converge` |
 
 Business grilling (Phase 2) and technical critique (Phase 6+) are **never mixed**.
 
@@ -214,7 +219,7 @@ flowchart TB
 
 The coordinator gives each agent a **small brief** (file paths, not full chat history) to keep context small.
 
-**Playbook:** [.cursor/skills/sdlc-orchestrator/SKILL.md](../.cursor/skills/sdlc-orchestrator/SKILL.md)
+**Driver:** the `coordinator` agent runs the step loop (`agentic-tool step next` / `step done`); entry skill: [core/skills/sdlc-orchestrator/SKILL.md](../core/skills/sdlc-orchestrator/SKILL.md)
 
 ---
 
@@ -223,8 +228,9 @@ The coordinator gives each agent a **small brief** (file paths, not full chat hi
 The **team-lead** splits work so **one tracker task = one developer assignment**. The plan
 includes **parallel tracks** (disjoint file ownership) and mermaid DAG + workflow diagrams.
 
-The **coordinator** dispatches parallel-safe tasks as **separate developer runs** — never two
-tasks in one brief.
+The planning handoff lists `parallel_tasks` (each with its files); the lane's `implement`
+fan-out gives **one card and one developer run per task** — never two tasks in one brief.
+Tasks whose files overlap get sequential cards.
 
 ## Developer steps (Phase 7)
 
@@ -240,11 +246,11 @@ tasks in one brief.
 | 7.6 | Integration tests *(if API/DB/blob touched)* |
 | 7.7 | Polish — warnings, analyzers, format |
 | 7.8 | Dev gate + tests |
-| 7.9 | Handoff → coordinator → **TL code review** → Tester (full/fast) |
+| 7.9 | Handoff (`agentic-tool step done`) → the lane's next step (`test` for the batch, then converge review) |
 
 Code must follow [dotnet-code-style.mdc](dotnet-code-style.mdc).
 
-**Short flow:** 7.1–7.4 + 7.5 + 7.7 + 7.8 + 7.9 — skip 7.6 and Phase 8.
+**Short lane:** 7.1–7.4 + 7.5 + 7.7 + 7.8 + 7.9 — skip 7.6; the lane still runs its `test` step.
 
 ---
 
@@ -286,7 +292,7 @@ _code_agent/{YYYYMMDD-slug}/
 **Resume:**
 
 ```powershell
-pwsh .cursor/skills/checkpoint/scripts/checkpoint.ps1 resume 20260609-your-slug
+agentic-tool checkpoint resume 20260609-your-slug
 ```
 
 Then tell the coordinator: *"Resume session `20260609-your-slug`"* — it reads `state.json`, shows context, re-runs the last gate, continues from `next_action`.
@@ -303,19 +309,19 @@ Run from repo root. **Before each gate**, run the matching `/speckit.analyze` or
 
 ```powershell
 # After requirements (Phase 4) — run /speckit.analyze first
-pwsh .cursor/skills/sdlc-orchestrator/scripts/validate-requirements.ps1 docs/sdlc/requirements/REQ-NNNN-slug.md
+pwsh .agents/scripts/sdlc-gates/validate-requirements.ps1 docs/sdlc/requirements/REQ-NNNN-slug.md
 
 # After design (Phase 5) — run /speckit.checklist first
-pwsh .cursor/skills/sdlc-orchestrator/scripts/validate-design.ps1 NNNN
+pwsh .agents/scripts/sdlc-gates/validate-design.ps1 NNNN
 
 # After planning (Phase 6) — run /speckit.analyze first
-pwsh .cursor/skills/sdlc-orchestrator/scripts/validate-tasks.ps1 NNNN
+pwsh .agents/scripts/sdlc-gates/validate-tasks.ps1 NNNN
 
 # After implementation (Phase 7)
-pwsh .cursor/skills/sdlc-orchestrator/scripts/run-dev-gate.ps1
+pwsh .agents/scripts/sdlc-gates/run-dev-gate.ps1
 
 # After testing (Phase 8) — run /speckit.converge before Phase 9
-pwsh .cursor/skills/sdlc-orchestrator/scripts/run-test-gate.ps1
+pwsh .agents/scripts/sdlc-gates/run-test-gate.ps1
 ```
 
 Agents self-check; the **coordinator re-runs** the gate authoritatively before advancing.
@@ -380,7 +386,7 @@ Branch naming: `feature/` (full), `fix/` (fast), `chore/` (short). Default: **on
 | `devops` | Infra plan + Helm/pipelines |
 | `tech-writer` | API docs, README, OpenAPI |
 
-Definitions: [.cursor/agents/](../.cursor/agents/) · Index: [AGENTS.md](../AGENTS.md)
+Definitions: `.agents/agents/` in an install (`core/agents/` in the catalog) · Index: [AGENTS.md](../AGENTS.md)
 
 ---
 
@@ -388,12 +394,12 @@ Definitions: [.cursor/agents/](../.cursor/agents/) · Index: [AGENTS.md](../AGEN
 
 | Skill | When |
 |-------|------|
-| `sdlc-orchestrator` | Full coordinator playbook |
+| `sdlc-orchestrator` | Start a run ("Run SDLC for: ..."); the coordinator drives it as a step loop |
 | `spec-kit` | Spec-Driven Development backbone (`/speckit.*` commands) |
 | `code-search` | Codebase discovery (semantic MCP → default tools); Dedupe Ticket |
 | `api-local-test` | Local backend API smoke tests via mcp2cli |
 | `checkpoint` | Read/write `_code_agent/` sessions |
-| `grill-with-docs` | Structured grilling + glossary/ADRs |
+| `spec-grilling` | Structured grilling + Spec Kit/glossary/ADR routing |
 | `run-unit-tests` | Unit + contract tests |
 | `run-integration-tests` | `--all` with Postgres + Azurite |
 | `ef-migration` | Script EF migrations (apply needs approval) |
@@ -418,7 +424,7 @@ Coordinator → grilling (edge cases) → REQ → design → plan + `br` tasks �
 Run SDLC for: rename internal helper in ArchiveHelper (short flow)
 ```
 
-Coordinator tags `flow: short` → TL creates one task → dev writes code plan to session → implement → TL review → your approval → PR. No Tester phase.
+Coordinator tags `flow: short` → spec → plan → tasks (one card per parallel task) → implement → test → converge review (fix loop, cap 3) → your approval → closeout/PR. No clarify, checklist, security or docs step.
 
 ### Trivial one-file change (micro)
 
@@ -426,7 +432,7 @@ Coordinator tags `flow: short` → TL creates one task → dev writes code plan 
 Run SDLC for: fix typo in log message in RateLimitService (micro lane)
 ```
 
-Coordinator tags `flow: micro` → one task → dev code plan in `_code_agent/.../artifacts/tasks/` → unit test → your approval → PR. No formal implementation plan doc.
+Coordinator tags `flow: micro` → minimal spec → your approval → implement (code plan in `_code_agent/.../artifacts/tasks/`, unit tests) → your approval → closeout/PR. No plan, tasks, test or review step.
 
 ### Exploration (spike)
 
@@ -434,7 +440,7 @@ Coordinator tags `flow: micro` → one task → dev code plan in `_code_agent/..
 Run SDLC for: evaluate Redis vs in-memory for rate limiting (spike — no implementation)
 ```
 
-Coordinator tags `flow: spike` → lite grilling → architect sketches options with mermaid in `artifacts/spike/` → you decide: full pipeline, short, or abandon.
+Coordinator tags `flow: spike` → one `specify` step (the question, options and a recommendation, mermaid sketches in `artifacts/spike/`) → your review → you decide: another lane or abandon. Nothing is implemented.
 
 ### Bug (fast)
 
@@ -442,7 +448,7 @@ Coordinator tags `flow: spike` → lite grilling → architect sketches options 
 Run SDLC for: fix 500 on GET /api/packages/foo when package missing (bug, fast path)
 ```
 
-Intake → TL plans fix task → dev → Tester writes **regression test** (fail before, pass after) → review → PR.
+Spec → plan → tasks → dev → Tester writes **regression test** (fail before, pass after) → re-analyze → your test gate → converge review → your approval → closeout/PR.
 
 ### Resume
 
@@ -455,8 +461,8 @@ Resume SDLC session 20260609-rate-limiting
 ## Rules of thumb
 
 1. **Approve explicitly** before the coordinator advances a phase or closes issues.
-2. **Prefer the lightest lane** when safe — spike/micro/short/fast before full.
-3. **One developer = one task** — parallel = separate dispatches with disjoint files.
+2. **Prefer the lightest lane** when safe — lowest cost rank first (`agentic-tool lanes`).
+3. **One developer = one task** — parallel = one card per task, disjoint files.
 4. **Code plan in session** before 7.4 — mermaid mandatory (`templates/code-plan.md`).
 5. **Never commit secrets** — keys, tokens, real connection strings.
 6. **Checkpoints + tracker** — use both; don't duplicate issue state into `_code_agent/`.

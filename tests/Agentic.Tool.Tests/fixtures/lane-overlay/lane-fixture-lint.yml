@@ -1,0 +1,12 @@
+# Test fixture (T098): pack `lane-fixture` inserts one agent step into pipeline-short after `test`.
+# Shipped by a pack as packs/lane-fixture/workflows/overlays/pipeline-short/lane-fixture-lint.yml.
+id: lane-fixture-lint
+extends: pipeline-short
+priority: 10
+edits:
+  - insert_after: test
+    step:
+      id: lint
+      type: agent
+      role: review
+      retry_cap: 2

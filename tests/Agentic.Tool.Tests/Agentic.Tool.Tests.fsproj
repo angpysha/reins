@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>preview</LangVersion>
+    <ImplicitUsings>false</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="BudgetTests.fs" />
+    <Compile Include="HandoffRulesTests.fs" />
+    <Compile Include="RunStateTests.fs" />
+    <Compile Include="EscalationTests.fs" />
+    <Compile Include="JournalTests.fs" />
+    <Compile Include="RolesTests.fs" />
+    <Compile Include="RunsTests.fs" />
+    <Compile Include="StepsTests.fs" />
+    <Compile Include="ControlFlowTests.fs" />
+    <Compile Include="WorkspaceTests.fs" />
+    <Compile Include="HooksTests.fs" />
+    <Compile Include="VerifyTests.fs" />
+    <Compile Include="ReportTests.fs" />
+    <Compile Include="SkillMetaTests.fs" />
+    <Compile Include="PlacementTests.fs" />
+    <Compile Include="ModuleIndexTests.fs" />
+    <Compile Include="VendoredTests.fs" />
+    <Compile Include="OverlayMigrateTests.fs" />
+    <Compile Include="SkillsCliTests.fs" />
+    <Compile Include="FootprintTests.fs" />
+    <Compile Include="LegacyCleanupTests.fs" />
+    <Compile Include="HostAdaptersTests.fs" />
+    <Compile Include="LaneDocsTests.fs" />
+    <Compile Include="LaneInvariantTests.fs" />
+    <Compile Include="RunGuardTests.fs" />
+    <Compile Include="GateAttestTests.fs" />
+    <Compile Include="ProtectedTests.fs" />
+    <Compile Include="WriteScanTests.fs" />
+    <Compile Include="ToolsCacheTests.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Agentic.Tool/Agentic.Tool.fsproj" />
+  </ItemGroup>
+</Project>

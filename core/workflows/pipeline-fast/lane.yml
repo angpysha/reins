@@ -1,0 +1,13 @@
+lane: fast
+workflow: pipeline-fast
+when: "Bug with a clear repro; no contract or data change"
+cost_rank: 40
+risks_if_wrong: "Root cause or contract/data impact is missed; design phases 2-5 are skipped"
+delivers_code: true
+order: 40
+# estimates, not yet tuned from run metrics
+budgets:
+  orchestrator_tokens: 50000
+  brief_tokens: 1300
+  handoff_tokens: 1000
+  artifact_lines: { spec: 100, plan: 150, tasks: 120, code: 300 }

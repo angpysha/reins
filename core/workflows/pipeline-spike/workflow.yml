@@ -7,11 +7,14 @@ workflow:
   description: "Spike lane — specify + review only (no implement)"
 
 requires:
-  speckit_version: ">=0.8.5"
+  speckit_version: ">=0.15.1"
   integrations:
     any: ["cursor", "claude", "copilot", "gemini", "opencode"]
 
 inputs:
+  session:
+    type: string
+    required: true
   spec:
     type: string
     required: true
@@ -25,11 +28,15 @@ inputs:
     default: ""
 
 steps:
+  - id: specify-ready
+    type: shell
+    run: "pwsh -NoProfile -File .agents/scripts/tools-check.ps1 -Lane spike"
+
   - id: specify
+    type: agent
     command: speckit.specify
-    integration: "{{ inputs.integration }}"
-    input:
-      args: "{{ inputs.spec }}"
+    role: requirements
+    retry_cap: 2
 
   - id: review-spec
     type: gate

@@ -46,7 +46,7 @@ let private stepDir session phase step =
     Path.Combine(sessionDir session, "steps", safeName phase, safeName step)
 
 let private ensureDir (path: string) =
-    Directory.CreateDirectory(path) |> ignore
+    PathSafety.SafeDir.CreateDirectory(path) |> ignore
 
 // ---------------------------------------------------------------------------
 // JSON node helpers
@@ -64,13 +64,13 @@ let private writeNode (path: string) (node: JsonNode) =
     let dir = Path.GetDirectoryName(path)
     if not (String.IsNullOrWhiteSpace(dir)) then
         ensureDir dir
-    File.WriteAllText(path, node.ToJsonString(jsonOptions))
+    PathSafety.SafeFile.WriteAllText(path, node.ToJsonString(jsonOptions))
 
 let private appendLine (path: string) (line: string) =
     let dir = Path.GetDirectoryName(path)
     if not (String.IsNullOrWhiteSpace(dir)) then
         ensureDir dir
-    File.AppendAllText(path, line + "\n")
+    PathSafety.SafeFile.AppendAllText(path, line + "\n")
 
 /// Encode any JsonNode to token-efficient TOON via the Cysharp ToonEncoder.
 let private toToon (node: JsonNode) : string =
@@ -118,14 +118,14 @@ let private scanArtifacts session : JsonArray =
             arr.Add(row)
     arr
 
-let private initStateIfMissing session =
-    let path = statePath session
+let private initStateAt (path: string) (session: string) =
     if not (File.Exists(path)) then
         let state = JsonObject()
         state["session_code"] <- JsonValue.Create(session)
         state["linked_req"] <- null
         state["title"] <- JsonValue.Create("")
-        state["lane"] <- JsonValue.Create("full")
+        // Unset until a workflow twin maps to a registry lane (no default lane).
+        state["lane"] <- null
         state["current_phase"] <- JsonValue.Create("1")
         state["current_step"] <- null
         state["status"] <- JsonValue.Create("in_progress")
@@ -134,13 +134,17 @@ let private initStateIfMissing session =
         state["updated_at"] <- JsonValue.Create(utcNow ())
         writeNode path state
 
-let private updateState session (mutate: JsonObject -> unit) =
-    initStateIfMissing session
-    let path = statePath session
+let private initStateIfMissing session = initStateAt (statePath session) session
+
+let private updateStateAt (path: string) (session: string) (mutate: JsonObject -> unit) =
+    initStateAt path session
     let state = readObject path
     mutate state
     state["updated_at"] <- JsonValue.Create(utcNow ())
     writeNode path state
+
+let private updateState session (mutate: JsonObject -> unit) =
+    updateStateAt (statePath session) session mutate
 
 let private upsertArtifactIndex session (relative: string) =
     let full = resolveArtifactPath session relative
@@ -201,14 +205,12 @@ let private appendEvent session (phase: string) (step: string) (agent: string) (
 
 /// Slice-2 typed session event: `{ at, type, agent?, payload }` per data-model.md.
 let private appendTypedEvent session (eventType: string) (agent: string option) (payload: JsonObject) =
-    let line = JsonObject()
-    line["at"] <- JsonValue.Create(utcNow ())
-    line["type"] <- JsonValue.Create(eventType)
-    match agent with
-    | Some a when not (String.IsNullOrWhiteSpace(a)) -> line["agent"] <- JsonValue.Create(a)
-    | _ -> ()
-    line["payload"] <- payload
-    appendLine (eventsPath session) (line.ToJsonString())
+    Journal.append
+        (eventsPath session)
+        { At = utcNow ()
+          Type = eventType
+          Agent = agent
+          Payload = payload }
 
 // ---------------------------------------------------------------------------
 // Step index & resume projection
@@ -261,7 +263,7 @@ let private writeResumeView session =
     let projection = buildResumeProjection session
     let dir = viewsDir session
     ensureDir dir
-    File.WriteAllText(Path.Combine(dir, "resume.toon"), toToon projection)
+    PathSafety.SafeFile.WriteAllText(Path.Combine(dir, "resume.toon"), toToon projection)
 
 // ---------------------------------------------------------------------------
 // Commands
@@ -289,7 +291,7 @@ let private cmdStart (session: string) (phase: string) (step: string) (agent: st
     for fileName in [ "input.md"; "output.md"; "logs.md" ] do
         let p = Path.Combine(dir, fileName)
         if not (File.Exists(p)) then
-            File.WriteAllText(p, sprintf "# %s — %s/%s\n\n" (Path.GetFileNameWithoutExtension(fileName)) phase step)
+            PathSafety.SafeFile.WriteAllText(p, sprintf "# %s — %s/%s\n\n" (Path.GetFileNameWithoutExtension(fileName)) phase step)
 
     appendEvent session phase step agent "started" summary
     updateState session (fun s ->
@@ -335,7 +337,7 @@ let private appendToFile (session: string) (phase: string) (step: string) (fileN
     ensureDir dir
     let p = Path.Combine(dir, fileName)
     let stamp = sprintf "\n<!-- %s -->\n%s\n" (utcNow ()) text
-    File.AppendAllText(p, stamp)
+    PathSafety.SafeFile.AppendAllText(p, stamp)
 
 let private cmdLog session phase step text =
     appendToFile session phase step "logs.md" text
@@ -469,10 +471,10 @@ let private cmdSave session relative mode args =
         let src = List.head args
         if not (File.Exists(src)) then
             raise (FileNotFoundException($"source not found: {src}"))
-        File.Copy(src, dest, true)
+        PathSafety.SafeFile.Copy(src, dest, true)
     | "text" ->
         let text = String.Join(" ", args)
-        File.WriteAllText(dest, text)
+        PathSafety.SafeFile.WriteAllText(dest, text)
     | _ ->
         raise (ArgumentException("save mode must be --from or --text"))
     upsertArtifactIndex session relative
@@ -589,23 +591,42 @@ let private usage () =
     eprintfn "  metrics <session>"
     1
 
-let private cmdWorkflowSet (session: string) (workflowId: string) (runId: string) (status: string) =
-    ensureDir (sessionDir session)
-    updateState session (fun (s: JsonObject) ->
+/// Lane id whose registry entry installs `workflowId` (`.agents/registry.json`, else live discovery).
+let private laneForWorkflow (project: string) (workflowId: string) =
+    let _, lanes, _ = Lanes.loadForTarget project
+    lanes
+    |> List.tryFind (fun l -> String.Equals(l.Workflow, workflowId, StringComparison.OrdinalIgnoreCase))
+    |> Option.map (fun l -> l.Lane)
+
+/// Write the session workflow twin (`state.json` `workflow{id, run_id, status}`, plus `flow` and an unset
+/// `lane` from the registry) under `<project>/_code_agent/<session>/`. Prints nothing; returns the lane id
+/// the workflow maps to, None when it is not a registry lane. Used by `checkpoint workflow-set` and
+/// `step next` (session-workflow-twin.md rule 1).
+let writeWorkflowTwin (project: string) (session: string) (workflowId: string) (runId: string) (status: string) : string option =
+    let dir = Path.Combine(project, "_code_agent", session)
+    ensureDir dir
+    let laneOpt = laneForWorkflow project workflowId
+    updateStateAt (Path.Combine(dir, "state.json")) session (fun (s: JsonObject) ->
         let wf = JsonObject()
         wf["id"] <- JsonValue.Create(workflowId : string)
         wf["run_id"] <- JsonValue.Create(runId : string)
         wf["status"] <- JsonValue.Create(status : string)
         s["workflow"] <- wf
-        if workflowId.StartsWith("pipeline-", StringComparison.OrdinalIgnoreCase) then
-            let lane = workflowId.Substring("pipeline-".Length)
-            if not (String.IsNullOrWhiteSpace(lane)) then
-                s["flow"] <- JsonValue.Create(lane : string)
-                match s["lane"] with
-                | null -> s["lane"] <- JsonValue.Create(lane : string)
-                | n when String.IsNullOrWhiteSpace(n.ToString()) -> s["lane"] <- JsonValue.Create(lane : string)
-                | _ -> ())
+        match laneOpt with
+        | Some lane ->
+            s["flow"] <- JsonValue.Create(lane : string)
+            match s["lane"] with
+            | null -> s["lane"] <- JsonValue.Create(lane : string)
+            | n when String.IsNullOrWhiteSpace(n.ToString()) -> s["lane"] <- JsonValue.Create(lane : string)
+            | _ -> ()
+        | None -> ())
+    laneOpt
+
+let private cmdWorkflowSet (session: string) (workflowId: string) (runId: string) (status: string) =
+    let laneOpt = writeWorkflowTwin (root ()) session workflowId runId status
     printfn "OK workflow twin set: %s run=%s status=%s" workflowId runId status
+    if laneOpt.IsNone then
+        eprintfn "WARN workflow '%s' is not a lane in the registry — lane/flow left unset (see: agentic-tool lanes)" workflowId
     0
 
 let private cmdWorkflowSync (session: string) =

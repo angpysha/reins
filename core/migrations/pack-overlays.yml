@@ -1,0 +1,50 @@
+# Historical versions of the pack overlay files that `apply` appended to agent
+# definitions as `## <pack> overlay` sections (removed in increment C, T076).
+# `OverlayMigrate.classify` (T079) marks an installed section `catalog` when its
+# hash is listed here, otherwise `user_edited`.
+#
+# sha256: list of hashes, one per historical version of the overlay (see `sources`, same order). Each is
+# OverlayMigrate.hashBody of the overlay text: sha256, lowercase hex, of the text with CRLF turned into LF and
+# trimmed (no trailing newline). The reader accepts exactly this shape: overlays[{pack, agent, sha256: [..]}].
+# `sources`: git commit where that version was the file (from `git log --follow`);
+# `worktree` is the uncommitted version at the time of the T076 change.
+# `module`: the pack module that replaced the overlay.
+overlays:
+  - pack: dotnet-minimal
+    agent: developer
+    module: dotnet-minimal-developer
+    sources: [c48c925, worktree]
+    sha256:
+      - 3af97409a701342d6a5d3f7b7bab5ba37efe22096e7edc490f56b0cf9b8d220c
+      - 8b87d857abc752229e5fc02508e1d3a19cce6d55b661c57a6aaf70b89a4c83c6
+  - pack: flutter-bloc
+    agent: developer
+    module: flutter-bloc-developer
+    sources: [c48c925, worktree]
+    sha256:
+      - e30887bc95912e25ed86a1565e84238d5906ff3234cc43589ab94b94e0cffb3c
+      - 6f8a64d2e1599d5ca2eaa4a5428b8e1a44c8433b987eb146edc88ddd2efb0164
+  - pack: node-typescript
+    agent: developer
+    module: node-typescript-developer
+    sources: [c48c925, worktree]
+    sha256:
+      - c866a59451199f7f72ba7a586820a17040f2d65e03e1fd9980de0d0662ac5a70
+      - f5657a9f726509476ad9150785823bf79458e6cf7902fac1bfc6db755eef73b1
+  - pack: ios-native
+    agent: developer
+    module: ios-native-developer
+    sources: [1457e62, c48c925, worktree]
+    sha256:
+      - eb789f132a91db876ec6ee8eb90f88cf8aa7e87a950ac5628883c59bf99f2f68
+      - 230acb9221bbf8faa1feac02703cf7f57684bd02f5b478a8ab888c81583a9c1b
+      - 9adda026209829cfce55f4b0f839b7c85ed868ccadbfa75a7db9b1f73ea4f348
+  - pack: ios-native
+    agent: devops
+    module: ios-native-devops
+    never_applied: true
+    sources: [1457e62, c48c925, worktree]
+    sha256:
+      - 378a09cc8efdcc053eb9b5401905e66f6d35e730809f0d49a220214861b945dc
+      - 010d8ae77336920863d498fda53bc9e0c209d1c960b7d3f0034f594ca4a920ca
+      - 4bbb5c6a8eed6a8e412db3c2a0c3fd9e86cceacca36980b792e1648fa729399d

@@ -27,8 +27,6 @@ pwsh core/skills/branch-format/scripts/create-branch.ps1 -Type <type> -Descripti
 
 # After agentic-tool apply / host sync
 pwsh .agents/skills/branch-format/scripts/create-branch.ps1 ...
-# or
-pwsh .cursor/skills/branch-format/scripts/create-branch.ps1 ...
 ```
 
 ### Spec directory independence

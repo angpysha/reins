@@ -7,11 +7,14 @@ workflow:
   description: "Full lane — clarify, checklist, analyze, implement, converge, security gate"
 
 requires:
-  speckit_version: ">=0.8.5"
+  speckit_version: ">=0.15.1"
   integrations:
     any: ["cursor", "claude", "copilot", "gemini", "opencode"]
 
 inputs:
+  session:
+    type: string
+    required: true
   spec:
     type: string
     required: true
@@ -34,9 +37,13 @@ inputs:
     type: string
     enum: ["", approve, reject]
     default: ""
+  converge_verdict:
+    type: string
+    enum: ["", approve, reject]
+    default: ""
   security_verdict:
     type: string
-    enum: ["", approve, reject, skip]
+    enum: ["", approve, reject]
     default: ""
   final_verdict:
     type: string
@@ -44,11 +51,15 @@ inputs:
     default: ""
 
 steps:
+  - id: specify-ready
+    type: shell
+    run: "pwsh -NoProfile -File .agents/scripts/tools-check.ps1 -Lane full"
+
   - id: specify
+    type: agent
     command: speckit.specify
-    integration: "{{ inputs.integration }}"
-    input:
-      args: "{{ inputs.spec }}"
+    role: requirements
+    retry_cap: 2
 
   - id: review-spec
     type: gate
@@ -58,10 +69,10 @@ steps:
     verdict_input: spec_verdict
 
   - id: clarify
+    type: agent
     command: speckit.clarify
-    integration: "{{ inputs.integration }}"
-    input:
-      args: "{{ inputs.spec }}"
+    role: requirements
+    retry_cap: 2
 
   - id: review-clarify
     type: gate
@@ -71,16 +82,16 @@ steps:
     verdict_input: clarify_verdict
 
   - id: plan
+    type: agent
     command: speckit.plan
-    integration: "{{ inputs.integration }}"
-    input:
-      args: "{{ inputs.spec }}"
+    role: design
+    retry_cap: 2
 
   - id: checklist
+    type: agent
     command: speckit.checklist
-    integration: "{{ inputs.integration }}"
-    input:
-      args: "{{ inputs.spec }}"
+    role: design
+    retry_cap: 2
 
   - id: review-plan
     type: gate
@@ -89,17 +100,20 @@ steps:
     on_reject: abort
     verdict_input: plan_verdict
 
+  # Handoff outputs: parallel_tasks (list of {id, title, files[]}; [] when nothing to parallelise)
+  # and touches_security (bool).
   - id: tasks
+    type: agent
     command: speckit.tasks
-    integration: "{{ inputs.integration }}"
-    input:
-      args: "{{ inputs.spec }}"
+    role: planning
+    retry_cap: 2
+    required_outputs: [parallel_tasks, touches_security]
 
   - id: analyze
+    type: agent
     command: speckit.analyze
-    integration: "{{ inputs.integration }}"
-    input:
-      args: "{{ inputs.spec }}"
+    role: planning
+    retry_cap: 2
 
   - id: review-tasks
     type: gate
@@ -108,24 +122,90 @@ steps:
     on_reject: abort
     verdict_input: tasks_verdict
 
+  # One card per parallel task; the task arrives as `item` on the card.
   - id: implement
-    command: speckit.implement
-    integration: "{{ inputs.integration }}"
-    input:
-      args: "{{ inputs.spec }}"
+    type: fan-out
+    items: "{{ steps.tasks.output.parallel_tasks }}"
+    max_concurrency: 3
+    step:
+      id: task
+      type: agent
+      command: speckit.implement
+      role: implement
+      retry_cap: 2
 
+  - id: implement-join
+    type: fan-in
+    wait_for: [implement]
+
+  - id: test
+    type: agent
+    role: test
+    retry_cap: 2
+
+  # Converge: review, then fix + re-review while findings remain (cap 3 rounds).
+  # Handoff outputs: converge / reconverge -> remaining (int >= 0).
+  # The loop condition reads the latest review: `reconverge` once a round has run, else `converge`.
+  # Do not wrap an agent step in an `if` inside this loop (its handoff key is not round-scoped).
   - id: converge
+    type: agent
     command: speckit.converge
-    integration: "{{ inputs.integration }}"
-    input:
-      args: "{{ inputs.spec }}"
+    role: review
+    retry_cap: 2
+    required_outputs: [remaining]
 
-  - id: review-security
-    type: gate
-    message: "Security review (approve, reject, or skip if N/A)."
-    options: [approve, reject, skip]
-    on_reject: abort
-    verdict_input: security_verdict
+  - id: converge-loop
+    type: while
+    max_iterations: 3
+    condition: "{{ steps.reconverge.output.remaining | default(steps.converge.output.remaining) }}"
+    steps:
+      - id: fix
+        type: agent
+        command: speckit.implement
+        role: implement
+        retry_cap: 2
+        findings_from: [reconverge, converge]
+      - id: reconverge
+        type: agent
+        command: speckit.converge
+        role: review
+        retry_cap: 2
+        required_outputs: [remaining]
+
+  # Human sees this only when findings remain after the cap.
+  - id: converge-escalation
+    type: if
+    condition: "{{ steps.reconverge.output.remaining | default(steps.converge.output.remaining) }}"
+    then:
+      - id: review-converge
+        type: gate
+        message: "Findings remain after the converge cap. Approve to ship as is, reject to abort."
+        options: [approve, reject]
+        on_reject: abort
+        verdict_input: converge_verdict
+
+  # Security runs only when the change touches security. touches_security is a required output of `tasks`, so
+  # step done refuses a handoff without it; `| default(true)` only guards a hand-edited handoff.
+  # The body replays from its first step on each resume: nothing with side effects before the gate.
+  - id: security-check
+    type: if
+    condition: "{{ steps.tasks.output.touches_security | default(true) }}"
+    then:
+      - id: security
+        type: agent
+        role: security
+        retry_cap: 2
+      - id: review-security
+        type: gate
+        message: "Security review."
+        options: [approve, reject]
+        on_reject: abort
+        verdict_input: security_verdict
+
+  - id: docs
+    type: agent
+    role: docs
+    retry_cap: 2
 
   - id: review-final
     type: gate
@@ -133,3 +213,8 @@ steps:
     options: [approve, reject]
     on_reject: abort
     verdict_input: final_verdict
+
+  - id: closeout
+    type: agent
+    role: infra
+    retry_cap: 2

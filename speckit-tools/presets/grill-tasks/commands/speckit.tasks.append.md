@@ -1,7 +1,7 @@
 ## Post-tasks: optional grilling (risk-recommended)
 
 After the `br` graph exists and `tasks.md` has been rendered, offer **optional** grilling
-of the task plan (use the **grilling** / **grill-with-docs** skills).
+of the task plan (use the **grilling** / **spec-grilling** skills).
 
 ### Always
 

@@ -1,5 +1,5 @@
 ---
-description: Codebase discovery order — semantic MCP first, then Grep/Glob/Read
+description: Codebase discovery order — Serena MCP first, then codesearch / mcp-codebase-search, then Grep/Glob/Read
 alwaysApply: true
 ---
 
@@ -7,24 +7,26 @@ alwaysApply: true
 
 When exploring the repo, verifying implementations, or detecting stack during adapt:
 
-1. **Semantic code-search MCP** (codesearch / [mcp-codebase-search](https://github.com/teknologika/mcp-codebase-search/)) — `list_codebases`, `search_codebases`, `get_codebase_stats`, `get_chunk_content`, `get_file_content`, `get_adjacent_chunks`, `list_files`, `update_codebase_scan`
-2. **Default tools** — Grep, Glob, Read (when MCP unavailable)
+1. **Serena MCP** (primary) — `get_symbols_overview`, `find_symbol`, `find_referencing_symbols`, `search_for_pattern`, `find_file`, `list_dir`
+2. **Alternate semantic MCP** — codesearch, or [mcp-codebase-search](https://github.com/teknologika/mcp-codebase-search/) (`search_codebases`, `get_chunk_content`, `update_codebase_scan`, …)
+3. **Default tools** — Grep, Glob, Read (when no MCP is available)
 
-Full playbook: `skills/code-search/SKILL.md`.
+Configured backend: `pipeline.manifest.json` → `code_search.primary`. Full playbook:
+`skills/code-search/SKILL.md`.
 
 ## Codebase Dedupe Protocol
 
-**codebase-search is the *only valid source*** for claims about what already exists in this
-repo during a session. Run `update_codebase_scan` after edits to refresh the index.
+The code-search MCP is the **only valid source** for claims about what already exists in this
+repo during a session.
 
 **Hard rule — no creation without a Dedupe Ticket.** Before adding a new file, module, class,
 function, or helper, produce:
 
 - **Intent signature** — one sentence describing what you are about to add
-- **Queries** — 2–4 searches you will run
-- **Top matches** — up to 5 file paths returned by the tool
+- **Queries** — 2–4 searches you will run (symbol + concept)
+- **Top matches** — up to 5 file paths / symbols returned by the tool
 - **Decision** — `reuse | extend | new`
 - **Rationale** — why
 
-If semantic MCP is unavailable, state **DEGRADED MODE** and stop before making
+If no code-search MCP is available, state **DEGRADED MODE** and stop before making
 structural claims or changes (then use default tools only as last resort for narrow reads).

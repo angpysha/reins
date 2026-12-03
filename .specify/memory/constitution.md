@@ -1,11 +1,13 @@
 <!--
 Sync Impact Report
-- Version change: 1.2.0 → 1.2.1
-- Modified principles: I. Spec-Driven — feature directory vs git branch naming
-  (branch-format preset / always-on skill)
+- Version change: 1.2.1 → 1.3.0
+- Modified principles: V. Cheapest Safe Lane — lane ids are read from the lane registry,
+  not listed literally (spec 014); Definition of Ready lane-tag line, same wording
 - Added sections: none
 - Removed sections: none
-- Templates / specs: docs/agent-workflow, pipeline-spec, spec-kit skill, install.md
+- Templates / specs: core/rules/definition-of-ready.mdc (same wording), specs/014-dynamic-agent-dispatch
+- Previous: 1.2.0 → 1.2.1 — I. Spec-Driven — feature directory vs git branch naming
+  (branch-format preset / always-on skill); docs/agent-workflow, pipeline-spec, spec-kit skill, install.md
 - Follow-up TODOs: none
 -->
 
@@ -68,8 +70,8 @@ phase boundaries, and owns checkpoints under `_code_agent/`.
 
 ### V. Cheapest Safe Lane & Reviewable Units
 
-The coordinator MUST **propose** the **cheapest safe lane** (spike / micro / short / fast /
-full) with rationale and alternatives. The human MUST **explicitly confirm** (or override)
+The coordinator MUST **propose** the **cheapest safe lane** (a lane id from the lane registry)
+with rationale and alternatives. The human MUST **explicitly confirm** (or override)
 the lane before work advances past proposal. Agents MUST **never** silently select or
 tag a lane on their own. If the human requests a heavier lane than needed, the
 coordinator MUST warn before proceeding. Work MUST ship in small, reviewable units —
@@ -93,7 +95,7 @@ A task MUST NOT enter Phase 7 (implementation) until **Definition of Ready (DoR)
 - File map feasible — no "TBD" implementation paths
 - No blocking open technical questions
 - Infrastructure impact known when applicable
-- Lane tagged: `flow: full|fast|short|micro|spike`
+- Lane tagged: `flow: <lane>` where `<lane>` is a lane id from the lane registry
 
 DoR failure → loop back to planning (Team Lead), not silent implementation.
 
@@ -141,4 +143,4 @@ principles. Runtime guidance lives in `README.md`, `docs/agent-workflow.md`, and
 `docs/reference/pipeline-spec.md`. Complexity that violates a Constitution Check MUST
 be recorded in the plan's Complexity Tracking table or the change MUST be simplified.
 
-**Version**: 1.2.1 | **Ratified**: 2026-07-19 | **Last Amended**: 2026-08-15
+**Version**: 1.3.0 | **Ratified**: 2026-07-19 | **Last Amended**: 2026-11-19

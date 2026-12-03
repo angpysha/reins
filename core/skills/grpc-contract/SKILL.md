@@ -34,7 +34,7 @@ Sibling skills: `openapi-contract` (REST), `graphql-contract` (GraphQL).
 ## Commands
 
 ```powershell
-$GRPC = '.cursor/skills/grpc-contract/scripts'
+$GRPC = '<skill folder>/scripts'  # the folder this SKILL.md is in
 
 pwsh $GRPC/scaffold-grpc.ps1 -ReqId 0006
 # optional: -PackageName myapp -ServiceName PackagesService

@@ -13,8 +13,8 @@ A `br` task may **not** enter Phase 7 (Developer) until all items hold:
 - [ ] File map feasible — no "TBD" implementation paths
 - [ ] No **blocking** open technical questions (Phase 6 plan)
 - [ ] Infrastructure impact known (devops section when applicable)
-- [ ] Lane tagged on issue: `flow: full|fast|short`
+- [ ] Lane tagged on issue: `flow: <lane>` where `<lane>` is a lane id from the lane registry
 
-If DoR fails, coordinator loops back to Phase 6 (Team Lead).
+If DoR fails, the plan goes back to the planning agent.
 
-Template: `.cursor/skills/sdlc-orchestrator/templates/definition-of-done.md`
+Template: `templates/definition-of-done.md` in the `closeout-pr` module (infra agent folder)

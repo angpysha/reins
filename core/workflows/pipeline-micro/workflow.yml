@@ -7,11 +7,14 @@ workflow:
   description: "Micro lane — minimal specify → implement → verify"
 
 requires:
-  speckit_version: ">=0.8.5"
+  speckit_version: ">=0.15.1"
   integrations:
     any: ["cursor", "claude", "copilot", "gemini", "opencode"]
 
 inputs:
+  session:
+    type: string
+    required: true
   spec:
     type: string
     required: true
@@ -28,11 +31,15 @@ inputs:
     default: ""
 
 steps:
+  - id: specify-ready
+    type: shell
+    run: "pwsh -NoProfile -File .agents/scripts/tools-check.ps1 -Lane micro"
+
   - id: specify
+    type: agent
     command: speckit.specify
-    integration: "{{ inputs.integration }}"
-    input:
-      args: "{{ inputs.spec }}"
+    role: requirements
+    retry_cap: 2
 
   - id: review-spec
     type: gate
@@ -42,18 +49,24 @@ steps:
     verdict_input: spec_verdict
 
   - id: implement
+    type: agent
     command: speckit.implement
-    integration: "{{ inputs.integration }}"
-    input:
-      args: "{{ inputs.spec }}"
+    role: implement
+    retry_cap: 2
 
   - id: review-impl
     type: gate
-    message: "Approve micro implementation before verify."
+    message: "Approve micro implementation before verify and closeout."
     options: [approve, reject]
     on_reject: abort
     verdict_input: impl_verdict
 
+  # Verify before closeout: a failing verify stops the run before anything is published or a PR is opened.
   - id: verify
     type: shell
     run: "pwsh -NoProfile -File .agents/scripts/verify-pipeline.ps1 ."
+
+  - id: closeout
+    type: agent
+    role: infra
+    retry_cap: 2

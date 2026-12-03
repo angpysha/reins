@@ -96,25 +96,25 @@ function Build-CommandArgs {
         [string[]]$Rest
     )
 
-    $args = @($Command)
+    $commandArgs = @($Command)
     switch ($Command) {
         'sync' {
-            if ($DryRun) { $args += '--dry-run' }
-            if ($Interactive) { $args += '--interactive' }
+            if ($DryRun) { $commandArgs += '--dry-run' }
+            if ($Interactive) { $commandArgs += '--interactive' }
         }
         'update' {
             if ($Rest.Count -lt 2) {
                 throw "update requires package/version pairs, e.g. update MyLib.Core 2.1.0"
             }
-            $args += $Rest
-            if ($DryRun) { $args += '--dry-run' }
-            if ($Interactive) { $args += '--interactive' }
+            $commandArgs += $Rest
+            if ($DryRun) { $commandArgs += '--dry-run' }
+            if ($Interactive) { $commandArgs += '--interactive' }
         }
         'analyze' {
             if ($Rest.Count -lt 1) {
                 throw 'analyze requires at least one package id'
             }
-            $args += $Rest
+            $commandArgs += $Rest
         }
         default {
             if ($Rest.Count -gt 0) {
@@ -122,7 +122,7 @@ function Build-CommandArgs {
             }
         }
     }
-    return $args
+    return $commandArgs
 }
 
 $RepoRoot = Find-RepoRoot

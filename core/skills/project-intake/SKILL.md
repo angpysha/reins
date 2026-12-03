@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # project-intake
 
-**Step 0 of `.agents adapt`.** Run before code-search when the repo is greenfield or
+**Step 0 of `/pipeline-adapt`.** Run before code-search when the repo is greenfield or
 `PROJECT.md` is missing/incomplete.
 
 ## When to run
@@ -25,7 +25,7 @@ Check mechanically:
 
 ```powershell
 pwsh .agents/skills/project-intake/scripts/ensure-project-md.ps1
-# or after apply: pwsh .cursor/skills/project-intake/scripts/ensure-project-md.ps1
+# or after apply: pwsh .agents/skills/project-intake/scripts/ensure-project-md.ps1
 ```
 
 Exit `0` = ready; `1` = missing; `2` = incomplete; `3` = greenfield (empty repo, brief OK).
@@ -70,7 +70,7 @@ Update `pipeline.manifest.json`:
 counterpart. Once `PROJECT.md` is ready and Spec Kit is initialized
 (`specify init . --integration cursor`), run **`/speckit.constitution`** seeded from the
 `PROJECT.md` Vision + principles to create `.specify/memory/constitution.md`. All downstream
-phases enforce it. See `skills/spec-kit/SKILL.md`. Record `spec_kit.enabled: true` in the
+phases enforce it. See `rules/spec-kit.mdc`. Record `spec_kit.enabled: true` in the
 manifest.
 
 ## Handoff to adapt
@@ -88,7 +88,7 @@ Record `adapt.code_search_source` in recommendation: `codesearch` | `mcp-codebas
 
 ## Re-intake
 
-Human may edit `PROJECT.md` anytime. On `Run .agents adapt --update`, re-read the brief;
+Human may edit `PROJECT.md` anytime. On `/pipeline-adapt mode=update`, re-read the brief;
 do not overwrite without asking unless sections are empty.
 
 ## Constraints

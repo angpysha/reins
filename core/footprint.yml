@@ -1,0 +1,49 @@
+# Static footprint caps and the recorded pre-014 baseline (spec 014 FR-049, check V15).
+# Unit: lines (wc -l). est_tokens = bytes / 4 is reported by verify, not capped here.
+# `verify` fails when the kernel or an agent definition exceeds its cap; lane packages
+# and module indexes are reported only.
+version: 1
+unit: lines
+
+# The coordinator kernel. Referenced by agent name, resolved through the role/agent
+# registry layers (project > pack > core), not by a fixed path.
+kernel:
+  agent: coordinator
+  cap_lines: 190
+
+# Every agent definition (core, pack, project) except the kernel agent.
+agent_definition:
+  cap_lines: 150
+  exempt: [coordinator]
+
+# Recorded once for comparison; never recomputed. Pre-014 coordinator + playbook.
+baseline_pre_014:
+  recorded_at: "2026-11-19"
+  catalog_version: "0.10.0"
+  total_lines: 637
+  files:
+    - { path: core/agents/coordinator.md, lines: 179 }
+    - { path: core/skills/sdlc-orchestrator/SKILL.md, lines: 458 }
+
+# Recorded at the start of increment C (2026-11-24, `wc -l core/agents/*.md`, 971 lines in all).
+# Used by the thin-agent check (SC-010, T078); never recomputed.
+baseline_pre_c:
+  recorded_at: "2026-11-24"
+  agents:
+    - { path: core/agents/architect.md, lines: 85 }
+    - { path: core/agents/ba-analyst.md, lines: 89 }
+    - { path: core/agents/coordinator.md, lines: 189 }
+    - { path: core/agents/developer.md, lines: 121 }
+    - { path: core/agents/devops.md, lines: 62 }
+    - { path: core/agents/security-reviewer.md, lines: 53 }
+    - { path: core/agents/stack-selector.md, lines: 101 }
+    - { path: core/agents/team-lead.md, lines: 131 }
+    - { path: core/agents/tech-writer.md, lines: 64 }
+    - { path: core/agents/tester.md, lines: 76 }
+
+# Always-loaded text (FR-081): installed rules with alwaysApply: true plus the descriptions of
+# host-visible skills. Read from T073 on; older readers ignore this block.
+always_loaded:
+  cap_bytes: 15600
+  baseline_bytes: 15600
+  recorded_at: "2026-11-24"

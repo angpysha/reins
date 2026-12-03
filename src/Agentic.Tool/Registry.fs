@@ -34,6 +34,98 @@ let registryDirectory () =
 
 let registryPath () = Path.Combine(registryDirectory (), "workspace-registry.json")
 
+// ---------------------------------------------------------------------------
+// Per-user run state (D1 gate ledger, D2 run lock): `<state dir>/runs/<project-id>/<session>/<engine-run-id>.json`.
+// It lives outside the project on purpose: the project's edit checks never cover it, and while an agent-step session
+// is in progress the Claude Code hooks block the edit tools (`pre-edit`) and, heuristically, Bash commands (`pre-bash`)
+// that reach it (D4). The per-user state directory is the one location outside the project the tool writes (registries.md "Path
+// safety", exception); every write below stays inside it and refuses a link on any segment under `runs/`.
+// ---------------------------------------------------------------------------
+
+/// Tests only: a per-flow state directory (AsyncLocal, so parallel tests never see each other's or the real one).
+let private stateOverride = Threading.AsyncLocal<string option>()
+
+let withStateDirectory (dir: string) (f: unit -> 'a) : 'a =
+    let before = stateOverride.Value
+    stateOverride.Value <- Some dir
+    try f () finally stateOverride.Value <- before
+
+/// Root of the per-user run state.
+let userRunsDirectory () =
+    match stateOverride.Value with
+    | Some d -> Path.Combine(d, "runs")
+    | None -> Path.Combine(registryDirectory (), "runs")
+
+let private isLinkEntry (p: string) =
+    try
+        let info: FileSystemInfo = if Directory.Exists p then DirectoryInfo(p) :> FileSystemInfo else FileInfo(p) :> FileSystemInfo
+        info.Exists && (not (isNull info.LinkTarget) || info.Attributes.HasFlag FileAttributes.ReparsePoint)
+    with _ -> false
+
+/// Why a path under the per-user run state may not be written (a link on a segment, or not under `runs/`), else None.
+let userStateProblem (path: string) : string option =
+    let root = Path.GetFullPath(userRunsDirectory ()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+    let full = Path.GetFullPath(path)
+    let cmp = if OperatingSystem.IsLinux() then StringComparison.Ordinal else StringComparison.OrdinalIgnoreCase
+    if not (full.StartsWith(root + string Path.DirectorySeparatorChar, cmp)) then
+        Some $"{full} is not under the per-user run state {root}"
+    else
+        let rest = full.Substring(root.Length + 1).Split([| Path.DirectorySeparatorChar; Path.AltDirectorySeparatorChar |], StringSplitOptions.RemoveEmptyEntries)
+        let mutable cur = root
+        let mutable problem = if isLinkEntry root then Some $"{root} is a link" else None
+        for seg in rest do
+            cur <- Path.Combine(cur, seg)
+            if problem.IsNone && isLinkEntry cur then problem <- Some $"{cur} is a link"
+        problem
+
+/// Write one per-user run state file (temp file + move, so a crash never leaves half a file).
+let writeUserState (path: string) (text: string) : Result<unit, string> =
+    match userStateProblem path with
+    | Some p -> Error $"refused to write the per-user run state: {p}; nothing was written"
+    | None ->
+        try
+            match Path.GetDirectoryName(path) with
+            | null -> ()
+            | dir -> Directory.CreateDirectory(dir) |> ignore
+            match userStateProblem path with
+            | Some p -> Error $"refused to write the per-user run state: {p}; nothing was written"
+            | None ->
+                let tmp = path + ".tmp"
+                File.WriteAllText(tmp, text)
+                File.Move(tmp, path, true)
+                Ok()
+        with ex ->
+            Error $"could not write the per-user run state {path}: {ex.Message}"
+
+/// Delete one per-user run state file (a probe-cache entry whose check failed). Refused on a link segment, like a write.
+let deleteUserState (path: string) : Result<unit, string> =
+    match userStateProblem path with
+    | Some p -> Error $"refused to delete from the per-user run state: {p}; nothing was deleted"
+    | None ->
+        try
+            if File.Exists path then File.Delete path
+            Ok()
+        with ex ->
+            Error $"could not delete the per-user run state file {path}: {ex.Message}"
+
+/// Append one line to a per-user run state file (P1: the journal of the tool's own writes; several processes append,
+/// so a line is one small append, never a rewrite).
+let appendUserState (path: string) (line: string) : Result<unit, string> =
+    match userStateProblem path with
+    | Some p -> Error $"refused to write the per-user run state: {p}; nothing was written"
+    | None ->
+        try
+            match Path.GetDirectoryName(path) with
+            | null -> ()
+            | dir -> Directory.CreateDirectory(dir) |> ignore
+            match userStateProblem path with
+            | Some p -> Error $"refused to write the per-user run state: {p}; nothing was written"
+            | None ->
+                File.AppendAllText(path, line + "\n")
+                Ok()
+        with ex ->
+            Error $"could not write the per-user run state {path}: {ex.Message}"
+
 let private normalizePath (path: string) =
     try
         Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)

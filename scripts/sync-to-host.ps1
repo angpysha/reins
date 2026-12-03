@@ -1,11 +1,36 @@
-# sync-to-host.ps1 — project .agents/ into agent-host folders (pwsh).
-# Usage: pwsh -File sync-to-host.ps1 [TARGET_DIR] [cursor|claude|windsurf|all|auto|manual]
+# sync-to-host.ps1 — project .agents/ into one or more agent hosts (pwsh).
+# Every skill/agent/rule lives ONCE in .agents/; hosts get one RELATIVE symlink per entry
+# (e.g. .claude/skills/checkpoint -> ../../.agents/skills/checkpoint). Host-only entries
+# (user skills, Spec Kit commands, hooks, settings) are never modified or deleted.
+#
+# Usage: pwsh -File sync-to-host.ps1 [-Target DIR] [-AgentHost auto|all|manual|cursor,claude,...] [-Check]
+#   -Check  dry check of the sync inputs (no write): .agents/ present, hosts known, every host folder inside the
+#           project. Exit 0 when sync can run. `apply` runs it before it removes host copies (N2).
 param(
     [string]$Target = (Get-Location).Path,
-    [string]$AgentHost = 'auto'
+    [string]$AgentHost = 'auto',
+    [switch]$Check
 )
 
-. (Join-Path $PSScriptRoot 'lib/PipelineScripts.ps1')
+# Q12: a library that does not load (missing, unparsable) stops this script with a clear message and a non-zero exit;
+# it never goes on half-working. The F# caller treats a non-zero exit as FAIL.
+$libPath = Join-Path $PSScriptRoot 'lib/PipelineScripts.ps1'
+$eapBefore = $ErrorActionPreference
+try {
+    $ErrorActionPreference = 'Stop'
+    . $libPath
+} catch {
+    [Console]::Error.WriteLine("FAIL cannot load $libPath : $($_.Exception.Message) (the script library is broken or missing; restore it with: agentic-tool update)")
+    exit 3
+} finally {
+    $ErrorActionPreference = $eapBefore
+}
+foreach ($fn in @('Sync-LinkedEntries', 'Test-IsLink', 'Get-LinkTargetFull', 'Assert-InsideProject')) {
+    if (-not (Get-Command $fn -CommandType Function -ErrorAction SilentlyContinue)) {
+        [Console]::Error.WriteLine("FAIL $libPath does not define $fn (the script library is broken; restore it with: agentic-tool update)")
+        exit 3
+    }
+}
 
 $Target = (Resolve-Path $Target).Path
 $Src = Join-Path $Target '.agents'
@@ -15,86 +40,102 @@ if (-not (Test-Path $Src)) {
     exit 1
 }
 
+# Catalog root, used only to recognise host-side copies of skills that left .agents/skills/.
+function Get-CatalogRoot {
+    $candidates = @($env:AI_PIPELINE_HOME)
+    $homeFile = Join-Path $Src 'pipeline.home'
+    if (Test-Path -LiteralPath $homeFile) { $candidates += (Get-Content -LiteralPath $homeFile -Raw).Trim() }
+    $candidates += (Split-Path $PSScriptRoot -Parent)
+    foreach ($c in $candidates) {
+        if ($c -and (Test-Path -LiteralPath (Join-Path (Join-Path $c 'core') 'skills'))) { return (Resolve-Path -LiteralPath $c).Path }
+    }
+    return ''
+}
+$CatalogRoot = Get-CatalogRoot
+
+# copilot, gemini, opencode (D): no folder projection; their briefs point at .agents/ paths.
+$Known = @('cursor', 'claude', 'windsurf', 'codex', 'agents-md', 'manual', 'copilot', 'gemini', 'opencode')
+
 function Get-DetectedHosts {
     $hosts = [System.Collections.Generic.List[string]]::new()
     if (Test-Path (Join-Path $Target '.cursor')) { $hosts.Add('cursor') }
-    if ((Test-Path (Join-Path $Target '.claude')) -or (Test-Path (Join-Path $Target 'CLAUDE.md'))) {
-        $hosts.Add('claude')
-    }
+    if ((Test-Path (Join-Path $Target '.claude')) -or (Test-Path (Join-Path $Target 'CLAUDE.md'))) { $hosts.Add('claude') }
     if (Test-Path (Join-Path $Target '.windsurf')) { $hosts.Add('windsurf') }
     if ($hosts.Count -eq 0) { $hosts.Add('cursor') }
     return $hosts
 }
 
-function Sync-Subtree {
-    param([string]$SubDir, [string]$DestRoot, [bool]$UseLinks)
-    $source = Join-Path $Src $SubDir
-    if (-not (Test-Path $source)) { return }
-    $destination = Join-Path $DestRoot $SubDir
-    if ($UseLinks) {
-        Write-Host "sync -> $destination (link)"
-        Link-Tree $source $destination
+function Get-ManifestHosts {
+    $path = Join-Path $Target 'pipeline.manifest.json'
+    if (-not (Test-Path $path)) { return @() }
+    try {
+        $m = Get-Content $path -Raw | ConvertFrom-Json
+        if ($m.PSObject.Properties.Name -contains 'hosts' -and $m.hosts) { return @($m.hosts) }
+        if ($m.PSObject.Properties.Name -contains 'host' -and $m.host) { return @($m.host) }
     }
-    else {
-        Write-Host "sync -> $destination (copy)"
-        Copy-Tree $source $destination
-    }
+    catch { }
+    return @()
 }
 
-function Sync-Cursor {
-    param([bool]$UseLinks)
-    $destRoot = Join-Path $Target '.cursor'
-    Sync-Subtree 'agents' $destRoot $UseLinks
-    Sync-Subtree 'skills' $destRoot $UseLinks
-    Sync-Subtree 'rules' $destRoot $UseLinks
-}
-
-function Sync-Claude {
-    param([bool]$UseLinks)
-    $destRoot = Join-Path $Target '.claude'
-    Sync-Subtree 'agents' $destRoot $UseLinks
-    Sync-Subtree 'skills' $destRoot $UseLinks
-    Sync-Subtree 'rules' $destRoot $UseLinks
-}
-
-function Sync-Windsurf {
-    param([bool]$UseLinks)
-    $destRoot = Join-Path $Target '.windsurf'
-    Sync-Subtree 'agents' $destRoot $UseLinks
-    Sync-Subtree 'skills' $destRoot $UseLinks
+# Host layout: kind -> (dest subdir, extension mapping for rules)
+$Layouts = @{
+    cursor   = @{ root = '.cursor';   kinds = @(@('skills', '', ''), @('agents', '', ''), @('rules', '', '')) }
+    claude   = @{ root = '.claude';   kinds = @(@('skills', '', ''), @('agents', '', ''), @('rules', '.mdc', '.md')) }
+    windsurf = @{ root = '.windsurf'; kinds = @(@('skills', '', ''), @('agents', '', ''), @('rules', '.mdc', '.md')) }
 }
 
 function Invoke-HostSync {
-    param([string]$Name, [bool]$UseLinks)
-    switch ($Name) {
-        'cursor' { Sync-Cursor -UseLinks $UseLinks }
-        'claude' { Sync-Claude -UseLinks $UseLinks }
-        'windsurf' { Sync-Windsurf -UseLinks $UseLinks }
-        default { Write-Warning "unknown host: $Name" }
+    param([string]$Name)
+    if (-not $Layouts.ContainsKey($Name)) {
+        Write-Host "INFO $Name — no folder projection (reads AGENTS.md / .agents/ directly)"
+        return
+    }
+    $layout = $Layouts[$Name]
+    foreach ($kind in $layout.kinds) {
+        $sub, $fromExt, $toExt = $kind
+        $dest = Join-Path (Join-Path $Target $layout.root) $sub
+        $extra = @{}
+        if ($sub -eq 'agents') { $extra.FilesOnly = $true }   # per-agent folders never reach a host
+        if ($sub -eq 'skills' -and $CatalogRoot) { $extra.PruneCatalogCopies = $CatalogRoot }
+        $s = Sync-LinkedEntries -SourceDir (Join-Path $Src $sub) -DestDir $dest -AgentsRoot $Src -ProjectRoot $Target -FromExtension $fromExt -ToExtension $toExt @extra
+        $rel = [IO.Path]::GetRelativePath($Target, $dest)
+        Write-Host ("sync -> {0,-18} linked={1} unchanged={2} deduped={3} kept={4} stale-removed={5} fallback={6}" -f `
+                $rel, $s.linked, $s.unchanged, $s.replaced, $s.kept, $s.removed, $s.fallback)
     }
 }
 
-switch ($AgentHost) {
+$hosts = switch ($AgentHost) {
     'auto' {
-        $detected = Get-DetectedHosts
-        $useLinks = $detected.Count -gt 1
-        foreach ($h in $detected) { Invoke-HostSync $h $useLinks }
+        $m = @(Get-ManifestHosts)
+        if ($m.Count -gt 0) { $m } else { Get-DetectedHosts }
     }
-    'all' {
-        Sync-Cursor -UseLinks $true
-        Sync-Claude -UseLinks $true
-        Sync-Windsurf -UseLinks $true
-    }
-    'manual' {
-        Write-Host 'INFO manual host — no projection ( .agents/ only )'
-    }
-    { $_ -in @('cursor', 'claude', 'windsurf') } {
-        Invoke-HostSync $AgentHost $false
-    }
-    default {
-        Write-Error "unknown host: $AgentHost"
-        exit 1
-    }
+    'all' { @('cursor', 'claude', 'windsurf') }
+    default { $AgentHost.Split(',', [StringSplitOptions]::RemoveEmptyEntries) | ForEach-Object { $_.Trim().ToLowerInvariant() } }
 }
 
-Write-Host "OK sync complete ($AgentHost)"
+foreach ($h in $hosts) {
+    if ($h -notin $Known) { Write-Error "unknown host: $h"; exit 1 }
+}
+if ($hosts -contains 'manual') {
+    Write-Host 'INFO manual host — no projection (.agents/ only)'
+    exit 0
+}
+
+if ($Check) {
+    foreach ($h in ($hosts | Select-Object -Unique)) {
+        if (-not $Layouts.ContainsKey($h)) { continue }
+        foreach ($kind in $Layouts[$h].kinds) {
+            $dest = Join-Path (Join-Path $Target $Layouts[$h].root) $kind[0]
+            Assert-InsideProject -ProjectRoot $Target -Path $dest -Parent
+        }
+    }
+    foreach ($sub in @('skills', 'agents', 'rules')) {
+        $d = Join-Path $Src $sub
+        if (Test-Path -LiteralPath $d) { Get-ChildItem -LiteralPath $d -Force | Out-Null }
+    }
+    Write-Host "OK sync check ($((@($hosts) | Select-Object -Unique) -join ','))"
+    exit 0
+}
+
+foreach ($h in ($hosts | Select-Object -Unique)) { Invoke-HostSync $h }
+Write-Host "OK sync complete ($((@($hosts) | Select-Object -Unique) -join ','))"

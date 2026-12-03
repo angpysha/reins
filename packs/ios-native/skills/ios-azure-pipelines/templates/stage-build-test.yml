@@ -28,16 +28,16 @@ jobs:
           xcodebuild -resolvePackageDependencies -scheme "${{ parameters.scheme }}" || true
         displayName: Resolve SPM dependencies
 
-      - pwsh: .cursor/skills/swift-lint/scripts/swift-lint.ps1 -Mode check
+      - pwsh: .agents/skills/swift-lint/scripts/swift-lint.ps1 -Mode check
         displayName: SwiftLint + swift-format check
 
       - ${{ if eq(parameters.runTests, false) }}:
-          - pwsh: .cursor/skills/xcode-build/scripts/xcode-build.ps1 -Action build -Scheme "${{ parameters.scheme }}"
+          - pwsh: .agents/skills/xcode-build/scripts/xcode-build.ps1 -Action build -Scheme "${{ parameters.scheme }}"
             displayName: Compile (no signing)
 
       - ${{ if eq(parameters.runTests, true) }}:
           - pwsh: >-
-              .cursor/skills/swift-test/scripts/swift-test.ps1
+              .agents/skills/swift-test/scripts/swift-test.ps1
               -Scheme "${{ parameters.scheme }}"
               -Destination "${{ parameters.simDestination }}"
             displayName: Swift Testing + coverage

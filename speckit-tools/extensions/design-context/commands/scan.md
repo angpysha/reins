@@ -31,7 +31,7 @@ code, `tasks.md`, or the beads/`br` graph.
    - Answerable from code/docs → record in the pack; offer ADR only if all three
      domain-modeling criteria hold (`skills/domain-modeling/SKILL.md` + `ADR-FORMAT.md`);
      otherwise RFC (`templates/rfc.md`) or a named pack section. Do **not** grill.
-   - Not answerable → **grill** (`grilling` + `grill-with-docs`), one question at a time,
+   - Not answerable → **grill** (`grilling` + `spec-grilling`), one question at a time,
      with a recommended answer. Write the decision immediately to ADR/RFC/pack.
    - **Recommend** grill when irreversible forks lack ADRs or task-split seams are ambiguous.
    - If the operator defers: list the item under Open blockers as `deferred-by-operator`.

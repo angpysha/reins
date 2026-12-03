@@ -1,5 +1,7 @@
 # Checkpoint helper — delegates to agentic-tool (pwsh).
-param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Args)
+# No automatic variable ($home, $host, $args, $input, ...) is assigned or used as a parameter name: $HOME is
+# read-only and assigning it fails every call.
+param([Parameter(ValueFromRemainingArguments = $true)][string[]]$CheckpointArgs)
 
 $ErrorActionPreference = 'Stop'
 
@@ -13,23 +15,24 @@ function Get-PipelineHome {
     return $root
 }
 
-$home = Get-PipelineHome
-$lib = Join-Path $home 'scripts/lib/PipelineScripts.ps1'
+if ($null -eq $CheckpointArgs) { $CheckpointArgs = @() }
+$pipelineHome = Get-PipelineHome
+$lib = Join-Path $pipelineHome 'scripts/lib/PipelineScripts.ps1'
 if (Test-Path $lib) {
     . $lib
-    $code = Invoke-AgenticTool -ToolArgs (@('checkpoint') + $Args)
+    $code = Invoke-AgenticTool -ToolArgs (@('checkpoint') + $CheckpointArgs)
     exit $code
 }
 
 if (Get-Command agentic-tool -ErrorAction SilentlyContinue) {
-    & agentic-tool checkpoint @Args
+    & agentic-tool checkpoint @CheckpointArgs
     exit $LASTEXITCODE
 }
 
-$proj = Join-Path $home 'src/Agentic.Tool/Agentic.Tool.fsproj'
+$proj = Join-Path $pipelineHome 'src/Agentic.Tool/Agentic.Tool.fsproj'
 if (Test-Path $proj) {
-    $env:AI_PIPELINE_HOME = $home
-    dotnet run --project $proj -v q -- checkpoint @Args
+    $env:AI_PIPELINE_HOME = $pipelineHome
+    dotnet run --project $proj -v q -- checkpoint @CheckpointArgs
     exit $LASTEXITCODE
 }
 

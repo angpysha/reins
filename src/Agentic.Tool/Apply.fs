@@ -7,49 +7,57 @@ open System.Text.Json
 open System.Text.Json.Nodes
 open Agentic.Tool.PipelineHome
 
-let private coreAgents =
-    [ "coordinator"
-      "ba-analyst"
-      "architect"
-      "team-lead"
-      "developer"
-      "tester"
-      "security-reviewer"
-      "devops"
-      "tech-writer"
-      "stack-selector" ]
+/// Core skills `apply` installs: every catalog or vendored skill of `core/skills.yml` with `apply: true`
+/// (SkillMeta, T062). Modules (`applies_to`) and support folders are never part of it.
+let private coreSkillEntries (pipelineHome: string) : SkillMeta.SkillEntry list =
+    let entries, _ = SkillMeta.load pipelineHome None [] Roles.vocabulary
+    entries
+    |> List.filter (fun e ->
+        e.Apply && not e.Support && not (SkillMeta.isModule e) && e.Layer <> "project" && e.Class <> "")
 
-let private alwaysSkills =
-    [ "sdlc-orchestrator"
-      "checkpoint"
-      "code-search"
-      "codesearch-install"
-      "spec-kit"
-      "branch-format"
-      "tasks-beads"
-      "spec-kit-packages"
-      "design-context"
-      "grill-with-docs"
-      "grilling"
-      "domain-modeling"
-      "grill-me"
-      "editorconfig-install"
-      "project-intake"
-      "openapi-contract"
-      "graphql-contract"
-      "grpc-contract"
-      "api-local-test"
-      "azure-devops-cli" ]
+/// Names of every core skill `apply` installs, whatever its class: they stay package-owned (never stashed as user content).
+let private alwaysSkillNames (pipelineHome: string) : string list =
+    coreSkillEntries pipelineHome |> List.map (fun e -> e.Name)
+
+/// Names of every catalog skill, also `apply: false` ones (`pipeline-adapt`, `serena-install` are placed by
+/// `install`, not by `apply`): never counted as user overlays.
+let private catalogSkillNames (pipelineHome: string) : string list =
+    let entries, _ = SkillMeta.load pipelineHome None [] Roles.vocabulary
+    entries
+    |> List.filter (fun e -> not e.Support && not (SkillMeta.isModule e) && e.Layer <> "project" && e.Class <> "")
+    |> List.map (fun e -> e.Name)
+
+/// Core skills that live in the host skill directory `.agents/skills/` (`user_command`). `run_only` skills
+/// are placed per agent instead (Placement, T065).
+let private coreHostSkillNames (pipelineHome: string) : string list =
+    coreSkillEntries pipelineHome
+    |> List.filter (fun e -> e.Class = SkillMeta.classUserCommand)
+    |> List.map (fun e -> e.Name)
+
+let private normDir (p: string) =
+    Path.GetFullPath(p).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+
+/// Source directories (catalog core and enabled packs) of the skills that belong in `.agents/skills/`: declared
+/// `user_command` skills and support folders a `user_command` skill uses. `run_only` skills and modules go to agent
+/// folders only; a pack skill folder no skills.yml declares is never installed (D10).
+let private hostSourceDirs (pipelineHome: string) (packNames: string list) : string list =
+    let entries, _ = SkillMeta.load pipelineHome None packNames Roles.vocabulary
+    entries
+    |> List.filter (fun e ->
+        e.Layer <> "project"
+        && ((not e.Support && not (SkillMeta.isModule e) && e.Class = SkillMeta.classUserCommand)
+            || (e.Support && SkillMeta.supportInHost entries e)))
+    |> List.map (fun e -> normDir e.SourceDir)
 
 let private handAddedMarker = OverlayPreserve.handAddedMarker
 
 let private isHandAddedSkill (skillDir: string) =
     File.Exists(Path.Combine(skillDir, handAddedMarker))
 
-/// Package-owned = alwaysSkills ∪ pack skill directory names under applied packs.
+/// Package-owned = core skills of core/skills.yml ∪ pack skill directory names under applied packs.
 let packageOwnedSkillNames (pipelineHome: string) (packNames: string list) =
     let owned = System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    for s in alwaysSkills do
+    for s in alwaysSkillNames pipelineHome do
         owned.Add(s) |> ignore
     for packName in packNames do
         let skillsDir = Path.Combine(pipelineHome, "packs", packName, "skills")
@@ -78,7 +86,8 @@ let private tryCopyOwnedSkill
     elif Directory.Exists(dst) && isHandAddedSkill dst && not force
          && decision.Mode = OverlayPreserve.Discard then
         // Discard without --force still respects .hand-added lock (legacy)
-        Some $"skill conflict: '{skillName}' is marked .hand-added at {dst} (use --force to overwrite from catalog {src})"
+        // Rarely reached since E3: an edited catalog-named copy is moved to .agents/custom/migrated/ before this point.
+        Some $"skill conflict: '{skillName}' is marked .hand-added at {dst} and --discard-user was given without --force; nothing was changed. Keep it (run without --discard-user), or re-run with --discard-user --force to install the catalog copy {src} (move your copy to .agents/custom/ first if you want to keep it)"
     else
         recCopyDirectory src dst
         None
@@ -129,17 +138,6 @@ let private getPackFeatures (recRoot: JsonElement) (packName: string) =
     else
         []
 
-let private appendOverlay (agentPath: string) (packName: string) (overlayPath: string) =
-    if File.Exists(overlayPath) then
-        let overlay = File.ReadAllText(overlayPath)
-        let heading = $"{Environment.NewLine}{Environment.NewLine}## {packName} overlay{Environment.NewLine}{Environment.NewLine}"
-        let marker = $"## {packName} overlay"
-        let existing = if File.Exists(agentPath) then File.ReadAllText(agentPath) else ""
-        if existing.Contains(marker) then
-            ()
-        else
-            File.AppendAllText(agentPath, heading + overlay)
-
 let private applyPack
     (target: string)
     (pipelineHome: string)
@@ -150,6 +148,7 @@ let private applyPack
     (decision: OverlayPreserve.PreserveDecision)
     (artifacts: OverlayPreserve.UserArtifact list)
     (conflicts: ResizeArray<string>)
+    (hostDirs: Collections.Generic.HashSet<string>)
     =
     let packDir = Path.Combine(pipelineHome, "packs", packName)
     if not (Directory.Exists(packDir)) then
@@ -169,20 +168,15 @@ let private applyPack
             for skillSrc in Directory.GetDirectories(skillsDir) do
                 let skillName = Path.GetFileName(skillSrc)
                 let skillDst = Path.Combine(target, ".agents", "skills", skillName)
-                match tryCopyOwnedSkill force owned decision artifacts skillSrc skillDst skillName with
-                | Some msg -> conflicts.Add(msg)
-                | None -> ()
+                // only declared host skills: run_only skills and modules are placed per agent, undeclared folders never
+                if hostDirs.Contains(normDir skillSrc) then
+                    match tryCopyOwnedSkill force owned decision artifacts skillSrc skillDst skillName with
+                    | Some msg -> conflicts.Add(msg)
+                    | None -> ()
 
         let packJsonPath = Path.Combine(packDir, "pack.json")
         if File.Exists(packJsonPath) then
             let pack = readJsonObject packJsonPath
-            if pack.TryGetProperty("agent_overlays") |> fst then
-                for overlayAgent in pack.GetProperty("agent_overlays").EnumerateArray() do
-                    let agentName = overlayAgent.GetString()
-                    let overlayFile = Path.Combine(packDir, "agents", $"{agentName}.overlay.md")
-                    let agentFile = Path.Combine(target, ".agents", "agents", $"{agentName}.md")
-                    appendOverlay agentFile packName overlayFile
-
             if pack.TryGetProperty("optional_features") |> fst then
                 let optional = pack.GetProperty("optional_features")
                 for feature in features do
@@ -209,10 +203,74 @@ let private applyPack
                                 let skillName = skill.GetString()
                                 let skillSrc = Path.Combine(skillsDir, skillName)
                                 let skillDst = Path.Combine(target, ".agents", "skills", skillName)
-                                if Directory.Exists(skillSrc) then
+                                if Directory.Exists(skillSrc) && hostDirs.Contains(normDir skillSrc) then
                                     match tryCopyOwnedSkill force owned decision artifacts skillSrc skillDst skillName with
                                     | Some msg -> conflicts.Add(msg)
                                     | None -> ()
+
+/// Place `run_only` skills and modules into the folders of the role winners (T065). Real copies, owned
+/// through `.agents/placement.lock.json`; a file that is not in the lock is reported and never touched.
+let private placePerAgent (target: string) (pipelineHome: string) (registry: Roles.RegistryBuild) =
+    let agentsDir = Path.Combine(target, ".agents", "agents")
+    // D12: a bound project skill whose source folder is gone is never dropped silently.
+    for e in registry.Skills do
+        match SkillMeta.missingProjectSource e with
+        | Some msg -> eprintfn "WARN %s; its tool-placed copies are removed" msg
+        | None -> ()
+    let placed = Placement.expected pipelineHome registry.Skills registry.Resolution Placement.hashFiles
+    let scripts = Placement.expectedScripts pipelineHome registry.Skills Placement.hashFiles
+    // One generated index per winner (T072), as a lock entry of kind `index`.
+    let descriptions =
+        registry.Skills
+        |> List.filter SkillMeta.isModule
+        |> List.map (fun e -> e.Name, e.Description)
+        |> Map.ofList
+    let hasInstructions = File.Exists(Path.Combine(target, ".agents", "instructions", "INDEX.md"))
+    let winners =
+        registry.Resolution.Roles |> List.map (fun (_, a) -> a.Name) |> List.distinct |> List.sortWith (fun a b -> String.CompareOrdinal(a, b))
+    let generated = Collections.Generic.Dictionary<string, string>()
+    let indexItems =
+        [ for agent in winners do
+              let its = placed |> List.filter (fun i -> i.Agent = agent)
+              let modules =
+                  its
+                  |> List.filter (fun i -> i.Kind = Placement.kindModule)
+                  |> List.map (fun i -> ({ Name = i.Name; Description = Map.tryFind i.Name descriptions |> Option.defaultValue "" } : ModuleIndex.IndexModule))
+              let skills = its |> List.filter (fun i -> i.Kind = Placement.kindSkill) |> List.map (fun i -> i.Name)
+              let text = ModuleIndex.render agent modules skills hasInstructions
+              let it : Placement.Item =
+                  { Agent = agent
+                    Kind = Placement.kindIndex
+                    Name = "INDEX"
+                    Layer = "catalog"
+                    Source = "generated"
+                    Files = Map.ofList [ "INDEX.md", Placement.sha256Hex (Text.UTF8Encoding(false).GetBytes text) ]
+                    SourceDir = "" }
+              generated[Placement.filePath it "INDEX.md"] <- text
+              yield it ]
+    let items = placed @ scripts @ indexItems
+    let lock = Placement.readLock (Placement.lockPath target)
+    let scriptNames =
+        (scripts @ lock.Entries) |> List.filter (fun i -> i.Kind = Placement.kindScript) |> List.map (fun i -> i.Name)
+    let disk =
+        Placement.scanScripts agentsDir scriptNames
+        |> Map.fold (fun acc k v -> Map.add k v acc) (Placement.scanDisk agentsDir)
+    let actions = Placement.plan items lock disk
+    Placement.execute agentsDir (generated |> Seq.map (fun kv -> kv.Key, kv.Value) |> Map.ofSeq) actions
+    Placement.writeLock (Placement.lockPath target) (Placement.nextLock items actions) |> ignore
+    let changed =
+        actions |> List.filter (function Placement.ReportHandAdded _ -> false | _ -> true)
+    for a in actions do
+        match a with
+        | Placement.ReportHandAdded _ -> eprintfn "%s" (Placement.describe a)
+        | Placement.Replace(_, _, true)
+        | Placement.RemoveOwned(_, true) -> eprintfn "%s" (Placement.describe a)
+        | _ -> ()
+    printfn
+        "OK placed %d item(s) for %d agent(s) under .agents/agents/ (%d file change(s))"
+        items.Length
+        (items |> List.map (fun i -> i.Agent) |> List.filter (fun a -> a <> "") |> List.distinct |> List.length)
+        changed.Length
 
 let private archiveAgents
     (target: string)
@@ -240,20 +298,19 @@ let private archiveAgents
 
                 if not preserveUserAgent then
                     let dest = Path.Combine(archiveDir, Path.GetFileName(file))
-                    if File.Exists(dest) then File.Delete(dest)
-                    File.Move(file, dest)
+                    if File.Exists(dest) then PathSafety.SafeFile.Delete(dest)
+                    PathSafety.SafeFile.Move(file, dest)
 
-let private gatePaths host =
-    let prefix =
-        match host with
-        | "claude" -> ".claude/skills"
-        | _ -> ".cursor/skills"
+/// Gate scripts run from the stable copy of the `sdlc-gates` skill (`stable_scripts: true`, T095), placed by
+/// `Placement.expectedScripts` at `.agents/scripts/sdlc-gates/` whatever agent wins a role.
+let private defaultGates () =
     let ext = scriptExtension ()
-    {| requirements = $"{prefix}/sdlc-orchestrator/scripts/validate-requirements{ext}"
-       design = $"{prefix}/sdlc-orchestrator/scripts/validate-design{ext}"
-       tasks = $"{prefix}/sdlc-orchestrator/scripts/validate-tasks{ext}"
-       dev = $"{prefix}/sdlc-orchestrator/scripts/run-dev-gate{ext}"
-       test = $"{prefix}/sdlc-orchestrator/scripts/run-test-gate{ext}" |}
+    let prefix = ".agents/scripts/sdlc-gates"
+    [ "requirements", $"{prefix}/validate-requirements{ext}"
+      "design", $"{prefix}/validate-design{ext}"
+      "tasks", $"{prefix}/validate-tasks{ext}"
+      "dev", $"{prefix}/run-dev-gate{ext}"
+      "test", $"{prefix}/run-test-gate{ext}" ]
 
 let private readCatalogVersion (pipelineHome: string) =
     let versionPath = Path.Combine(pipelineHome, "VERSION")
@@ -339,28 +396,14 @@ let resolvePackExpectations (pipelineHome: string) (packName: string) (features:
         {| skills = List.distinct (baseSkills @ featureSkills)
            rules = List.distinct (baseRules @ featureRules) |}
 
-let private getPackOverlays (pipelineHome: string) (packName: string) =
-    let packJsonPath = Path.Combine(pipelineHome, "packs", packName, "pack.json")
-    if not (File.Exists(packJsonPath)) then
-        []
-    else
-        let pack = readJsonObject packJsonPath
-        match pack.TryGetProperty("agent_overlays") with
-        | true, arr when arr.ValueKind = JsonValueKind.Array ->
-            arr.EnumerateArray()
-            |> Seq.choose (fun s -> s.GetString() |> Option.ofObj)
-            |> Seq.toList
-        | _ -> []
-
 /// Write `.agents/pack.lock.json` from recommendation + resolved pack expectations (slice 2).
-let private writePackLock (target: string) (pipelineHome: string) (recRoot: JsonElement) (packNames: string list) =
+let private writePackLock (target: string) (pipelineHome: string) (packFeatures: string -> string list) (packNames: string list) =
     let catalogVersion = readCatalogVersion pipelineHome
     let appliedAt = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
     let packsArr = JsonArray()
     for packName in packNames do
-        let features = getPackFeatures recRoot packName
+        let features = packFeatures packName
         let expectations = resolvePackExpectations pipelineHome packName features
-        let overlays = getPackOverlays pipelineHome packName
         let packObj = JsonObject()
         packObj["name"] <- JsonValue.Create(packName)
         let featuresArr = JsonArray()
@@ -375,10 +418,6 @@ let private writePackLock (target: string) (pipelineHome: string) (recRoot: Json
         for r in expectations.rules do
             rulesArr.Add(JsonValue.Create(r))
         packObj["rules"] <- rulesArr
-        let overlaysArr = JsonArray()
-        for o in overlays do
-            overlaysArr.Add(JsonValue.Create(o))
-        packObj["overlays"] <- overlaysArr
         packsArr.Add(packObj)
 
     let lockRoot = JsonObject()
@@ -390,167 +429,175 @@ let private writePackLock (target: string) (pipelineHome: string) (recRoot: Json
     let lockDir = Path.Combine(target, ".agents")
     ensureDir lockDir
     let lockPath = Path.Combine(lockDir, "pack.lock.json")
-    File.WriteAllText(lockPath, lockRoot.ToJsonString(jsonWriteOptions))
+    PathSafety.SafeFile.WriteAllText(lockPath, lockRoot.ToJsonString(jsonWriteOptions))
 
-let private resolveSpecKit (existing: JsonElement) (template: JsonElement option) : JsonNode =
-    match tryGetObjectProp existing "spec_kit" with
-    | Some el -> elementToNode el
-    | None ->
-        match template with
-        | Some t ->
-            match tryGetObjectProp t "spec_kit" with
-            | Some el -> elementToNode el
-            | None ->
-                JsonNode.Parse(
-                    """{"enabled":true,"integration":"cursor","dir":".specify","specs_dir":"specs","constitution":".specify/memory/constitution.md"}"""
-                )
-        | None ->
-            JsonNode.Parse(
-                """{"enabled":true,"integration":"cursor","dir":".specify","specs_dir":"specs","constitution":".specify/memory/constitution.md"}"""
-            )
-
-let private resolveCodeSearch (existing: JsonElement) (template: JsonElement option) : JsonNode option =
-    match tryGetObjectProp existing "code_search" with
-    | Some el -> Some(elementToNode el)
-    | None ->
-        template
-        |> Option.bind (fun t -> tryGetObjectProp t "code_search")
-        |> Option.map elementToNode
-
-let private resolveProject (existing: JsonElement) (fallbackName: string) : JsonObject =
-    let name =
-        match tryGetObjectProp existing "project" with
-        | Some proj ->
-            match tryGetStringProp proj "name" with
-            | Some n when n <> "REPLACE_ME" -> n
-            | _ -> fallbackName
-        | None -> fallbackName
-    let project = JsonObject()
-    project["name"] <- JsonValue.Create(name)
-    match tryGetObjectProp existing "project" with
-    | Some proj ->
-        match tryGetStringProp proj "brief" with
-        | Some brief -> project["brief"] <- JsonValue.Create(brief)
-        | None -> ()
-        match tryGetStringProp proj "default_lane" with
-        | Some lane -> project["default_lane"] <- JsonValue.Create(lane)
-        | None -> project["default_lane"] <- JsonValue.Create("full")
-        // Preserve any additional non-default project fields from the stub
-        for prop in proj.EnumerateObject() do
-            if prop.Name <> "name" && prop.Name <> "brief" && prop.Name <> "default_lane" then
-                if isNull project[prop.Name] then
-                    project[prop.Name] <- elementToNode prop.Value
-    | None ->
-        project["default_lane"] <- JsonValue.Create("full")
-    project
-
-let private stringPropOr (root: JsonElement) (path: string list) (fallback: string) =
-    let rec walk (cur: JsonElement) (keys: string list) =
+let private recString (recEl: JsonElement) (path: string list) =
+    let rec walk (cur: JsonElement) keys =
         match keys with
         | [] ->
             if cur.ValueKind = JsonValueKind.String then
                 match cur.GetString() with
-                | null -> fallback
-                | s -> s
+                | null -> None
+                | v -> Some v
+            else None
+        | (k: string) :: rest ->
+            if cur.ValueKind <> JsonValueKind.Object then None
             else
-                fallback
-        | k :: rest ->
-            match cur.TryGetProperty(k) with
-            | true, next -> walk next rest
-            | false, _ -> fallback
-    walk root path
+                match cur.TryGetProperty(k) with
+                | true, next -> walk next rest
+                | _ -> None
+    walk recEl path
 
-let private updateManifestReady (target: string) (pipelineHome: string) (recRoot: JsonElement) (host: string) (packs: string list) (agents: string list) =
+let private getObj (node: JsonObject) (key: string) =
+    match node[key] with
+    | :? JsonObject as o -> o
+    | _ ->
+        let o = JsonObject()
+        node[key] <- o
+        o
+
+let rec private getPathString (node: JsonObject) (path: string list) =
+    match path with
+    | [] -> None
+    | [ k ] ->
+        match node[k] with
+        | :? JsonValue as v ->
+            match v.TryGetValue<string>() with
+            | true, s -> Some s
+            | _ -> None
+        | _ -> None
+    | k :: rest ->
+        match node[k] with
+        | :? JsonObject as o -> getPathString o rest
+        | _ -> None
+
+let rec private setPathString (node: JsonObject) (path: string list) (value: string) =
+    match path with
+    | [] -> ()
+    | [ k ] -> node[k] <- JsonValue.Create(value)
+    | k :: rest -> setPathString (getObj node k) rest value
+
+let private sha256Text (text: string) =
+    use sha = System.Security.Cryptography.SHA256.Create()
+    "sha256:" + Convert.ToHexString(sha.ComputeHash(Text.Encoding.UTF8.GetBytes(text))).ToLowerInvariant()
+
+let private stringArray (items: string list) =
+    let arr = JsonArray()
+    for i in items do arr.Add(JsonValue.Create(i))
+    arr
+
+/// Merge apply results INTO the existing manifest (never rebuild it):
+/// - tool-owned keys (catalog_version, status, host/hosts, packs, agents, adapt) are set;
+/// - recommendation values (build/test/format/tracker/pr/lane/spec_kit) win only when the
+///   recommendation changed since the last apply (re-adapt) or the manifest value is empty;
+/// - every other user value is kept; missing keys are filled from the template.
+let private updateManifestReady
+    (target: string)
+    (pipelineHome: string)
+    (recRoot: JsonElement)
+    (recText: string)
+    (hosts: string list)
+    (packs: string list)
+    (agents: string list)
+    =
     let manifestPath = Path.Combine(target, "pipeline.manifest.json")
-    let existing =
-        if File.Exists(manifestPath) then readJsonObject manifestPath else JsonDocument.Parse("{}").RootElement
-    let template = readTemplateRoot pipelineHome
+    let node = Settings.tryParseObject manifestPath |> Option.defaultWith (fun () -> JsonObject())
+    let recHash = sha256Text recText
+    let recChanged = getPathString node [ "adapt"; "recommendation_hash" ] <> Some recHash
 
-    let gates = gatePaths host
-    let buildCmd =
-        if recRoot.TryGetProperty("build") |> fst then
-            recRoot.GetProperty("build").GetProperty("command").GetString()
-        else
-            stringPropOr existing [ "build"; "command" ] ""
+    let fromRec (manifestPath: string list) (recPath: string list) =
+        match recString recRoot recPath with
+        | Some v ->
+            let current = getPathString node manifestPath
+            if recChanged || String.IsNullOrWhiteSpace(defaultArg current "") then
+                setPathString node manifestPath (Recommend.canonicalSkillPath v)
+        | None -> ()
 
-    let testCmd =
-        if recRoot.TryGetProperty("test") |> fst then
-            recRoot.GetProperty("test").GetProperty("command").GetString()
-        else
-            stringPropOr existing [ "test"; "command" ] ""
+    fromRec [ "build"; "command" ] [ "build"; "command" ]
+    fromRec [ "test"; "command" ] [ "test"; "command" ]
+    fromRec [ "format"; "command" ] [ "format"; "command" ]
+    fromRec [ "tracker"; "type" ] [ "tracker"; "type" ]
+    fromRec [ "pr"; "type" ] [ "pr"; "type" ]
+    fromRec [ "pr"; "target_branch" ] [ "pr"; "target_branch" ]
+    fromRec [ "project"; "default_lane" ] [ "default_lane" ]
+    fromRec [ "spec_kit"; "integration" ] [ "spec_kit"; "integration" ]
+    match recString recRoot [ "code_search_primary" ] with
+    | Some v when String.IsNullOrWhiteSpace(defaultArg (getPathString node [ "code_search"; "primary" ]) "") ->
+        setPathString node [ "code_search"; "primary" ] v
+    | _ -> ()
 
-    let formatCmd =
-        if recRoot.TryGetProperty("format") |> fst then
-            recRoot.GetProperty("format").GetProperty("command").GetString()
-        else
-            stringPropOr existing [ "format"; "command" ] ""
+    match getPathString node [ "project"; "name" ] with
+    | Some n when n <> "REPLACE_ME" && n <> "" -> ()
+    | _ -> setPathString node [ "project"; "name" ] (DirectoryInfo(target).Name)
 
-    let trackerType =
-        if recRoot.TryGetProperty("tracker") |> fst then
-            recRoot.GetProperty("tracker").GetProperty("type").GetString()
-        else
-            stringPropOr existing [ "tracker"; "type" ] "beads"
+    // Gates: migrate only our own earlier defaults (host-specific copies, and the `.agents/skills/sdlc-orchestrator/
+    // scripts/` path used before D) to the stable `sdlc-gates` path. A path the user chose is kept.
+    let gates = getObj node "gates"
+    let preD (path: string) = path.Replace(".agents/scripts/sdlc-gates/", ".agents/skills/sdlc-orchestrator/scripts/")
+    for (key, path) in defaultGates () do
+        match getPathString gates [ key ] with
+        | None
+        | Some "" -> gates[key] <- JsonValue.Create(path)
+        | Some existing when Recommend.canonicalSkillPath existing = path -> gates[key] <- JsonValue.Create(path)
+        | Some existing when Recommend.canonicalSkillPath existing = preD path -> gates[key] <- JsonValue.Create(path)
+        | Some _ -> ()
 
-    let prType =
-        if recRoot.TryGetProperty("pr") |> fst then
-            recRoot.GetProperty("pr").GetProperty("type").GetString()
-        else
-            stringPropOr existing [ "pr"; "type" ] "manual"
-
-    let projectName = DirectoryInfo(target).Name
-    let lastRun = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
     let catalogVersion = readCatalogVersion pipelineHome
+    node["pipeline_version"] <- JsonValue.Create("1")
+    node["catalog_version"] <- JsonValue.Create(catalogVersion)
+    node["status"] <- JsonValue.Create("ready")
+    node["host"] <- JsonValue.Create(match hosts with h :: _ -> h | [] -> "manual")
+    node["hosts"] <- stringArray hosts
+    node["catalog_home"] <- JsonValue.Create(".agents/pipeline.home")
+    node["recommendation"] <- JsonValue.Create(".agents/pipeline.recommendation.json")
+    node["packs"] <- stringArray packs
+    node["agents"] <- stringArray agents
+    let adapt = getObj node "adapt"
+    adapt["last_run"] <- JsonValue.Create(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"))
+    adapt["catalog_version"] <- JsonValue.Create(catalogVersion)
+    adapt["recommendation_hash"] <- JsonValue.Create(recHash)
 
-    let packsArr = JsonArray()
-    for p in packs do
-        packsArr.Add(JsonValue.Create(p))
-    let agentsArr = JsonArray()
-    for a in agents do
-        agentsArr.Add(JsonValue.Create(a))
-
-    let ready = JsonObject()
-    ready["pipeline_version"] <- JsonValue.Create("1")
-    ready["catalog_version"] <- JsonValue.Create(catalogVersion)
-    ready["status"] <- JsonValue.Create("ready")
-    ready["host"] <- JsonValue.Create(host)
-    ready["catalog_home"] <- JsonValue.Create(".agents/pipeline.home")
-    ready["recommendation"] <- JsonValue.Create(".agents/pipeline.recommendation.json")
-    ready["project"] <- resolveProject existing projectName
-    ready["tracker"] <- JsonNode.Parse($"""{{"type":"{trackerType}","prefix":"task"}}""")
-    ready["pr"] <-
-        JsonNode.Parse(
-            $"""{{"type":"{prType}","org":"","project":"","repo":"","target_branch":"main","branch_prefix":{{"feature":"feature/","fix":"fix/","chore":"chore/"}}}}"""
-        )
-    ready["build"] <- JsonNode.Parse($"""{{"command":{JsonSerializer.Serialize(buildCmd)}}}""")
-    ready["test"] <- JsonNode.Parse($"""{{"command":{JsonSerializer.Serialize(testCmd)}}}""")
-    ready["format"] <- JsonNode.Parse($"""{{"command":{JsonSerializer.Serialize(formatCmd)}}}""")
-    ready["dotgraph"] <- JsonNode.Parse("""{"toolVersion":"0.3.0","snapshot":".dotgraph.json"}""")
-    ready["artifacts"] <-
-        JsonNode.Parse(
-            """{"intake":"docs/sdlc/requirements/INTAKE-{id}.md","requirements":"docs/sdlc/requirements/REQ-{id}-{slug}.md","sdd":"docs/sdlc/design/SDD-{id}-{slug}.md","tdd":"docs/sdlc/design/TDD-{id}-{slug}.md","plan":"docs/sdlc/design/IMPLEMENTATION-PLAN-{id}.md","adr":"docs/sdlc/adr/{n}-{slug}.md","test_report":"docs/sdlc/test-reports/TEST-{id}-{slug}.md","openapi":"docs/sdlc/api/OAPI-{id}-{slug}.yaml","openapi_brief":"docs/sdlc/api/OAPI-{id}-{slug}-brief.md","graphql":"docs/sdlc/api/GQL-{id}-{slug}.graphql","graphql_brief":"docs/sdlc/api/GQL-{id}-{slug}-brief.md","grpc_proto":"docs/sdlc/api/GRPC-{id}-{slug}.proto","grpc_brief":"docs/sdlc/api/GRPC-{id}-{slug}-brief.md"}"""
-        )
-    ready["gates"] <-
-        JsonNode.Parse(
-            $"""{{"requirements":"{gates.requirements}","design":"{gates.design}","tasks":"{gates.tasks}","dev":"{gates.dev}","test":"{gates.test}"}}"""
-        )
-    ready["checkpoints"] <- JsonNode.Parse("""{"dir":"_code_agent"}""")
-    ready["packs"] <- packsArr
-    ready["packs_extra"] <- JsonArray()
-    ready["agents"] <- agentsArr
-    ready["agents_extra"] <- JsonArray()
-    ready["agents_disable"] <- JsonArray()
-    ready["features"] <- JsonObject()
-    // Preserve Spec Kit / code_search / project.brief per contracts/manifest-merge.md
-    ready["spec_kit"] <- resolveSpecKit existing template
-    match resolveCodeSearch existing template with
-    | Some cs -> ready["code_search"] <- cs
+    match Settings.tryParseObject (Path.Combine(pipelineHome, "pipeline.manifest.template.json")) with
+    | Some template -> Settings.fillMissing node template
     | None -> ()
-    ready["adapt"] <-
-        JsonNode.Parse($"""{{"last_run":"{lastRun}","catalog_version":"{catalogVersion}"}}""")
 
-    File.WriteAllText(manifestPath, ready.ToJsonString(jsonWriteOptions))
+    Settings.writeObject manifestPath node
 
-let private trySpecifyWorkflowAdd (target: string) (packagePath: string) =
+/// User overrides kept in the manifest: packs_extra, agents_extra, agents_disable, features.
+let private readManifestOverrides (target: string) =
+    let node = Settings.tryParseObject (Path.Combine(target, "pipeline.manifest.json"))
+    let strings (key: string) =
+        match node |> Option.map (fun n -> n[key]) with
+        | Some(:? JsonArray as arr) ->
+            arr |> Seq.choose (fun x -> match x with :? JsonValue as v -> (match v.TryGetValue<string>() with | true, s -> Some s | _ -> None) | _ -> None) |> Seq.toList
+        | _ -> []
+    let features =
+        match node |> Option.map (fun n -> n["features"]) with
+        | Some(:? JsonObject as o) ->
+            [ for KeyValue(pack, v) in o do
+                  match v with
+                  | :? JsonArray as arr -> yield pack, (arr |> Seq.choose (fun x -> if isNull x then None else Some(x.GetValue<string>())) |> Seq.toList)
+                  | _ -> () ]
+        | _ -> []
+    {| PacksExtra = strings "packs_extra"
+       AgentsExtra = strings "agents_extra"
+       AgentsDisable = strings "agents_disable"
+       Features = features |}
+
+/// The engine's `workflow add` validates built-in step types only, so it rejects a lane that has
+/// `type: agent` steps. True when the lane source holds such a step and the engine output is a validation
+/// failure: that is expected, not an error.
+let engineRejectsCustomStepType (hasAgentStep: bool) (engineOutput: string) : bool =
+    hasAgentStep && engineOutput.Contains("Workflow validation failed", StringComparison.OrdinalIgnoreCase)
+
+let private laneHasAgentStep (src: string) : bool =
+    // Only the file `workflow add` validates: a variant that is copied afterwards never reaches it.
+    [ "workflow.yml" ]
+    |> List.exists (fun f ->
+        let path = Path.Combine(src, f)
+        File.Exists(path) && Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(path), @"(?m)^\s*(-\s*)?type:\s*[""']?agent[""']?\s*$"))
+
+let private trySpecifyWorkflowAdd (target: string) (packagePath: string) : bool * string =
     try
         let psi =
             ProcessStartInfo(
@@ -563,65 +610,480 @@ let private trySpecifyWorkflowAdd (target: string) (packagePath: string) =
                 CreateNoWindow = true
             )
         match Process.Start(psi) with
-        | null -> false
+        | null -> false, ""
         | proc ->
             use _ = proc
             let stdout = proc.StandardOutput.ReadToEnd()
             let stderr = proc.StandardError.ReadToEnd()
             proc.WaitForExit(120_000) |> ignore
-            if not (String.IsNullOrWhiteSpace(stdout)) then printfn "%s" (stdout.TrimEnd())
-            if not (String.IsNullOrWhiteSpace(stderr)) then eprintfn "%s" (stderr.TrimEnd())
-            proc.ExitCode = 0
+            let ok = proc.ExitCode = 0
+            // Output is shown by the caller: on a failure it may be the expected agent-type rejection.
+            if ok || not (engineRejectsCustomStepType (laneHasAgentStep packagePath) (stdout + stderr)) then
+                if not (String.IsNullOrWhiteSpace(stdout)) then printfn "%s" (stdout.TrimEnd())
+                if not (String.IsNullOrWhiteSpace(stderr)) then eprintfn "%s" (stderr.TrimEnd())
+            ok, stdout + stderr
     with _ ->
-        false
+        false, ""
 
-/// Install five lane packages via `specify workflow add` (registers workflow-registry.json).
-/// Falls back to directory copy when CLI is unavailable so apply still ships YAML.
-let private installLaneWorkflows (target: string) (pipelineHome: string) =
-    let srcRoot = Path.Combine(pipelineHome, "core", "workflows")
-    if not (Directory.Exists(srcRoot)) then
-        ()
-    else
-        let names = [ "pipeline-spike"; "pipeline-micro"; "pipeline-short"; "pipeline-fast"; "pipeline-full" ]
+/// The agent-step variant file of a lane package before D (T028). Since D `workflow.yml` is the only lane file;
+/// an installed copy of the old variant is removed on apply.
+let agentVariantFile = "workflow.agent.yml"
+
+/// What apply does with the lane step type and an old variant file (pure; T096: no switch any more).
+type LaneInstallPlan =
+    { /// `.specify/workflows/steps/agent/` is (re)installed from `speckit-tools/steps/agent/`.
+      InstallAgentStep: bool
+      /// Installed `<workflow>/workflow.agent.yml` files to delete.
+      RemoveVariants: string list }
+
+/// The step type is installed whenever the catalog ships it; every installed variant file goes.
+let laneInstallPlan (catalogHasAgentStep: bool) (installedVariants: string list) : LaneInstallPlan =
+    { InstallAgentStep = catalogHasAgentStep; RemoveVariants = installedVariants }
+
+/// Claude Code hook entries apply writes (T096): ours for every project whose hosts include claude, add-only next
+/// to the user's; none (ours removed) otherwise. The hooks stand down unless an agent-step session is in progress.
+let hookSpecsFor (hosts: string list) (postToolMatcher: unit -> string) : (string * string option * string) list =
+    if List.contains "claude" hosts then Settings.ourHookSpecs (postToolMatcher ()) else []
+
+/// What apply does with pack lane overlays (pure; T098). `expected`: (pack overlay source, installed path) of the
+/// enabled packs' valid overlays for resolved lanes. `installed`: overlay files now in `.specify/workflows/overlays/`.
+/// `sameAsCatalogOverlay file` is true when the file's bytes equal an overlay any catalog pack ships (so the tool made
+/// it). Returns (copies to make, files to delete): a stale tool-made copy goes, a user's own overlay stays.
+let laneOverlayPlan
+    (expected: (string * string) list)
+    (installed: string list)
+    (sameBytes: string -> string -> bool)
+    (sameAsCatalogOverlay: string -> bool)
+    : (string * string) list * string list =
+    let norm (p: string) = Path.GetFullPath(p)
+    let wanted = expected |> List.map (snd >> norm) |> Set.ofList
+    let copies = expected |> List.filter (fun (src, dst) -> not (File.Exists dst) || not (sameBytes src dst))
+    let deletes = installed |> List.filter (fun f -> not (wanted.Contains(norm f)) && sameAsCatalogOverlay f)
+    copies, deletes
+
+/// Install the overlays of the enabled packs (`packs/<pack>/workflows/overlays/<workflow>/*.yml`) into the engine's
+/// overlay folder `.specify/workflows/overlays/<workflow>/<id>.yml`, where `specify workflow run|resolve` composes them
+/// onto the lane (T098, FR-019). An overlay that does not parse, lacks the `<pack>-` id prefix or extends no resolved
+/// lane is not installed (WARN; `verify` V9 FAILs it). A copy the tool made for a pack no longer enabled is removed.
+/// E5 (pure): the lane rule problems of `baseRoot` composed with `overlays` (compose, gate protection, lane rules).
+let composedLaneProblems (deliversCode: bool) (baseRoot: YamlDotNet.RepresentationModel.YamlMappingNode) (overlays: LaneOverlays.Overlay list) : string list =
+    Verify.laneProblems deliversCode baseRoot overlays
+
+/// E5 (pure): the pack overlays whose addition makes their lane fail the lane rules. `kept` = overlays that stay in
+/// the lane anyway (the user's own); a problem they already cause is not blamed on a pack overlay. Returns
+/// (overlay, new problems) for each refused one.
+let refusedOverlays
+    (deliversCode: bool)
+    (baseRoot: YamlDotNet.RepresentationModel.YamlMappingNode)
+    (kept: LaneOverlays.Overlay list)
+    (candidates: LaneOverlays.Overlay list)
+    : (LaneOverlays.Overlay * string list) list =
+    let baseline = composedLaneProblems deliversCode baseRoot kept |> Set.ofList
+    [ for o in candidates do
+          let added = composedLaneProblems deliversCode baseRoot (kept @ [ o ]) |> List.filter (fun p -> not (baseline.Contains p))
+          if not added.IsEmpty then yield o, added ]
+
+/// E15 (pure): the catalog pack overlay (of a pack that is not enabled) whose installed name an installed file
+/// `<wf>/<fileName>` has. `catalog` = (pack overlay, its installed file name). The caller has already seen that the
+/// file's bytes differ from every catalog overlay (so the user edited it).
+let disabledPackOverlayOf
+    (catalog: (LaneOverlays.PackOverlay * string) list)
+    (enabledPacks: string list)
+    (wf: string)
+    (fileName: string)
+    : LaneOverlays.PackOverlay option =
+    catalog
+    |> List.tryPick (fun (po, name) ->
+        if not (List.contains po.Pack enabledPacks) && po.Workflow = wf && String.Equals(name, fileName, StringComparison.Ordinal) then Some po
+        else None)
+
+let private installLaneOverlays (target: string) (pipelineHome: string) (packNames: string list) (lanes: Lanes.Lane list) : string list =
+    let laneWorkflows = lanes |> List.map (fun l -> l.Workflow)
+    let root = LaneOverlays.installedOverlayRoot target
+    let shownOf (dst: string) = Path.GetRelativePath(target, dst).Replace('\\', '/')
+    let valid =
+        [ for po in LaneOverlays.packOverlays pipelineHome packNames do
+              match LaneOverlays.packOverlayProblems po with
+              | Some o, [] when List.contains po.Workflow laneWorkflows ->
+                  yield po, o, Path.Combine(root, po.Workflow, LaneOverlays.installedName o)
+              | Some _, [] -> printfn "WARN %s extends '%s', which is not the workflow of a resolved lane; not installed" po.Shown po.Workflow
+              | _, ps -> for p in ps do printfn "WARN %s; not installed (agentic-tool verify V9)" p ]
+    let catalogPacks =
+        let d = Path.Combine(pipelineHome, "packs")
+        if Directory.Exists d then Directory.GetDirectories(d) |> Array.map (fun p -> Path.GetFileName(p) |> string) |> Array.toList else []
+    let catalogOverlays = LaneOverlays.packOverlays pipelineHome catalogPacks
+    let catalogBytes = catalogOverlays |> List.map (fun po -> File.ReadAllBytes po.File)
+    let sameBytes (a: string) (b: string) = (File.ReadAllBytes a) = (File.ReadAllBytes b)
+    let fromCatalog (f: string) =
+        let bytes = File.ReadAllBytes f
+        catalogBytes |> List.exists (fun c -> c = bytes)
+    let installed = LaneOverlays.overlayFiles root |> List.map snd
+    let norm (p: string) = Path.GetFullPath p
+    let wantedAll = valid |> List.map (fun (_, _, dst) -> norm dst) |> Set.ofList
+    // E5: a pack overlay that makes its lane fail the lane rules is not installed (FAIL; apply exits non-zero).
+    let refused =
+        [ for l in lanes do
+              let mine = valid |> List.filter (fun (po, _, _) -> po.Workflow = l.Workflow)
+              if not mine.IsEmpty then
+                  match Lanes.loadYamlRoot (Path.Combine(l.SourceDir, "workflow.yml")) with
+                  | Error _ -> () // verify V9 reports a lane that does not parse
+                  | Ok baseRoot ->
+                      let kept =
+                          installed
+                          |> List.filter (fun f -> Path.GetFileName(Path.GetDirectoryName f |> string) = l.Workflow)
+                          |> List.filter (fun f -> not (wantedAll.Contains(norm f)) && not (fromCatalog f))
+                          |> List.choose (fun f ->
+                              match LaneOverlays.parseOverlay (shownOf f) l.Workflow f with
+                              | Ok o -> Some o
+                              | Error _ -> None)
+                      for (o, problems) in refusedOverlays l.DeliversCode baseRoot kept (mine |> List.map (fun (_, o, _) -> o)) do
+                          let po, _, dst = mine |> List.find (fun (_, x, _) -> x.Id = o.Id)
+                          yield po, dst, problems ]
+    let refusedDst = refused |> List.map (fun (_, dst, _) -> norm dst) |> Set.ofList
+    let failures =
+        [ for (po, _, problems) in refused do
+              yield $"""{po.Shown} makes lane '{po.Workflow}' fail V9 and is not installed: {String.Join("; ", problems)}""" ]
+    for f in failures do eprintfn "FAIL %s" f
+    let expected = valid |> List.filter (fun (_, _, dst) -> not (refusedDst.Contains(norm dst))) |> List.map (fun (po, _, dst) -> po.File, dst)
+    let copies, deletes = laneOverlayPlan expected installed sameBytes fromCatalog
+    for (src, dst) in copies do
+        match Path.GetDirectoryName(dst) with
+        | null -> ()
+        | dir -> PathSafety.SafeDir.CreateDirectory(dir) |> ignore
+        PathSafety.SafeFile.Copy(src, dst, true)
+        printfn "OK installed lane overlay %s" (shownOf dst)
+    for f in deletes do
+        PathSafety.SafeFile.Delete(f)
+        if refusedDst.Contains(norm f) then printfn "OK removed lane overlay %s (refused: it makes its lane fail V9)" (shownOf f)
+        else printfn "OK removed lane overlay %s (its pack is no longer enabled)" (shownOf f)
+    // E15: a user-edited copy of an overlay whose pack is not enabled stays (never deleted) and is still composed.
+    let catalogNames =
+        catalogOverlays
+        |> List.choose (fun po ->
+            match LaneOverlays.packOverlayProblems po with
+            | Some o, _ -> Some(po, LaneOverlays.installedName o)
+            | None, _ -> None)
+    for f in installed do
+        if File.Exists f && not (wantedAll.Contains(norm f)) && not (fromCatalog f) then
+            let wf = Path.GetFileName(Path.GetDirectoryName f |> string)
+            match disabledPackOverlayOf catalogNames packNames wf (Path.GetFileName f) with
+            | Some po ->
+                eprintfn
+                    "WARN %s is an edited copy of pack '%s''s overlay (%s), whose pack is not enabled; kept, and it is still active in lane '%s'. Delete it to drop it, or rename its id to make it your own"
+                    (shownOf f) po.Pack po.Shown wf
+            | None -> ()
+    failures
+
+/// Install the resolved lane packages (core, enabled packs, project `.agents/workflows/`; see Lanes.discover)
+/// via `specify workflow add` (registers workflow-registry.json). Falls back to a directory copy into
+/// `.specify/workflows/<workflow>` when the CLI is unavailable so apply still ships YAML.
+let private installLaneWorkflows (target: string) (pipelineHome: string) (packNames: string list) =
+    let discovery = Lanes.discover pipelineHome packNames (Some target)
+    // A catalog without any lane.yml yet (pre-014 data) still ships its core workflow packages.
+    let packages =
+        if not discovery.Lanes.IsEmpty then
+            discovery.Lanes |> List.map (fun l -> l.Workflow, l.SourceDir)
+        else
+            let coreRoot = Path.Combine(pipelineHome, "core", "workflows")
+            if Directory.Exists(coreRoot) then
+                Directory.GetDirectories(coreRoot)
+                |> Array.filter (fun d -> File.Exists(Path.Combine(d, "workflow.yml")))
+                |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b))
+                |> Array.map (fun d -> Path.GetFileName(d), d)
+                |> Array.toList
+            else
+                []
+    // I3/I4: a lane package (above all a project one, `.agents/workflows/<id>/`) that fails the lane check is not
+    // installed (FAIL; the verify that ends apply FAILs it too, so apply exits 1). An installed copy stays as it was.
+    let laneFailures =
+        [ for l in discovery.Lanes do
+              match Verify.lanePackageProblems true l with
+              | [] -> ()
+              | ps -> yield l.Workflow, $"""lane '{l.Lane}' ({Lanes.layerName l.Layer} {Verify.laneSourceShown l}) fails the lane check and is not installed: {String.Join("; ", ps)} ({Verify.laneSourceRemedy l})""" ]
+    for (_, f) in laneFailures do eprintfn "FAIL %s" f
+    let refusedWorkflows = laneFailures |> List.map fst |> Set.ofList
+    // I4/Q8: a project or pack lane package that overrides a lane id of a lower layer is named (only when it passes).
+    for l in discovery.Lanes |> List.filter (fun l -> l.Layer <> Lanes.Core && not (refusedWorkflows.Contains l.Workflow)) do
+        match discovery.Packages |> List.tryFind (fun p -> p.Lane = l.Lane && p.Layer <> l.Layer && (p.Layer = Lanes.Core || l.Layer = Lanes.Project)) with
+        | Some p -> printfn "INFO %s lane package %s overrides the %s lane '%s' (it passes the same lane check, I4)" (Lanes.layerName l.Layer) (Verify.laneSourceShown l) (Lanes.layerName p.Layer) l.Lane
+        | None -> ()
+    // R16: a project lane package the previous apply installed (registry.json lists it as layer project) and that is
+    // gone now: its copy under `.specify/workflows/` is removed; when the id now resolves to a catalog lane, the old
+    // copy is removed first so the catalog lane is installed clean.
+    let previousProject =
+        Lanes.tryReadRegistryLanes target
+        |> Option.defaultValue []
+        |> List.filter (fun l -> l.Layer = Lanes.Project && LaneOverlays.overlayIdPattern.IsMatch l.Workflow && not (LaneOverlays.reservedWorkflowIds.Contains l.Workflow))
+    for old in previousProject do
+        let stillProject = discovery.Lanes |> List.exists (fun l -> l.Workflow = old.Workflow && l.Layer = Lanes.Project)
+        let dir = Path.Combine(target, ".specify", "workflows", old.Workflow)
+        if not stillProject && Directory.Exists dir && not (refusedWorkflows.Contains old.Workflow) then
+            PathSafety.SafeDir.Delete(dir, true)
+            let now = discovery.Lanes |> List.exists (fun l -> l.Workflow = old.Workflow)
+            if now then printfn "OK removed .specify/workflows/%s (its project lane package is gone; the catalog lane is installed in its place)" old.Workflow
+            else printfn "OK removed .specify/workflows/%s (its project lane package .agents/workflows/ was deleted)" old.Workflow
+    let packages = packages |> List.filter (fun (wf, _) -> not (refusedWorkflows.Contains wf))
+    if not packages.IsEmpty then
         let dstRoot = Path.Combine(target, ".specify", "workflows")
         ensureDir dstRoot
         let mutable usedCli = false
-        for name in names do
-            let src = Path.Combine(srcRoot, name)
-            if Directory.Exists(src) then
-                if trySpecifyWorkflowAdd target src then
-                    usedCli <- true
+        for (workflow, src) in packages do
+            let dst = Path.Combine(dstRoot, workflow)
+            let added, output = trySpecifyWorkflowAdd target src
+            if added then
+                usedCli <- true
+            else
+                recCopyDirectory src dst
+                if engineRejectsCustomStepType (laneHasAgentStep src) output then
+                    printfn "OK %s: has type: agent steps; the engine's workflow add does not validate custom step types, so the tool installed the lane itself" workflow
                 else
-                    let dst = Path.Combine(dstRoot, name)
-                    recCopyDirectory src dst
-                    printfn "WARN specify workflow add unavailable — copied %s into .specify/workflows/ (run: specify workflow add %s)" name src
+                    printfn "WARN specify workflow add unavailable — copied %s into .specify/workflows/ (run: specify workflow add %s)" workflow src
         if usedCli then
             printfn "OK lane workflows registered via specify workflow add"
+    // Since D every lane runs on agent steps (T096): the `agent` step type is always installed, and the variant
+    // file an install made before D may hold is removed (the lane's workflow.yml is the agent-step lane).
+    let stepDst = Path.Combine(target, ".specify", "workflows", "steps", "agent")
+    let stepSrc = Path.Combine(pipelineHome, "speckit-tools", "steps", "agent")
+    let wfRoot = Path.Combine(target, ".specify", "workflows")
+    let variants =
+        if Directory.Exists(wfRoot) then
+            Directory.GetDirectories(wfRoot)
+            |> Array.map (fun d -> Path.Combine(d, agentVariantFile))
+            |> Array.filter File.Exists
+            |> Array.sort
+            |> Array.toList
+        else
+            []
+    let plan = laneInstallPlan (Directory.Exists(stepSrc)) variants
+    for v in plan.RemoveVariants do
+        PathSafety.SafeFile.Delete(v)
+        printfn "OK removed %s (the lane's workflow.yml runs on agent steps since D)" (Path.GetRelativePath(target, v).Replace('\\', '/'))
+    if plan.InstallAgentStep then
+        if Directory.Exists(stepDst) then PathSafety.SafeDir.Delete(stepDst, true)
+        recCopyDirectory stepSrc stepDst
+        printfn "OK installed the agent step type into .specify/workflows/steps/agent/"
+    (laneFailures |> List.map snd) @ installLaneOverlays target pipelineHome packNames discovery.Lanes
+
+/// PostToolUse matcher (follow-up decision 3), from tools.yml data: the edit tools, the host search tools
+/// when a `host-search` code-search tool is declared, `Bash` when a code-search tool names an executable,
+/// and MCP tools whose server name contains a code-search tool id (`-` matches `-` or `_`). Anchored regex.
+let postToolMatcher (tools: Tools.ToolReq list) : string =
+    let cs = tools |> List.filter (fun t -> t.Kind = "code-search" && t.Layer.IsSome)
+    let hasExe (t: Tools.ToolReq) =
+        t.Version.IsSome
+        || (match t.Probe with Some(Tools.Argv(_ :: _, _)) -> true | _ -> false)
+        || not t.ProbeByHost.IsEmpty
+    let names =
+        [ yield! Settings.editToolsMatcher.Split('|')
+          if cs |> List.exists (fun t -> t.Id = "host-search") then yield! Settings.hostSearchTools
+          if cs |> List.exists hasExe then yield "Bash" ]
+    let ids =
+        cs
+        |> List.filter (fun t -> t.Id <> "host-search")
+        |> List.map (fun t -> Text.RegularExpressions.Regex.Escape(t.Id).Replace("-", "[-_]"))
+    let mcp = if ids.IsEmpty then [] else [ "mcp__.*(" + String.Join("|", ids) + ").*" ]
+    "^(" + String.Join("|", names @ mcp) + ")$"
 
 /// Best-effort Spec Kit package sync from packages.yml (merge-only). Warns; never hard-fails apply.
 let private installSpecKitPackagesFromList (target: string) (pipelineHome: string) =
     SpecKitPackages.installFromListBestEffort target pipelineHome
 
+/// Write one user-edited pack overlay section of `agent` (found in `shown`, a project-relative path) to
+/// `.agents/instructions/migrated-<pack>-<agent>.md` and list that file in the instructions index (T080).
+let private migrateSection (target: string) (pipelineHome: string) (agent: string) (shown: string) (sec: OverlayMigrate.RemovedSection) =
+        let instrDir = Path.Combine(target, ".agents", "instructions")
+        let addIndexRow (file: string) (row: string) =
+            let indexPath = Path.Combine(instrDir, "INDEX.md")
+            let text =
+                if File.Exists indexPath then
+                    File.ReadAllText indexPath
+                else
+                    let tpl = Path.Combine(pipelineHome, "core", "skills", "agent-reconcile", "templates", "INDEX.md")
+                    if File.Exists tpl then File.ReadAllText tpl else "# Project instructions\n\n| File | Audience | Summary |\n|------|----------|---------|\n"
+            if not (text.Contains file) then
+                let eol = if text.Contains "\r\n" then "\r\n" else "\n"
+                let lines = text.Replace("\r\n", "\n").Split('\n') |> Array.filter (fun l -> not (l.StartsWith("| _(add rows")))
+                let lastRow = lines |> Array.tryFindIndexBack (fun l -> l.StartsWith "|")
+                let updated =
+                    match lastRow with
+                    | Some i -> Array.concat [ lines[0..i]; [| row |]; lines[i + 1 ..] ]
+                    | None -> Array.append lines [| row |]
+                PathSafety.SafeFile.WriteAllText(indexPath, String.Join(eol, updated))
+        let rel, row = OverlayMigrate.migratedFile sec.Pack agent
+        let dst = Path.Combine(target, rel.Replace('/', Path.DirectorySeparatorChar))
+        ensureDir instrDir
+        let block = $"## {sec.Pack} overlay (migrated from {shown})\n\n{sec.Body}\n"
+        if File.Exists dst then
+            let prev = File.ReadAllText dst
+            if not (prev.Contains sec.Body) then PathSafety.SafeFile.WriteAllText(dst, prev.TrimEnd() + "\n\n" + block)
+        else
+            PathSafety.SafeFile.WriteAllText(dst, $"# Migrated {sec.Pack} overlay edits for {agent}\n\nUser-edited text of a pack overlay that apply no longer appends. Review it and merge what is still needed.\n\n" + block)
+        addIndexRow (Path.GetFileName dst) row
+        eprintfn "WARN user-edited '## %s overlay' section of %s moved to %s (review and merge)" sec.Pack shown rel
+
+let private catalogPackDirs (pipelineHome: string) =
+    let packsRoot = Path.Combine(pipelineHome, "packs")
+    if Directory.Exists packsRoot then
+        Directory.GetDirectories packsRoot |> Array.map Path.GetFileName |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b)) |> Array.toList
+    else
+        []
+
+let private overlayHashes (pipelineHome: string) =
+    OverlayMigrate.loadCatalogHashes (Path.Combine(pipelineHome, "core", "migrations", "pack-overlays.yml"))
+
+/// Overlay migration (T080, FR-037): the former overlay append step left `## <pack> overlay` sections in installed
+/// agent files, also after the user's `## local overlay`. Strip them from every `.agents/agents/*.md`; text the
+/// user edited goes to `.agents/instructions/migrated-<pack>-<agent>.md` (listed in the instructions index).
+let private migrateInstalledOverlays (target: string) (pipelineHome: string) =
+    let agentsDir = Path.Combine(target, ".agents", "agents")
+    let packNames = catalogPackDirs pipelineHome
+    if Directory.Exists agentsDir && not packNames.IsEmpty then
+        let hashes = overlayHashes pipelineHome
+        for file in Directory.GetFiles(agentsDir, "*.md") |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b)) do
+            let content = File.ReadAllText file
+            let stripped, removed = OverlayMigrate.stripInstalled hashes packNames content
+            if not removed.IsEmpty then
+                PathSafety.SafeFile.WriteAllText(file, stripped)
+                let agent = Path.GetFileNameWithoutExtension file
+                for sec in removed do
+                    match OverlayMigrate.classify hashes sec with
+                    | OverlayMigrate.Catalog ->
+                        printfn "OK removed the appended '## %s overlay' section from .agents/agents/%s.md (now the %s-* module)" sec.Pack agent sec.Pack
+                    | OverlayMigrate.UserEdited -> migrateSection target pipelineHome agent $".agents/agents/{agent}.md" sec
+
+/// Leftovers of an install made before increment C (D1, D2, D11; LegacyCleanup.fs): `run_only` skills, modules and
+/// host-less support folders in host skill directories, skills of dropped packs, and host copies made by the old
+/// copy-mode sync. Runs before the user-artifact detection, so removed leftovers are never stashed and restored.
+let private cleanLegacy (target: string) (pipelineHome: string) (previousHome: string option) (packNames: string list) (hosts: string list) =
+    let allPacks = catalogPackDirs pipelineHome
+    let all, _ = SkillMeta.load pipelineHome None allPacks Roles.vocabulary
+    let mustLeave =
+        all
+        |> List.filter (fun e ->
+            (not e.Support && e.Class = SkillMeta.classRunOnly) || SkillMeta.isModule e || (e.Support && not (SkillMeta.supportInHost all e)))
+        |> List.map (fun e -> e.Name)
+        |> Set.ofList
+    let mine, _ = SkillMeta.load pipelineHome (Some target) packNames Roles.vocabulary
+    let expected =
+        mine
+        |> List.filter (fun e ->
+            (not e.Support && not (SkillMeta.isModule e) && e.Class = SkillMeta.classUserCommand)
+            || (e.Support && SkillMeta.supportInHost mine e))
+        |> List.map (fun e -> e.Name)
+        |> Set.ofList
+    // A host copy is removed only when sync can link it again in this command; without PowerShell sync cannot
+    // run, so every host keeps its copies (pack sections are still stripped) and the user is told.
+    // N2: and only when a dry run of the sync (`sync-to-host.ps1 -Check`, no writes) passes now.
+    let syncable = syncCanRun pipelineHome target hosts
+    if not syncable then
+        eprintfn "WARN the host sync cannot run here (PowerShell missing or its dry check failed), so the host folders are left as they are; fix pwsh, then run: agentic-tool update"
+    // D14: whole-folder links the old sync made for a host that is not installed now (exact pattern only).
+    PathSafety.removeOldHostFolderLinks target hosts (fun s -> printfn "%s" s) (fun s -> eprintfn "%s" s)
+    LegacyCleanup.run
+        { Target = target
+          Catalog = pipelineHome
+          History = History.load pipelineHome
+          Expected = expected
+          MustLeave = mustLeave
+          SyncedHosts = hosts
+          HostChanges = syncable
+          PackNames = allPacks
+          OverlayHashes = overlayHashes pipelineHome
+          MigrateSection = fun agent shown sec -> migrateSection target pipelineHome agent shown sec
+          PreviousHome =
+            previousHome
+            |> Option.filter (fun h -> Directory.Exists h && not (String.Equals(Path.GetFullPath h, Path.GetFullPath pipelineHome, StringComparison.Ordinal)))
+          Out = fun s -> printfn "%s" s
+          Err = fun s -> eprintfn "%s" s }
+
+/// N3: the errors that must stop apply before any change (SkillMeta of the catalog, enabled packs and the project).
+let validateBeforeChanges (pipelineHome: string) (target: string) (packNames: string list) : string list =
+    let _, errors = SkillMeta.load pipelineHome (Some target) packNames Roles.vocabulary
+    errors
+
+/// Skill names the user-artifact detection must not offer as overlays: every catalog name (any pack, also
+/// recorded versions) and the project's own skills of `.agents/custom/skills.yml` (tool-known, D16).
+let toolKnownSkillNames (target: string) (pipelineHome: string) : string list =
+    let project, _ = SkillMeta.load pipelineHome (Some target) [] Roles.vocabulary
+    (History.knownSkillNames pipelineHome (History.load pipelineHome) |> Set.toList)
+    @ (project |> List.filter (fun e -> e.Layer = "project") |> List.map (fun e -> e.Name))
+
 let extractAssets
     (target: string)
     (pipelineHome: string)
+    (previousHome: string option)
     (recommendationPath: string)
     (force: bool)
     (overlayFlags: OverlayPreserve.OverlayCliFlags)
+    (hostArg: string option)
     =
+    // N1: guard the project root and drop links that leave it before anything is read or written.
+    PathSafety.setRoot target
+    PathSafety.repairLinks target (LegacyCleanup.managedHostEntry target pipelineHome) (fun s -> eprintfn "%s" s) |> ignore
+    let recText = File.ReadAllText(recommendationPath)
     let recRoot = readJsonObject recommendationPath
-    let enabledAgents = getEnabledAgents recRoot
-    let packNames = getPackNames recRoot
+    let overrides = readManifestOverrides target
+    let coreAgents = Recommend.coreAgents pipelineHome
+    let disabled = Collections.Generic.HashSet<string>(overrides.AgentsDisable, StringComparer.OrdinalIgnoreCase)
+    let enabledAgents =
+        getEnabledAgents recRoot @ overrides.AgentsExtra
+        |> List.distinct
+        |> List.filter (fun a -> not (disabled.Contains(a)))
+    // Catalog agents are copied from core/; unknown names stay in the manifest for
+    // user-authored `.agents/agents/<name>.md` files (never hard-fail update/apply).
+    let catalogAgents = enabledAgents |> List.filter (fun a -> List.contains a coreAgents)
+    let customAgents = enabledAgents |> List.filter (fun a -> not (List.contains a coreAgents))
+    for name in customAgents do
+        eprintfn
+            "WARN recommendation agents: unknown agent '%s' (kept). Run /agent-reconcile to map a catalog replacement or extract .agents/instructions/"
+            name
+    if not customAgents.IsEmpty then
+        eprintfn "WARN hint: pwsh .agents/skills/agent-reconcile/scripts/list-custom-agents.ps1"
+    let packNames = (getPackNames recRoot @ overrides.PacksExtra) |> List.distinct
+    let packFeatures packName =
+        let fromManifest =
+            overrides.Features |> List.tryFind (fun (p, _) -> p = packName) |> Option.map snd |> Option.defaultValue []
+        (getPackFeatures recRoot packName @ fromManifest) |> List.distinct
     let ownedSkills = packageOwnedSkillNames pipelineHome packNames
+    let hostSet = Collections.Generic.HashSet<string>(hostSourceDirs pipelineHome packNames, StringComparer.OrdinalIgnoreCase)
     let ownedFull =
-        OverlayPreserve.buildPackageOwned pipelineHome alwaysSkills coreAgents enabledAgents packNames
+        OverlayPreserve.buildPackageOwned
+            pipelineHome
+            (catalogSkillNames pipelineHome @ toolKnownSkillNames target pipelineHome)
+            coreAgents
+            catalogAgents
+            packNames
     let conflicts = ResizeArray<string>()
-    let host =
-        if recRoot.TryGetProperty("host") |> fst then
-            recRoot.GetProperty("host").GetString()
-        else
-            "cursor"
+    let hosts =
+        let fromRec () =
+            let arr =
+                match recRoot.TryGetProperty("hosts") with
+                | true, a when a.ValueKind = JsonValueKind.Array -> a.EnumerateArray() |> Seq.choose (fun e -> e.GetString() |> Option.ofObj) |> Seq.toList
+                | _ -> []
+            if not arr.IsEmpty then arr
+            else
+                match recRoot.TryGetProperty("host") with
+                | true, h when h.ValueKind = JsonValueKind.String -> [ h.GetString() ]
+                | _ -> []
+        match hostArg with
+        | Some _ -> HostDetect.resolveHosts target hostArg |> List.map HostDetect.hostToString
+        | None ->
+            match HostDetect.hostsFromManifest target with
+            | [] ->
+                match fromRec () with
+                | [] -> HostDetect.detectHosts target |> List.map HostDetect.hostToString
+                | r -> r
+            | m -> m |> List.map HostDetect.hostToString
 
+    // N3: validation first, then changes. A skill metadata error (catalog, enabled packs, project skills.yml) stops
+    // apply before anything is removed or written. Agent/role resolution errors are reported after apply (they
+    // depend on the agent files apply writes).
+    match validateBeforeChanges pipelineHome target packNames with
+    | [] -> ()
+    | errors ->
+        for e in errors do eprintfn "ERROR %s" e
+        raise (InvalidOperationException($"apply stopped before any change: {errors.Length} skill metadata error(s); fix them, then run apply again"))
+    cleanLegacy target pipelineHome previousHome packNames hosts
     let artifacts, decision, stash = OverlayPreserve.runPreApply target ownedFull overlayFlags
 
     ensureDir (Path.Combine(target, ".agents", "agents"))
@@ -640,7 +1102,7 @@ let extractAssets
         (Path.Combine(pipelineHome, "core", "SKILL.md"))
         (Path.Combine(target, ".agents", "SKILL.md"))
 
-    for scriptName in [ "sync-to-host"; "verify-pipeline"; "dashboard"; "session-ui" ] do
+    for scriptName in [ "sync-to-host"; "verify-pipeline"; "dashboard"; "session-ui"; "tools-check" ] do
         let ext = scriptExtension ()
         copyFileIfExists
             (Path.Combine(pipelineHome, "scripts", scriptName + ext))
@@ -651,7 +1113,9 @@ let extractAssets
     if Directory.Exists(libSrc) then
         recCopyDirectory libSrc libDst
 
-    for agent in enabledAgents do
+    migrateInstalledOverlays target pipelineHome
+
+    for agent in catalogAgents do
         let src = Path.Combine(pipelineHome, "core", "agents", $"{agent}.md")
         let dst = Path.Combine(target, ".agents", "agents", $"{agent}.md")
         if OverlayPreserve.shouldSkipCatalogWrite decision artifacts OverlayPreserve.Agent agent force then
@@ -660,9 +1124,10 @@ let extractAssets
             let preserveLocal = decision.Mode = OverlayPreserve.Preserve
             OverlayPreserve.copyAgentPreservingLocal src dst preserveLocal
 
-    // Custom agents that are not enabled/owned stay on disk (never deleted here).
+    // Custom / unknown agents listed in the recommendation stay enabled in the manifest;
+    // existing `.agents/agents/<name>.md` files are never deleted here.
 
-    for skill in alwaysSkills do
+    for skill in coreHostSkillNames pipelineHome do
         let src = Path.Combine(pipelineHome, "core", "skills", skill)
         let dst = Path.Combine(target, ".agents", "skills", skill)
         match tryCopyOwnedSkill force ownedSkills decision artifacts src dst skill with
@@ -676,15 +1141,22 @@ let extractAssets
         (Path.Combine(target, ".agents", "packs", "registry.json"))
 
     for packName in packNames do
-        let features = getPackFeatures recRoot packName
-        applyPack target pipelineHome packName features force ownedSkills decision artifacts conflicts
+        let features = packFeatures packName
+        applyPack target pipelineHome packName features force ownedSkills decision artifacts conflicts hostSet
 
-    installLaneWorkflows target pipelineHome
+
+    let overlayFailures = installLaneWorkflows target pipelineHome packNames
     installSpecKitPackagesFromList target pipelineHome
 
     archiveAgents target enabledAgents decision artifacts
-    updateManifestReady target pipelineHome recRoot host packNames enabledAgents
-    writePackLock target pipelineHome recRoot packNames
+    updateManifestReady target pipelineHome recRoot recText hosts packNames enabledAgents
+    // Claude Code hooks (T048, T096): ours only, add-only, for every project with a claude host; a project whose
+    // hosts no longer include claude loses ours (the user's entries stay). Copilot hooks are not installed (unverified).
+    let specs = hookSpecsFor hosts (fun () -> postToolMatcher (Tools.load pipelineHome packNames target).Tools)
+    if Settings.applyClaudeHooks target specs then
+        if not specs.IsEmpty then printfn "OK Claude Code hooks (agentic-tool hook ...) in .claude/settings.json"
+        else printfn "OK removed agentic-tool hooks from .claude/settings.json (no claude host)"
+    writePackLock target pipelineHome packFeatures packNames
 
     match OverlayPreserve.runPostApplyRestore target decision artifacts stash with
     | Some err ->
@@ -692,21 +1164,76 @@ let extractAssets
         raise (InvalidOperationException(err))
     | None -> ()
 
+    // Restored user agents come back from the stash as they were: strip their appended pack sections too.
+    migrateInstalledOverlays target pipelineHome
+    // After restore: user agents brought back into .agents/agents/ take part in role resolution.
+    let nonNull (items: (string | null) list) : string list =
+        [ for i in items do
+              match i with
+              | null -> ()
+              | s -> yield s ]
+    let registry =
+        Roles.writeRegistry pipelineHome target (nonNull packNames) (Some(nonNull enabledAgents)) (nonNull overrides.AgentsDisable)
+    printfn
+        "OK wrote .agents/registry.json (%d lane(s), %d role(s), %d error(s))"
+        registry.Discovery.Lanes.Length
+        registry.Resolution.Roles.Length
+        registry.Errors.Length
+    // R9: a project agent without `roles:` (roles_default) is reported once, by the verify that ends apply/update.
+    for e in registry.Errors |> List.filter (fun e -> not (e.StartsWith("roles_default:", StringComparison.Ordinal))) do
+        eprintfn "WARN registry %s" e
+    placePerAgent target pipelineHome registry
+
     if conflicts.Count > 0 then
         for c in conflicts do
             eprintfn "ERROR %s" c
         raise (
             InvalidOperationException(
-                $"Catalog refresh blocked by {conflicts.Count} skill conflict(s). Re-run with --force (and --discard-user if needed) to overwrite .hand-added skills."
+                $"Catalog refresh blocked by {conflicts.Count} .hand-added skill conflict(s) under --discard-user (see ERROR above); nothing of yours was deleted. Run without --discard-user to keep them, or with --discard-user --force to install the catalog copies."
             )
         )
+    // E5: a refused pack overlay was printed as FAIL and not copied. Apply does not stop here (sync and, in update,
+    // the settings restore still run); the verify that ends apply/update FAILs V9 on that overlay, so the command
+    // exits non-zero like any other FAIL.
+    if not overlayFailures.IsEmpty then
+        eprintfn "FAIL apply refused %d lane package(s) or pack lane overlay(s) that fail the lane check (see FAIL above); fix the lane package or disable the pack, then run apply again" overlayFailures.Length
 
-let runApply
+/// U6 (pure): the entries of `wanted` a `.gitignore` text does not list yet (a line equal to the entry, a leading `/`
+/// and trailing `/` ignored, or a `**/` form).
+let missingIgnores (gitignore: string) (wanted: string list) : string list =
+    let norm (s: string) = s.Trim().TrimStart('/').TrimEnd('/').Replace("**/", "")
+    let lines = gitignore.Replace("\r\n", "\n").Split('\n') |> Array.map norm |> Set.ofArray
+    wanted |> List.filter (fun w -> not (lines.Contains(norm w)))
+
+/// U6: add (never remove or reorder) the entries of `wanted` that the project's git does not ignore yet. An entry git
+/// already ignores (another pattern, the user's global ignore) is left out. Returns the lines to print.
+let ensureIgnored (target: string) (wanted: string list) : string list =
+    try
+        let path = Path.Combine(target, ".gitignore")
+        let text = if File.Exists path then File.ReadAllText path else ""
+        let ignoredByGit (entry: string) =
+            match Tools.resolveExecutable "git" with
+            | Some git when Directory.Exists(Path.Combine(target, ".git")) || File.Exists(Path.Combine(target, ".git")) ->
+                let probe = if entry.EndsWith("/") then entry + "x" else entry
+                (Tools.runArgv git [ "check-ignore"; "-q"; "--no-index"; "--"; probe ] target 5000).ExitCode = Some 0
+            | _ -> false
+        let add = missingIgnores text wanted |> List.filter (fun e -> not (ignoredByGit e))
+        if add.IsEmpty then []
+        else
+            let prefix = if text.Length = 0 || text.EndsWith("\n") then "" else "\n"
+            PathSafety.SafeFile.AppendAllText(path, prefix + String.Join("\n", add) + "\n")
+            [ $"""OK .gitignore: added {String.Join(", ", add)} (engine run state and local host settings are never committed)""" ]
+    with ex -> [ $"WARN .gitignore not updated: {ex.Message}" ]
+
+/// `runApply` for `update`: `previousHome` is the project's `pipeline.home` before update re-homed it (E3).
+let runApplyWith
+    (previousHome: string option)
     (target: string)
     (pipelineHome: string)
     (fromPath: string option)
     (force: bool)
     (overlayFlags: OverlayPreserve.OverlayCliFlags)
+    (hostArg: string option)
     =
     let recommendationPath =
         match fromPath with
@@ -714,9 +1241,20 @@ let runApply
         | None -> Path.Combine(target, ".agents", "pipeline.recommendation.json")
 
     if not (File.Exists(recommendationPath)) then
-        raise (FileNotFoundException($"Recommendation not found: {recommendationPath}. Run '.agents adapt' first."))
+        raise (FileNotFoundException($"Recommendation not found: {recommendationPath}. Run /pipeline-adapt (or agentic-tool recommend) first."))
 
-    extractAssets target pipelineHome recommendationPath force overlayFlags
+    match Recommend.validateFile pipelineHome recommendationPath with
+    | [] -> ()
+    | errors ->
+        for e in errors do eprintfn "ERROR recommendation %s" e
+        raise (InvalidOperationException($"Invalid recommendation ({errors.Length} error(s)). Fix it with: agentic-tool recommend ..."))
+
+    // P2 (X3): the legacy cut-off of this project, written once: runs on disk now stay resumable as legacy runs; any
+    // run without a lock started later is refused.
+    RunGuard.ensureMarker target DateTime.UtcNow |> ignore
+    extractAssets target pipelineHome previousHome recommendationPath force overlayFlags hostArg
+    // U6: engine run state and Claude Code's local settings are never committed (and `git clean -fd` keeps them).
+    for line in ensureIgnored target [ ".specify/workflows/runs/"; ".claude/settings.local.json" ] do printfn "%s" line
     printfn "OK applied recommendation from %s" recommendationPath
     // Auto-register workspace in machine-global hub registry
     try
@@ -724,3 +1262,13 @@ let runApply
     with ex ->
         eprintfn "WARN registry register failed: %s" ex.Message
     0
+
+let runApply
+    (target: string)
+    (pipelineHome: string)
+    (fromPath: string option)
+    (force: bool)
+    (overlayFlags: OverlayPreserve.OverlayCliFlags)
+    (hostArg: string option)
+    =
+    runApplyWith None target pipelineHome fromPath force overlayFlags hostArg

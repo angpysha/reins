@@ -15,6 +15,20 @@
       },
       "registered_skills": [],
       "installed_at": "2026-08-16T18:48:53.358643+00:00"
+    },
+    "spec-branch": {
+      "version": "1.0.0",
+      "source": "local",
+      "manifest_hash": "sha256:0e22192a03674ffb17fe013c474106943896df1e5573d696e1c6abc09784fb25",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "cursor-agent": [
+          "speckit.spec-branch.create"
+        ]
+      },
+      "registered_skills": [],
+      "installed_at": "2026-10-12T20:01:33.940575+00:00"
     }
   }
 }

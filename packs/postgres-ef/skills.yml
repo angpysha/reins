@@ -1,0 +1,4 @@
+# Class and roles of the skills this pack ships (spec 014 FR-085; decisions Q-C2, Q-C8). See core/skills.yml for the keys.
+version: 1
+skills:
+  - { name: ef-migration, class: run_only, roles: [implement, infra], apply: true }

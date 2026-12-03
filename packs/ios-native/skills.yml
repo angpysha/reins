@@ -1,0 +1,16 @@
+# Class and roles of the skills this pack ships (spec 014 FR-085; decisions Q-C2, Q-C8). See core/skills.yml for the keys.
+# Modules (applies_to in their own frontmatter) are not listed.
+version: 1
+skills:
+  # Scripts reached by fixed path from manifest_defaults (build/test/format) or from the ios-azure-pipelines CI templates
+  - { name: xcode-build,  class: user_command, roles: [], apply: true }
+  - { name: swift-lint,   class: user_command, roles: [], apply: true }
+  - { name: swift-test,   class: user_command, roles: [], apply: true }
+  - { name: xc-archive,   class: user_command, roles: [], apply: true }
+  - { name: xc-export,    class: user_command, roles: [], apply: true }
+  - { name: swift-package, class: run_only, roles: [implement], apply: true }
+  # ios-azure-pipelines: not in the Q-C8 table. Templates only, no scripts; read by the infra agent.
+  - { name: ios-azure-pipelines, class: run_only, roles: [infra], apply: true }
+  # Support folder without SKILL.md (no class): follows the skills in used_by (their scripts dot-source ../../lib).
+  # All three are user_command, so lib stays in the host skill directory only (data-model.md "Support folder").
+  - { name: lib, support: true, used_by: [xcode-build, xc-archive, xc-export] }

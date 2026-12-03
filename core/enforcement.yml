@@ -1,0 +1,304 @@
+# Mandatory rules and their enforcement points (spec 014 FR-065, SC-021). Data only.
+# `agentic-tool verify` lists every rule with its value and points, prints a summary (count per value, every rule
+# that is not `full` with its gap) and FAILS for a rule with no `enforcement` value, a `partial` rule with no `gap`,
+# or a `full`/`partial` rule with no enforcement point.
+# enforcement:
+#   full         a tool command or hook refuses, exits non-zero, or `verify` FAILS whenever the rule is broken
+#   partial      enforced only in part; `gap:` says in one line what is not covered
+#   instruction  text only (agent, rule or skill wording); no tool or hook checks it
+# A point `verify:<check>` must name a check that `verify` implements (V1-V12, V14-V18, tier, tools, hosts);
+# any other point names the agentic-tool command or host hook that enforces the rule (or, for `instruction`, where
+# the text lives).
+# Increment A lists the rules A introduces; each later increment appends its own (B: the rules from
+# "agent-step-installed" on; C: the rules from "module-frontmatter" on; D: the rules from "lanes-on-agent-steps" on).
+version: 1
+rules:
+  - id: lane-package-fields
+    rule: "Every lane package declares all lane.yml fields and `workflow` equals workflow.id"
+    source: "registries.md V1"
+    enforcement: full
+    enforced_by: ["verify:V1"]
+  - id: no-implement-in-non-code-lane
+    rule: "A lane with delivers_code: false has no role: implement step (pack overlays included)"
+    source: "registries.md Lane package rules"
+    enforcement: full
+    enforced_by: ["verify:V1", "verify:V9 (overlay steps)", "agentic-tool apply (registry errors[])"]
+  - id: lane-id-unique-per-layer
+    rule: "No lane id twice in one layer"
+    source: "registries.md V2"
+    enforcement: full
+    enforced_by: ["verify:V2"]
+  - id: agent-roles-declared
+    rule: "Every agent declares roles: and every role is in the vocabulary"
+    source: "registries.md V3"
+    enforcement: full
+    enforced_by: ["verify:V3"]
+  - id: role-resolution-unambiguous
+    rule: "No same-layer role tie"
+    source: "registries.md V4"
+    enforcement: full
+    enforced_by: ["verify:V4", "agentic-tool apply (registry errors[])"]
+  - id: lane-roles-covered
+    rule: "Every lane step role is fulfilled by an enabled agent (steps inserted by overlays included)"
+    source: "registries.md V5"
+    enforcement: full
+    enforced_by: ["verify:V5", "verify:V9 (overlay steps)"]
+  - id: no-literal-lane-lists
+    rule: "No literal lane-id list in installed scripts, agents or skills"
+    source: "registries.md V7"
+    enforcement: partial
+    gap: "a line heuristic (3 or more lane ids, or 2 workflow ids, on one line); a list split over several lines is not found"
+    enforced_by: ["verify:V7"]
+  - id: lane-budgets-valid
+    rule: "lane.yml budgets keys are known and values are positive integers"
+    source: "registries.md V14"
+    enforcement: full
+    enforced_by: ["verify:V14"]
+  - id: footprint-caps
+    rule: "Kernel and agent definitions stay within the caps in core/footprint.yml"
+    source: "FR-049, registries.md V15"
+    enforcement: full
+    enforced_by: ["verify:V15"]
+  - id: lane-arg-from-registry
+    rule: "--lane values are lane ids from the lane registry"
+    source: "FR-003"
+    enforcement: full
+    enforced_by: ["agentic-tool recommend --lane", "agentic-tool tools check --lane"]
+  - id: registry-tool-written
+    rule: ".agents/registry.json is written only by apply/update (hand edits are overwritten)"
+    source: "registries.md Role registry rules"
+    enforcement: partial
+    gap: "a hand edit is not detected; it is used until the next apply or update overwrites it"
+    enforced_by: ["agentic-tool apply", "agentic-tool update"]
+  - id: required-tools-present
+    rule: "Every required tool is present, in its version range and passes its health probe"
+    source: "FR-066"
+    enforcement: full
+    enforced_by: ["agentic-tool tools check (exit 1)", "agentic-tool step next (refuses a card whose required tool failed unless overridden)", "verify:tools"]
+  - id: required-tool-builds
+    rule: "A tool that can be required ships a build for every supported OS"
+    source: "FR-074"
+    enforcement: full
+    enforced_by: ["verify:tools"]
+  - id: wrong-workspace-guard
+    rule: "A message meant for another project or chat is flagged and the agent asks before acting"
+    source: "FR-097–FR-101"
+    enforcement: partial
+    gap: "only mechanical signals (another repo, an absolute path in another repo, an unknown ticket or session id); a topic mismatch is left to the model (kernel rule and the fixed line in each brief.md); hooks run only on Claude Code and only once a session exists"
+    enforced_by: ["hook prompt-submit (card + WRONG-WORKSPACE? notice)", "hook pre-edit (blocks while a notice is pending)", "agentic-tool step next (refuses while a notice is pending)", "agentic-tool step next / step done (refuse a card from another workspace id)", "agentic-tool workspace confirm (clears it, workspace_confirmed event)"]
+  # --- Increment B ---
+  - id: agent-step-installed
+    rule: "When a lane uses type: agent, .specify/workflows/steps/agent/ is present and equals the catalog copy"
+    source: "registries.md V8"
+    enforcement: full
+    enforced_by: ["verify:V8", "agentic-tool apply (always installs it since D)"]
+  - id: control-flow-bodies-repeat-safe
+    rule: "Bodies of if, do-while and fan-out hold only agent, nested control flow and (outside loops and fan-out) gate; shell and command there are rejected (also in lanes composed with overlays)"
+    source: "FR-039, registries.md V9"
+    enforcement: full
+    enforced_by: ["verify:V9"]
+  - id: step-id-grammar
+    rule: "Step ids match ^[a-z0-9][a-z0-9-]*$ so the run-key mapping is injective"
+    source: "registries.md Rules, V9"
+    enforcement: full
+    enforced_by: ["verify:V9"]
+  - id: role-tiers-valid
+    rule: "Every role has a tier simple or strong in core/roles.yml; the manifest override names only real roles and valid tiers; a host with no per-run model choice gets one warning"
+    source: "FR-088, FR-092"
+    enforcement: full
+    enforced_by: ["verify:tier", "agentic-tool apply (registry errors[])"]
+  - id: dispatch-run-record
+    rule: "Every dispatch opens a run record before the agent starts, and every return closes it; every card.json has a closed, failed, stale or aborted run, or is in the open batch"
+    source: "FR-029, SC-011"
+    enforcement: full
+    enforced_by: ["agentic-tool step next (opens the run)", "agentic-tool step done (closes it)", "agentic-tool verify --session S"]
+  - id: refusal-escalation
+    rule: "After escalate_after refusals a simple step moves to strong; a refusal at strong stops for the human"
+    source: "FR-091"
+    enforcement: full
+    enforced_by: ["agentic-tool step done (Escalation.decide through Runs.refuse; run_escalated and human_stop events)"]
+  - id: handoff-budget
+    rule: "A handoff over its token budget is refused; an artifact over its line budget is accepted with a budget_warning event"
+    source: "FR-047"
+    enforcement: full
+    enforced_by: ["agentic-tool step done (over_handoff_tokens, budget_warning, budget_exceeded)", "agentic-tool runs --report (lists every budget_* event)"]
+  - id: orchestrator-budget
+    rule: "step next returns a one-line orchestrator budget status; over means checkpoint and continue in a fresh session"
+    source: "FR-046"
+    enforcement: partial
+    gap: "step next reports over and records budget_exceeded checkpoint_required, but does not stop an orchestrator that keeps going in the same session"
+    enforced_by: ["agentic-tool step next (budget line, budget_exceeded checkpoint_required)"]
+  - id: declared-file-set
+    rule: "step done refuses a task whose diff touches a file outside its declared set (skipped, and reported as skipped, when none is declared; files matching orchestration.generated_files, host volatile files and files the tool itself last wrote are never out of the set), a protected area, a link, a path that resolves outside the project or a hard-linked file, each reason attributed to the card whose declared set holds the path; declared files never name a protected area or the whole project"
+    source: "FR-095, third fix round of D (Q6, Q7, Q10, Q11), fifth fix round (U4, U5, U7, Q15)"
+    enforcement: full
+    enforced_by: ["agentic-tool step done (files_check)"]
+  - id: usage-claims-checked
+    rule: "step done checks live-lookup claims against the usage log; with no log the claim is recorded as unverified"
+    source: "FR-070"
+    enforcement: full
+    enforced_by: ["agentic-tool step done (usage_verified)"]
+  - id: check-override-recorded
+    rule: "A failed required check is overridden only by an explicit command for one run, recorded as a check_overridden event with the reason"
+    source: "FR-071"
+    enforcement: full
+    enforced_by: ["agentic-tool step override", "agentic-tool step next (check_overridden event)"]
+  - id: orchestrator-edits-blocked
+    rule: "Edits to tracked source by the orchestrator are blocked while an agent-step session is in progress (hooks installed for every project with a claude host; they stand down otherwise and for runs started before D)"
+    source: "FR-069, FR-026-FR-028"
+    enforcement: partial
+    gap: "only on Claude Code (the pre-edit hook) and only for its edit tools; an edit made through a shell command, or on another host, is not blocked"
+    enforced_by: ["hook pre-edit"]
+  # --- Increment C ---
+  - id: module-frontmatter
+    rule: "Every instruction module has name = folder name, a one-line description of 20 to 200 chars and a non-empty applies_to"
+    source: "FR-033, FR-084, registries.md V10"
+    enforcement: full
+    enforced_by: ["verify:V10"]
+  - id: module-placement
+    rule: "Module copies equal the catalog source, sit only in the folders of the agents that declare them, are listed in that agent's modules/INDEX.md and never in a host skill directory or .agents/skills/"
+    source: "FR-085, FR-087, registries.md V10"
+    enforcement: full
+    enforced_by: ["verify:V10", "agentic-tool apply (placement)"]
+  - id: no-appended-overlays
+    rule: "No `## <pack> overlay` section in any .agents/agents/*.md (pack overlays are modules)"
+    source: "FR-037, registries.md V11"
+    enforcement: full
+    enforced_by: ["verify:V11", "agentic-tool apply (overlay migration)"]
+  - id: skill-class-and-roles
+    rule: "Every skill declares exactly one class (run_only or user_command); run_only has a role binding, user_command has none, a module is never user_command"
+    source: "FR-084, FR-087, registries.md V16"
+    enforcement: full
+    enforced_by: ["verify:V16", "agentic-tool apply (registry errors[])"]
+  - id: run-only-placement
+    rule: "A run_only skill is copied, with the source hash, only into the folders of the agents serving its roles; never in a host skill directory or .agents/skills/, and never also in a host directory"
+    source: "FR-085, FR-087, SC-025, SC-029, registries.md V16"
+    enforcement: full
+    enforced_by: ["verify:V16", "agentic-tool apply (placement)"]
+  - id: user-command-marker
+    rule: "A user_command skill carries disable-model-invocation: true when claude is a host (vendored marker_exempt files: warning)"
+    source: "FR-086, FR-087, registries.md V16"
+    enforcement: full
+    enforced_by: ["verify:V16"]
+  - id: hand-added-skill-reported
+    rule: "A skill or file dropped by hand into an agent folder or a host skill directory is reported with the `skills add` command and never deleted"
+    source: "FR-102, FR-106, SC-030, registries.md V16"
+    enforcement: full
+    enforced_by: ["verify:V16", "agentic-tool apply (WARN hand-added)", "agentic-tool skills add"]
+  - id: always-loaded-cap
+    rule: "Always-loaded text (always-apply rules plus host-visible skill descriptions) stays at or under always_loaded.cap_bytes and the recorded baseline"
+    source: "FR-081, SC-024, registries.md V17"
+    enforcement: full
+    enforced_by: ["verify:V17"]
+  - id: vendored-verbatim
+    rule: "Every vendored file, in the catalog and in every installed copy, equals its recorded sha256 and the licence file sits beside it; verify stays offline and warns when the cached pin status is older than max_pin_age_days or behind upstream"
+    source: "FR-075, FR-077, FR-079, SC-023, registries.md V18"
+    enforcement: full
+    enforced_by: ["verify:V18", "agentic-tool skills update (typed yes or --accept)"]
+  # --- Fixes after T090 ---
+  - id: history-manifest-current
+    rule: "core/migrations/history.yml lists every committed catalog version (regenerated before each release), so update deletes only copies the tool made"
+    source: "tasks.md Fixes after T090 (D1, D2, D11)"
+    enforcement: partial
+    gap: "the check exists but nothing runs it automatically; the repo has no CI, release script or pre-commit hook"
+    enforced_by: ["scripts/gen-history.ps1 -Check (manual, by the maintainer before a release; exit 1 when stale)"]
+  - id: path-safety
+    rule: "Every write the tool makes (create, overwrite, append, move, delete, folder create) stays inside the project root by canonical path, else it is refused (per-user state directory excepted); links the tool manages are repaired, user links are left and never followed; recursive deletes and copies never traverse a link; host folders change only when the sync can run"
+    source: "contracts/registries.md Path safety (T090 retests 1 and 2)"
+    enforcement: partial
+    gap: "the tool's F# code and the pwsh scripts apply installs are covered by source-scan tests; external processes such as specify, git and skill scripts are not"
+    enforced_by: ["agentic-tool (every command: PathSafety guard, link repair)", "scripts/lib/SafeIO.ps1 (guarded helpers of the installed pwsh scripts)", "dotnet test WriteScanTests (F# and pwsh source scans)", "verify:V16"]
+  # --- Increment D ---
+  - id: lanes-on-agent-steps
+    rule: "Every lane runs on agent steps: workflow.yml is the lane, no workflow.agent.yml is shipped or installed, and orchestration.dispatch is ignored"
+    source: "plan D, T096"
+    enforcement: full
+    enforced_by: ["verify:V9", "agentic-tool apply (installs the agent step type, removes an installed workflow.agent.yml)"]
+  - id: lane-host-supported
+    rule: "step next refuses a project whose hosts have no proven or unverified lane adapter (Cursor, Windsurf, Codex: skills and rules only)"
+    source: "Q4, T096"
+    enforcement: full
+    enforced_by: ["agentic-tool step next (refusal, exit 1)", "verify:hosts"]
+  - id: no-approval-bypass-by-default
+    rule: "No host adapter adds an approval-bypass flag; only orchestration.hosts.<host>.extra_args in the manifest can, and verify names each such flag"
+    source: "Q5, T096"
+    enforcement: full
+    enforced_by: ["agentic-tool step next (dispatch.argv from HostAdapters.table plus extra_args only)", "verify:hosts"]
+  - id: lane-docs-generated
+    rule: "Lane catalog and phase flow in docs/reference/pipeline-flows.md (§1, §5) are generated from the lane packages and do not drift"
+    source: "FR-017, FR-050, T097"
+    enforcement: full
+    enforced_by: ["verify:V12 (catalog checkout; skipped where the doc is absent)", "agentic-tool lanes --doc --write"]
+  - id: pack-lane-overlays-valid
+    rule: "A pack changes a lane only through a Spec Kit workflow overlay whose id starts with `<pack>-`; the lane composed with every overlay passes V9"
+    source: "FR-019, T098"
+    enforcement: full
+    enforced_by: ["verify:V9 (overlays composed onto the base lane)", "agentic-tool apply (installs pack overlays into .specify/workflows/overlays/)"]
+  - id: lane-chosen-by-human
+    rule: "The lane is named by the human (proposal card, explicit lane id); the agent never confirms a lane on its own"
+    source: "FR-003, lane-proposal-card"
+    enforcement: partial
+    gap: "step next only checks that state.json has lane_status=confirmed and a flow; it cannot tell whether the human or the agent wrote it"
+    enforced_by: ["agentic-tool step next (refuses a session without lane_status=confirmed)"]
+  - id: br-not-bd
+    rule: "The beads tracker is driven with `br` only, never the legacy `bd`"
+    source: "rules/beads.mdc"
+    enforcement: instruction
+    gap: "no command or hook blocks `bd`; verify-pipeline.ps1 only checks that the coordinator text states the rule"
+    enforced_by: ["core/rules/beads.mdc", "core/agents/coordinator.md (text; verify-pipeline.ps1 checks the line is present)"]
+  - id: no-gate-on-red-analyze
+    rule: "A gate never passes on a red /speckit.analyze or /speckit.checklist result"
+    source: "docs/agent-workflow.md Gate scripts, spec-kit skill"
+    enforcement: instruction
+    gap: "the analyze result is not read by the tool; the human gate decides"
+    enforced_by: ["core/skills/spec-kit/SKILL.md (text)"]
+  - id: no-push-before-final-approval
+    rule: "No push or pull request before the human's final approval"
+    source: "human-review rule, lane packages (closeout after review-final)"
+    enforcement: partial
+    gap: "a shell step in a project-authored lane package (.agents/workflows/<id>/) before the final gate is not blocked (the run lock compares a project package with itself); nothing blocks a git push or gh/az PR command run from a shell by an agent step before the final gate (implement, fix) or by the human (pre-edit guards edit tools, not shell commands); an agent with a shell can itself run `agentic-tool step done <gate> --verdict approve` or edit the per-user ledger and lock, which the tool cannot tell from the human"
+    enforced_by:
+      - "verify:V9 (lane invariants I1-I4 and D3: an installed catalog lane equals the catalog; overlays insert only agent and gate steps, remove or replace only agent steps and keep every gate with its options, on_reject, verdict_input and container, every edit also checked on its own; a code lane ends with its final gate, then only closeout (role infra) and shell steps; no implement step after it, no infra step before it; each gate has its own verdict input without a default; no anchor, merge key, second document or non-decimal priority; on catalog, composed, installed and project lanes)"
+      - "agentic-tool apply (a lane package or pack overlay that fails the lane check is not installed; apply exits non-zero)"
+      - "agentic-tool step next (no engine run starts or restarts on a lane that fails the same check; D2: the engine's own composed definition is checked against the base lane and locked by hash outside the project before the first card; D1: no card while a gate before it has no human verdict in the tool's gate ledger)"
+      - "agentic-tool step done (D1: the verdict enters the ledger before the engine sees it; no handoff accepted and no run reported completed while a required gate has no ledger verdict; D2: the run copy must match the lock before every resume)"
+  - id: human-gate-verdicts
+    rule: "Every gate the engine passes has the human's verdict, given by the human in the chat and recorded by the tool in its per-user gate ledger"
+    source: "third fix round of D (D1, Q2); fourth fix round of D (D4, human-attested verdicts)"
+    enforcement: partial
+    gap: "hosts other than Claude Code record verdicts `unattested` (verify WARNs); on Claude Code a process that runs the hook command or writes the per-user state in a way the Bash guard does not recognise (variable, alias or encoding indirection, a script file, another tool, a process outside the session, an indirect `claude -p` such as `echo approve | claude`) can still forge an answer; a gate card issued by a step next the pre-bash hook did not see is not bound to a chat, so any chat of the project may answer it with an exact word; a broad gate_words alias is pinned at run start; an `if` result in the engine state is trusted the first time the tool sees it (later changes are caught)"
+    enforced_by:
+      - "agentic-tool step next (P2: on lane host claude a run starts only with the prompt-submit and pre-bash hooks installed and is pinned attest: hook; a claude run not pinned attest: hook is refused; a run without a lock is legacy only when it existed when this project was updated to agent steps)"
+      - "agentic-tool hook prompt-submit (D4/P3: only the human's own message, and only an exact answer: the option word or a built-in or gate_words alias, with at most the open gate's id and session; a later message that is no exact answer withdraws a pending answer; a gate bound to a chat is answered only from it; with several open gates only cards of the last 24 hours take a bare answer)"
+      - "agentic-tool step done (D4: on a run pinned attest: hook a verdict needs the human's later, not withdrawn answer of the same option, from the bound chat, consumed into the ledger as human-attested, else verdict_unattested and exit 1; refused while the attestation hooks are missing; gate verdict from the locked definition and the paused gate, never from card.json or run.json; ledger written before the resume)"
+      - "agentic-tool hook pre-bash (D4, heuristic: blocks a Bash command that runs agentic-tool hook, starts claude -p, names the per-user run state, or runs a human-only command while the project has a run lock the tool has not recorded completed, superseded or released (per-user state only; project files cannot switch it off; the human ends an abandoned session with agentic-tool step close <session>); quoted text of echo, grep/rg and git commit -m is not counted; binds a session's gate cards to the chat that runs step next)"
+      - "agentic-tool step next (gate_missing: no card while a required gate before it has no proceeding verdict in the ledger, or a gate the engine shows completed has none)"
+      - "agentic-tool runs --report (Gate ledger section lists each verdict with its source and flags every gate passed without a ledger verdict; a legacy run is reported as not attested)"
+      - "agentic-tool verify (WARN: gate verdicts are not human-attested on host <x>)"
+  - id: run-definition-locked
+    rule: "A run executes the lane the tool checked: the engine's composed run copy is checked against the base lane, locked by hash outside the project, and required unchanged at every step next, step done and resume"
+    source: "third fix round of D (D2, Q1, Q3, Q4, Q13)"
+    enforcement: partial
+    gap: "the engine runs its steps up to the first pause (the specify-ready shell step) before the tool can read and check the run copy; a change between the tool's hash check and the engine's own read of the file during one resume is not seen (time of check to time of use); a project lane package is compared with itself"
+    enforced_by:
+      - "agentic-tool step next (run_refused / run_tampered; a missing run copy is refused, the engine never recomposes)"
+      - "agentic-tool step done (the same lock check before any handoff or verdict is accepted)"
+      - "agentic-tool hook pre-edit (defence in depth: edit tools may not touch .specify/ and the other protected areas while an agent-step session is in progress; the per-user run state and the tool-owned _code_agent/ files also while it is failed or aborted, in the same states as the Bash guard)"
+  - id: non-code-lane-changes-no-code
+    rule: "A lane with delivers_code: false changes no code: it has no implement or infra step, and its steps change or create no file outside specs/, docs/, the top-level CONTEXT.md and GLOSSARY.md and the session folder"
+    source: "third fix round of D (Q5); fifth fix round (U8)"
+    enforcement: partial
+    gap: "agents of the other roles (test, docs, review, requirements) still get the host's default edit tools; step done refuses the change after it was made, and only when git works (gitignored files are not seen by this check; the protected areas are covered by the fingerprint)"
+    enforced_by:
+      - "verify:V9 (no role infra, no role implement, no speckit.implement in a delivers_code: false lane, overlays included)"
+      - "agentic-tool step done (non_code_lane_changed_file, tracked and new untracked files)"
+  - id: protected-areas-every-step
+    rule: "No agent step, whatever its role and lane, changes a protected area (.git hooks, config and info, the Spec Kit workflows, memory, templates, scripts, extensions and integrations, .agents, the host projection files, the manifest, .mcp.json, other sessions' state and the tool-owned files of its own session) between its dispatch and its step done"
+    source: "fifth fix round of D (P1; X0, X6, X7)"
+    enforcement: partial
+    gap: "the change is refused after it was made (an agent can run a planted git hook or read a changed file before step done); a protected change made between steps is refused only at the next card's first dispatch, and a brand-new session takes a fresh baseline when its first run starts (a change made before that is adopted); under _code_agent/ only the tool-owned files count between steps; the host volatile files and the tool status files (.agents/tools.status.json, .agents/workspace.notice.json, .agents/workspace.confirmed.json, .agents/vendored.status.json, .claude/settings.local.json) are not protected, so an agent can forge them; while another session has an agent card out its agent-writable files cannot be told from a forger's; a file over 256 KB edited with its size and mtime kept is not seen; a protected change made in the moment an installer command (install, update, apply, sync) runs counts as the tool's; the journal of the tool's own writes can lose a line when two tool processes compact it at once (a false refusal, never a missed one)"
+    enforced_by:
+      - "agentic-tool step next (fingerprint of the protected areas at the first dispatch of every agent card, in the per-user state; G1: every card's first dispatch, also in a restarted run, is compared with the session baseline in the per-user state, advanced only by an accepted step done and the human's --accept-protected; an unexplained change refuses the dispatch)"
+      - "agentic-tool step done (protected_area_touched for every added, removed or changed protected entry the tool did not write; protected_area_unverified for a card without a fingerprint)"
+      - "agentic-tool (every write through PathSafety journaled with its content; a tamper line when a protected file no longer holds what the tool last wrote; a file install, update, apply or sync leave as they found it keeps the authorship it had before, so a stashed and restored agent file is not the tool's)"
+      - "agentic-tool hook pre-bash (heuristic: human-only commands that accept or install files, such as --retry, --accept-protected and update, are blocked from Bash while the project has a run lock the tool has not recorded completed, superseded or released)"

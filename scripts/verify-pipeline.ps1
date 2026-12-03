@@ -2,7 +2,25 @@
 # Usage: pwsh -File verify-pipeline.ps1 [TARGET_DIR]
 param([string]$Target = (Get-Location).Path)
 
-. (Join-Path $PSScriptRoot 'lib/PipelineScripts.ps1')
+# Q12: a library that does not load (missing, unparsable) stops this script with a clear message and a non-zero exit;
+# it never goes on half-working. The F# caller treats a non-zero exit as FAIL.
+$libPath = Join-Path $PSScriptRoot 'lib/PipelineScripts.ps1'
+$eapBefore = $ErrorActionPreference
+try {
+    $ErrorActionPreference = 'Stop'
+    . $libPath
+} catch {
+    [Console]::Error.WriteLine("FAIL cannot load $libPath : $($_.Exception.Message) (the script library is broken or missing; restore it with: agentic-tool update)")
+    exit 3
+} finally {
+    $ErrorActionPreference = $eapBefore
+}
+foreach ($fn in @('Read-ManifestValue', 'Test-GateScriptReady', 'Get-RealPath')) {
+    if (-not (Get-Command $fn -CommandType Function -ErrorAction SilentlyContinue)) {
+        [Console]::Error.WriteLine("FAIL $libPath does not define $fn (the script library is broken; restore it with: agentic-tool update)")
+        exit 3
+    }
+}
 
 $Target = (Resolve-Path $Target).Path
 Set-Location $Target
@@ -39,15 +57,17 @@ function Get-PackExpectedSkills {
     if (-not (Test-Path $packJson)) { return @() }
     $pack = Get-Content $packJson -Raw | ConvertFrom-Json
     $skills = [System.Collections.Generic.List[string]]::new()
-    if ($pack.skills) {
+    $props = $pack.PSObject.Properties.Name
+    if ($props -contains 'skills' -and $pack.skills) {
         foreach ($s in @($pack.skills)) {
             if (-not [string]::IsNullOrWhiteSpace($s)) { $skills.Add([string]$s) }
         }
     }
-    if ($pack.optional_features -and $Features) {
+    if ($props -contains 'optional_features' -and $pack.optional_features -and $Features) {
         foreach ($feature in $Features) {
-            $feat = $pack.optional_features.$feature
-            if ($feat -and $feat.skills) {
+            $fp = $pack.optional_features.PSObject.Properties[$feature]
+            $feat = if ($fp) { $fp.Value } else { $null }
+            if ($feat -and $feat.PSObject.Properties.Name -contains 'skills' -and $feat.skills) {
                 foreach ($s in @($feat.skills)) {
                     if (-not [string]::IsNullOrWhiteSpace($s) -and -not $skills.Contains([string]$s)) {
                         $skills.Add([string]$s)
@@ -73,10 +93,49 @@ function Get-RecommendationPackFeatures {
     return @()
 }
 
+function Get-SkillClassMap {
+    # name -> class from .agents/registry.json skills[]; empty when the registry is absent or unreadable
+    $map = @{}
+    if (-not (Test-Path '.agents/registry.json')) { return $map }
+    try {
+        $reg = Get-Content '.agents/registry.json' -Raw | ConvertFrom-Json
+        foreach ($s in @($reg.skills)) {
+            if ($s -and $s.name) { $map[[string]$s.name] = [string]$s.class }
+        }
+    }
+    catch { }
+    return $map
+}
+
+function Test-SkillPlaced {
+    # run_only skills live in agent folders (.agents/agents/<agent>/skills/<name>); all others in .agents/skills
+    param([string]$Name)
+    if ($script:SkillClasses.ContainsKey($Name) -and $script:SkillClasses[$Name] -eq 'run_only') {
+        if (Test-Path '.agents/agents') {
+            foreach ($agentDir in Get-ChildItem '.agents/agents' -Directory) {
+                if (Test-Path (Join-Path $agentDir.FullName "skills/$Name")) { return $true }
+            }
+        }
+        return $false
+    }
+    return (Test-Path (Join-Path '.agents/skills' $Name))
+}
+
+function Get-SkillLocationHint {
+    param([string]$Name)
+    if ($script:SkillClasses.ContainsKey($Name) -and $script:SkillClasses[$Name] -eq 'run_only') {
+        return ".agents/agents/<agent>/skills/$Name"
+    }
+    return ".agents/skills/$Name"
+}
+
+$script:SkillClasses = Get-SkillClassMap
+
 Write-Host "=== Verify pipeline @ $Target ==="
-Test-Check 'adapt skill' '.agents/SKILL.md'
+Test-Check 'adapt skill (/pipeline-adapt)' '.agents/skills/pipeline-adapt/SKILL.md'
 Test-Check 'project-intake skill' '.agents/skills/project-intake/SKILL.md'
-Test-Check 'spec-kit skill' '.agents/skills/spec-kit/SKILL.md'
+if (Test-SkillPlaced 'spec-kit') { Write-Host 'OK   spec-kit skill' }
+else { Write-Host "MISS spec-kit skill ($(Get-SkillLocationHint 'spec-kit'))"; $Errors++ }
 Test-Check 'beads rule (br only)' '.agents/rules/beads.mdc'
 Test-Check 'pipeline.home' '.agents/pipeline.home'
 Test-Check 'manifest' 'pipeline.manifest.json'
@@ -91,7 +150,7 @@ if (Test-Path 'pipeline.manifest.json') {
 }
 
 if ($status -eq 'needs_adapt') {
-    Write-Warn "run 'Run .agents adapt' then 'agentic-tool apply' to reach status: ready"
+    Write-Warn "run '/pipeline-adapt mode=init' in your IDE to reach status: ready"
     if (-not (Test-Path 'PROJECT.md')) {
         Write-Warn 'PROJECT.md missing — adapt will run project-intake (vision + stack) before stack detection'
     }
@@ -138,12 +197,11 @@ elseif ($status -eq 'ready') {
                 $features = Get-RecommendationPackFeatures -PackName $packName
                 $expectedSkills = Get-PackExpectedSkills -PipelineHome $pipelineHome -PackName $packName -Features $features
                 foreach ($skill in $expectedSkills) {
-                    $skillDir = Join-Path '.agents/skills' $skill
-                    if (Test-Path $skillDir) {
+                    if (Test-SkillPlaced $skill) {
                         Write-Host "OK   pack skill: $packName/$skill"
                     }
                     else {
-                        Write-Host "MISS pack skill: $packName/$skill (.agents/skills/$skill)"
+                        Write-Host "MISS pack skill: $packName/$skill ($(Get-SkillLocationHint $skill))"
                         $Errors++
                     }
                 }
@@ -165,12 +223,11 @@ elseif ($status -eq 'ready') {
                         foreach ($skill in @($lockPack.skills)) {
                             $skillName = [string]$skill
                             if ([string]::IsNullOrWhiteSpace($skillName)) { continue }
-                            $skillDir = Join-Path '.agents/skills' $skillName
-                            if (Test-Path $skillDir) {
+                            if (Test-SkillPlaced $skillName) {
                                 Write-Host "OK   pack.lock skill: $lockPackName/$skillName"
                             }
                             else {
-                                Write-Host "MISS pack.lock skill: $lockPackName/$skillName (.agents/skills/$skillName)"
+                                Write-Host "MISS pack.lock skill: $lockPackName/$skillName ($(Get-SkillLocationHint $skillName))"
                                 $Errors++
                             }
                         }
@@ -201,25 +258,56 @@ elseif ($status -eq 'ready') {
             Write-Host 'INFO pack.lock.json missing — optional until apply after catalog with lock writer'
         }
 
-        # Primary host projection sample (skills root)
-        $hostName = [string]$manifest.host
-        if ([string]::IsNullOrWhiteSpace($hostName)) { $hostName = 'cursor' }
-        $hostSkillsRoot = switch ($hostName.ToLowerInvariant()) {
-            'claude' { '.claude/skills' }
-            'windsurf' { '.windsurf/skills' }
-            default { '.cursor/skills' }
-        }
-        if (Test-Path $hostSkillsRoot) {
-            Write-Host "OK   host skills projection: $hostSkillsRoot"
-        }
-        else {
-            Write-Host "MISS host skills projection: $hostSkillsRoot (host=$hostName) — run agentic-tool sync --host $hostName"
-            $Errors++
+        # Host projections: every manifest host must link (relative) into .agents/, no broken links
+        $hostList = @()
+        if ($manifest.PSObject.Properties.Name -contains 'hosts' -and $manifest.hosts) { $hostList = @($manifest.hosts) }
+        elseif ($manifest.host) { $hostList = @([string]$manifest.host) }
+        $agentsFull = [IO.Path]::GetFullPath((Join-Path $Target '.agents')) + [IO.Path]::DirectorySeparatorChar
+        foreach ($hostName in $hostList) {
+            $hostRoot = switch ($hostName.ToLowerInvariant()) {
+                'cursor' { '.cursor' }
+                'claude' { '.claude' }
+                'windsurf' { '.windsurf' }
+                default { $null }
+            }
+            if (-not $hostRoot) { Write-Host "INFO host $hostName — no folder projection"; continue }
+            $probe = Join-Path $hostRoot 'skills/sdlc-orchestrator/SKILL.md'
+            if (-not (Test-Path $probe)) {
+                Write-Host "MISS host projection: $probe (host=$hostName) — run agentic-tool sync --host $hostName"
+                $Errors++
+                continue
+            }
+            $links = 0; $broken = 0; $absolute = 0; $copies = 0
+            foreach ($kind in @('skills', 'agents', 'rules')) {
+                $dir = Join-Path $hostRoot $kind
+                if (-not (Test-Path $dir)) { continue }
+                foreach ($item in Get-ChildItem -LiteralPath $dir -Force) {
+                    if (Test-IsLink $item.FullName) {
+                        $links++
+                        $raw = [string]$item.Target
+                        if ([IO.Path]::IsPathRooted($raw)) { $absolute++ }
+                        $full = Get-LinkTargetFull $item.FullName
+                        if ($full.StartsWith($agentsFull) -and -not (Test-Path -LiteralPath $full)) {
+                            Write-Host "MISS broken link: $($item.FullName) -> $raw"
+                            $broken++
+                        }
+                    }
+                    elseif (Test-Path -LiteralPath (Join-Path (Join-Path '.agents' $kind) $item.Name)) { $copies++ }
+                }
+            }
+            $Errors += $broken
+            Write-Host ("OK   host {0}: {1} link(s) into .agents ({2} absolute), {3} host copy(ies) kept" -f $hostName, $links, $absolute, $copies)
+            if ($copies -gt 0) { Write-Warn "$hostName has $copies host-local copies that differ from .agents (see sync warnings)" }
         }
     }
 }
 
-Write-Host 'INFO code-search: semantic MCP → default tools'
+$csPrimary = Read-ManifestValue -Keys @('code_search', 'primary')
+if ([string]::IsNullOrWhiteSpace($csPrimary)) { $csPrimary = 'serena' }
+Write-Host "INFO code-search: $csPrimary (primary) → alternates → default tools"
+# Tool presence/health (serena, codesearch, specify, br, …) is `agentic-tool tools check` (core/tools.yml),
+# which `agentic-tool verify` runs before this script.
+
 
 # Spec Kit readiness
 $specifyCmd = Get-Command specify -ErrorAction SilentlyContinue
@@ -238,14 +326,27 @@ elseif (-not $specifyCmd) {
     $Errors++
 }
 elseif (-not (Test-Path '.specify')) {
-    Write-Host 'MISS Spec Kit readiness: not_initialized — run: specify init . --integration cursor'
+    Write-Host 'MISS Spec Kit readiness: not_initialized — run: agentic-tool update'
     $Errors++
 }
 else {
     Write-Host 'OK   Spec Kit readiness: ok'
-    $laneIds = @('pipeline-spike', 'pipeline-micro', 'pipeline-short', 'pipeline-fast', 'pipeline-full')
+    # Lane workflow ids come from the lane registry written by apply/update (spec 014), never a literal list.
+    $laneIds = @()
+    $laneRegistry = Join-Path '.agents' 'registry.json'
+    if (Test-Path $laneRegistry) {
+        try {
+            $laneReg = Get-Content $laneRegistry -Raw | ConvertFrom-Json
+            $laneIds = @($laneReg.lanes | ForEach-Object { [string]$_.workflow } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        } catch {
+            Write-Warn '.agents/registry.json unreadable — re-run agentic-tool apply'
+        }
+    }
     $regPath = Join-Path '.specify' 'workflows/workflow-registry.json'
-    if (Test-Path $regPath) {
+    if ($laneIds.Count -eq 0) {
+        if ($status -eq 'ready') { Write-Warn 'lane registry missing or empty (.agents/registry.json) — skip lane workflow check; run agentic-tool apply' }
+    }
+    elseif (Test-Path $regPath) {
         try {
             $reg = Get-Content $regPath -Raw | ConvertFrom-Json
             $missingLanes = @()
@@ -255,7 +356,7 @@ else {
                 elseif (Test-Path (Join-Path '.specify/workflows' $id)) { $present = $true }
                 if (-not $present) { $missingLanes += $id }
             }
-            if ($missingLanes.Count -eq 0) { Write-Host 'OK   lane workflows registered (pipeline-*)' }
+            if ($missingLanes.Count -eq 0) { Write-Host ("OK   lane workflows registered ({0})" -f ($laneIds -join ', ')) }
             else {
                 Write-Warn ("lane workflows missing: {0} — re-run apply with specify on PATH" -f ($missingLanes -join ', '))
             }
@@ -265,8 +366,8 @@ else {
     }
     else {
         $copied = @($laneIds | Where-Object { Test-Path (Join-Path '.specify/workflows' $_) })
-        if ($copied.Count -eq 5) {
-            Write-Warn 'pipeline-* YAML present but workflow-registry.json missing — run: specify workflow add <path> for each (or re-apply with specify on PATH)'
+        if ($copied.Count -eq $laneIds.Count) {
+            Write-Warn 'lane workflow YAML present but workflow-registry.json missing — run: specify workflow add <path> for each (or re-apply with specify on PATH)'
         }
         elseif ($status -eq 'ready') {
             Write-Warn 'lane workflows not installed — re-run agentic-tool apply'
@@ -297,7 +398,7 @@ if (Test-Path 'pipeline.manifest.json') {
     if (-not [string]::IsNullOrWhiteSpace($catalogVersion)) {
         Write-Host "INFO catalog_version (tool package): $catalogVersion"
         if ($installedCatalogVersion -and $installedCatalogVersion -ne $catalogVersion) {
-            Write-Warn "catalog stale — installed $installedCatalogVersion, tool has $catalogVersion. Run: agentic-tool apply && agentic-tool sync --host auto"
+            Write-Warn "catalog stale — installed $installedCatalogVersion, tool has $catalogVersion. Run: agentic-tool update"
         }
     }
     elseif ($status -eq 'ready') {
@@ -307,7 +408,7 @@ if (Test-Path 'pipeline.manifest.json') {
     $specKitEnabled = Read-ManifestValue -Keys @('spec_kit', 'enabled')
     if ($specKitEnabled -eq 'True' -or $specKitEnabled -eq 'true') {
         if (Test-Path '.specify') { Write-Host 'OK   Spec Kit initialized (.specify present)' }
-        else { Write-Warn "spec_kit.enabled but .specify missing — run 'specify init . --integration cursor'" }
+        else { Write-Warn "spec_kit.enabled but .specify missing — run 'agentic-tool update'" }
     }
     elseif (-not [string]::IsNullOrWhiteSpace($specKitEnabled)) {
         Write-Host 'INFO spec_kit.enabled=false — running in SPEC-KIT DEGRADED mode'

@@ -3,7 +3,6 @@
   "description": "Flutter app using the BLoC pattern; Clean Architecture friendly.",
   "signals": ["pubspec.yaml", "lib/main.dart", "flutter", "BLoC"],
   "rules": ["flutter-bloc-style"],
-  "agent_overlays": ["developer"],
   "archive": ["devops", "security-reviewer"],
   "manifest_defaults": {
     "build": { "command": "flutter analyze && dart format --set-exit-if-changed ." },

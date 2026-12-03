@@ -12,78 +12,70 @@ let private readTemplate pipelineHome fileName =
     let path = Path.Combine(pipelineHome, "core", "templates", fileName)
     if File.Exists(path) then File.ReadAllText(path) else ""
 
-let private patchMarkedBlock (filePath: string) (block: string) (forceWrite: bool) =
-    if File.Exists(filePath) && not forceWrite then
-        let existing = File.ReadAllText(filePath)
-        if existing.Contains(markerBegin) then
-            ()
-        else
-            File.AppendAllText(filePath, Environment.NewLine + block + Environment.NewLine)
+/// The marked block is tool-owned: it is refreshed on every install/update. Text outside the
+/// markers is user-owned and never touched. Files without markers get the block appended.
+let private patchMarkedBlock (filePath: string) (block: string) =
+    let block = block.Trim()
+    if not (File.Exists(filePath)) then
+        PathSafety.SafeFile.WriteAllText(filePath, block + Environment.NewLine)
     else
-        if File.Exists(filePath) && forceWrite then
-            let existing = File.ReadAllText(filePath)
-            let beginIdx = existing.IndexOf(markerBegin)
-            let endIdx = existing.IndexOf(markerEnd)
-            if beginIdx >= 0 && endIdx > beginIdx then
-                let before = existing.Substring(0, beginIdx)
-                let after = existing.Substring(endIdx + markerEnd.Length)
-                File.WriteAllText(filePath, before + block + after)
-            else
-                File.AppendAllText(filePath, Environment.NewLine + block + Environment.NewLine)
+        let existing = File.ReadAllText(filePath)
+        let beginIdx = existing.IndexOf(markerBegin, StringComparison.Ordinal)
+        let endIdx = existing.IndexOf(markerEnd, StringComparison.Ordinal)
+        if beginIdx >= 0 && endIdx > beginIdx then
+            let before = existing.Substring(0, beginIdx)
+            let after = existing.Substring(endIdx + markerEnd.Length)
+            let updated = before + block + after
+            if updated <> existing then PathSafety.SafeFile.WriteAllText(filePath, updated)
         else
-            File.WriteAllText(filePath, block.Trim() + Environment.NewLine)
+            let sep = if existing.EndsWith("\n") then Environment.NewLine else Environment.NewLine + Environment.NewLine
+            PathSafety.SafeFile.AppendAllText(filePath, sep + block + Environment.NewLine)
 
-let projectAdaptSkill (target: string) (pipelineHome: string) (hosts: HostKind list) (forceWrite: bool) =
-    let adaptSource = Path.Combine(pipelineHome, "core", "SKILL.md")
-    let adaptTarget = Path.Combine(target, ".agents", "SKILL.md")
-    copyFileIfExists adaptSource adaptTarget
+let private hostDirName host =
+    match host with
+    | Cursor -> Some ".cursor"
+    | Claude -> Some ".claude"
+    | Windsurf -> Some ".windsurf"
+    | Codex
+    | AgentsMd
+    | Manual
+    | Copilot
+    | Gemini
+    | OpenCode -> None // no folder projection: the brief points at .agents/ paths
 
-    let intakeSource = Path.Combine(pipelineHome, "core", "skills", "project-intake", "SKILL.md")
-    let specKitSource = Path.Combine(pipelineHome, "core", "skills", "spec-kit", "SKILL.md")
+/// Pre-0.10 installs copied the adapt skill to `<host>/skills/agents-adapt`. It is replaced by
+/// the `pipeline-adapt` skill (projected by sync). Remove only our own copy (by frontmatter name).
+let private removeLegacyAdaptSkill (pipelineHome: string) (target: string) (hostDir: string) (hosts: string list) =
+    let dir = Path.Combine(target, hostDir, "skills", "agents-adapt")
+    let skill = Path.Combine(dir, "SKILL.md")
+    if Directory.Exists(dir) && File.Exists(skill) then
+        let text = File.ReadAllText(skill)
+        // N2: only when sync can link pipeline-adapt in its place in this command.
+        if text.Contains("name: agents-adapt") && Directory.GetFileSystemEntries(dir).Length = 1
+           && syncCanRun pipelineHome target hosts then
+            PathSafety.SafeDir.Delete(dir, true)
 
+/// Host docs only (AGENTS.md, CLAUDE.md). Skills/agents/rules are projected by sync-to-host
+/// as relative links into `.agents/`, so nothing is copied per host here.
+let projectHostDocs (target: string) (pipelineHome: string) (hosts: HostKind list) =
     for host in hosts do
-        match host with
-        | Cursor ->
-            let skillDest = Path.Combine(target, ".cursor", "skills", "agents-adapt", "SKILL.md")
-            ensureDir (Path.GetDirectoryName(skillDest))
-            copyFileIfExists adaptSource skillDest
-            let intakeDest = Path.Combine(target, ".cursor", "skills", "project-intake", "SKILL.md")
-            ensureDir (Path.GetDirectoryName(intakeDest))
-            copyFileIfExists intakeSource intakeDest
-            let specKitDest = Path.Combine(target, ".cursor", "skills", "spec-kit", "SKILL.md")
-            ensureDir (Path.GetDirectoryName(specKitDest))
-            copyFileIfExists specKitSource specKitDest
-        | Claude ->
-            let skillDest = Path.Combine(target, ".claude", "skills", "agents-adapt", "SKILL.md")
-            ensureDir (Path.GetDirectoryName(skillDest))
-            copyFileIfExists adaptSource skillDest
-            let intakeDest = Path.Combine(target, ".claude", "skills", "project-intake", "SKILL.md")
-            ensureDir (Path.GetDirectoryName(intakeDest))
-            copyFileIfExists intakeSource intakeDest
-            let specKitDest = Path.Combine(target, ".claude", "skills", "spec-kit", "SKILL.md")
-            ensureDir (Path.GetDirectoryName(specKitDest))
-            copyFileIfExists specKitSource specKitDest
-
+        match hostDirName host with
+        | Some dir ->
+            ensureDir (Path.Combine(target, dir))
+            removeLegacyAdaptSkill pipelineHome target dir (hosts |> List.map hostToString)
+        | None -> ()
+        if host = Claude then
             let snippet = readTemplate pipelineHome "CLAUDE.md.snippet"
             if not (String.IsNullOrWhiteSpace(snippet)) then
-                patchMarkedBlock (Path.Combine(target, "CLAUDE.md")) snippet forceWrite
-        | Windsurf ->
-            let skillDest = Path.Combine(target, ".windsurf", "skills", "agents-adapt", "SKILL.md")
-            ensureDir (Path.GetDirectoryName(skillDest))
-            copyFileIfExists adaptSource skillDest
-        | Codex
-        | AgentsMd
-        | Manual ->
-            ()
+                patchMarkedBlock (Path.Combine(target, "CLAUDE.md")) snippet
 
     let agentsTemplate = readTemplate pipelineHome "AGENTS.md.template"
     if not (String.IsNullOrWhiteSpace(agentsTemplate)) then
-        patchMarkedBlock (Path.Combine(target, "AGENTS.md")) agentsTemplate forceWrite
+        patchMarkedBlock (Path.Combine(target, "AGENTS.md")) agentsTemplate
 
-let projectHosts (target: string) (pipelineHome: string) (hostArg: string option) (forceWrite: bool) =
+/// Resolve hosts, write host docs, return the resolved host list (first = primary).
+let projectHosts (target: string) (pipelineHome: string) (hostArg: string option) =
     let hosts = resolveHosts target hostArg
-    if List.contains Manual hosts then
-        ()
-    else
-        projectAdaptSkill target pipelineHome hosts forceWrite
-    primaryHost hosts
+    if not (List.contains Manual hosts) then
+        projectHostDocs target pipelineHome hosts
+    hosts

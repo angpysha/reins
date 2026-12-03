@@ -1,4 +1,10 @@
 version: 1
+# Spec Kit CLI range this catalog is verified against (spec 014 T014, check V6).
+# Inclusive. min = the lane packages' floor (verdict_input needs >=0.15.1); max = last verified release.
+# `apply` copies it into .agents/registry.json; `verify` warns when `specify --version` is outside it.
+speckit_verified:
+  min: "0.15.1"
+  max: "0.16.4"
 packages:
   - id: branch-format
     kind: preset
@@ -24,3 +30,12 @@ packages:
     kind: extension
     source: local
     path: extensions/design-context
+  - id: spec-branch
+    kind: extension
+    source: local
+    path: extensions/spec-branch
+  # Upstream (default catalog) bug triage: /speckit-bug-assess -> -fix -> -test, per-bug files in .specify/bugs/<slug>/.
+  # Guide: https://github.github.com/spec-kit/guides/bugfix.html
+  - id: bug
+    kind: extension
+    source: community

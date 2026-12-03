@@ -5,7 +5,7 @@ description: >-
   (vector + BM25 hybrid, symbol nav, offline). Downloads the right latest GitHub release binary
   by platform (defaults to the C#-enabled with-csharp variant) and optionally wires the MCP server
   into the host. Use during adapt/setup to give the code-search skill a Priority-1 semantic backend.
-disable-model-invocation: false
+disable-model-invocation: true
 ---
 
 # codesearch-install
@@ -41,7 +41,7 @@ There is **no** Windows-ARM, Linux-ARM, or Intel-macOS build; build from source
 ## Usage
 
 ```powershell
-$CS = '.cursor/skills/codesearch-install/scripts/install-codesearch.ps1'   # or .claude/... / .agents/...
+$CS = '.agents/skills/codesearch-install/scripts/install-codesearch.ps1'
 
 # Dry run — show which asset would be downloaded for this machine, then exit
 pwsh $CS -DryRun

@@ -56,7 +56,7 @@ import Testing
 From repo root (PowerShell Core):
 
 ```powershell
-$Tests = '.cursor/skills/swift-test/scripts/swift-test.ps1'
+$Tests = '.agents/skills/swift-test/scripts/swift-test.ps1'
 
 # Default — auto-detect workspace/scheme, iOS Simulator, with coverage
 pwsh $Tests
@@ -123,7 +123,7 @@ All paths repo-relative — stable for CI publish tasks.
 ### Azure Pipelines YAML
 
 ```yaml
-- pwsh: .cursor/skills/swift-test/scripts/swift-test.ps1 -Scheme $(scheme) -Destination '$(destination)'
+- pwsh: .agents/skills/swift-test/scripts/swift-test.ps1 -Scheme $(scheme) -Destination '$(destination)'
   displayName: Unit/integration tests + coverage
 
 - task: PublishTestResults@2
@@ -143,7 +143,7 @@ All paths repo-relative — stable for CI publish tasks.
 ## Checkpoint
 
 ```powershell
-pwsh $Tests 2>&1 | pwsh .cursor/skills/checkpoint/scripts/save-artifact.ps1 `
+pwsh $Tests 2>&1 | pwsh .agents/skills/checkpoint/scripts/save-artifact.ps1 `
   -Session <session> -ArtifactRel gates/swift-tests.log -Mode --stdin
 ```
 

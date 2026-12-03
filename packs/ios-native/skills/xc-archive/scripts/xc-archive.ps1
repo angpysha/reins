@@ -2,9 +2,9 @@
 # Default signing comes from the .xcodeproj / .pbxproj (Automatic). Use -SigningStyle Manual for CI.
 #
 # Usage:
-#   pwsh .cursor/skills/xc-archive/scripts/xc-archive.ps1 -Platform iOS
-#   pwsh .cursor/skills/xc-archive/scripts/xc-archive.ps1 -Scheme MyApp -Platform macOS
-#   pwsh .cursor/skills/xc-archive/scripts/xc-archive.ps1 -SigningStyle Manual -TeamId ABCDE12345
+#   pwsh .agents/skills/xc-archive/scripts/xc-archive.ps1 -Platform iOS
+#   pwsh .agents/skills/xc-archive/scripts/xc-archive.ps1 -Scheme MyApp -Platform macOS
+#   pwsh .agents/skills/xc-archive/scripts/xc-archive.ps1 -SigningStyle Manual -TeamId ABCDE12345
 param(
     [string]$Workspace = '',
     [string]$Project = '',

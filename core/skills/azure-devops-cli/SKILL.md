@@ -24,6 +24,14 @@ Deterministic **Azure DevOps** integration using the official **Azure CLI** with
 
 ### Authentication
 
+**Mandatory (moved here from the former always-apply rule `azure-devops-auth`):**
+
+- Before any `az devops` / `az pipelines` / Azure DevOps CLI command on macOS, the session MUST be
+  authenticated: run `azdo-login` (Option B below), or confirm `AZURE_DEVOPS_EXT_PAT` is already exported.
+- NEVER commit a PAT, and NEVER print `AZURE_DEVOPS_EXT_PAT` or a Keychain value.
+- NEVER paste a PAT into chat, commits, or logs.
+- CI / Linux: take the PAT from a pipeline secret into `AZURE_DEVOPS_EXT_PAT`; no Keychain.
+
 Azure DevOps CLI uses a **Personal Access Token (PAT)** — not the same session as `az login`
 for Azure Resource Manager. Create a PAT in Azure DevOps:
 
@@ -71,7 +79,7 @@ Usage:
 ```bash
 export AZDO_ORG=petrovskyitools   # or your org slug
 azdo-login
-pwsh .cursor/skills/azure-devops-cli/scripts/ensure-azure-devops.ps1
+pwsh .agents/scripts/azure-devops-cli/ensure-azure-devops.ps1
 ```
 
 `az devops login` reads `AZURE_DEVOPS_EXT_PAT` from the environment — the function sets both.
@@ -85,8 +93,8 @@ echo "$AZURE_DEVOPS_EXT_PAT" | az devops login --organization https://dev.azure.
 #### Verify auth
 
 ```powershell
-pwsh .cursor/skills/azure-devops-cli/scripts/ensure-azure-devops.ps1 -Json
-pwsh .cursor/skills/azure-devops-cli/scripts/configure-azure-devops.ps1
+pwsh .agents/scripts/azure-devops-cli/ensure-azure-devops.ps1 -Json
+pwsh .agents/scripts/azure-devops-cli/configure-azure-devops.ps1
 ```
 
 | Context | Method |
@@ -118,7 +126,7 @@ Set in `pipeline.manifest.json`:
 ## Commands
 
 ```powershell
-$ADO = '.cursor/skills/azure-devops-cli/scripts'
+$ADO = '.agents/scripts/azure-devops-cli'
 
 # 1. Verify CLI + extension + auth (+ optional install extension)
 pwsh $ADO/ensure-azure-devops.ps1 -InstallExtension
@@ -205,7 +213,7 @@ Standalone encode:
 ```powershell
 agentic-tool toon encode --file data.json --stats
 echo '{"items":[1,2,3]}' | agentic-tool toon encode --stdin
-python3 .cursor/skills/azure-devops-cli/scripts/json-to-toon.py --stdin --stats
+python3 .agents/scripts/azure-devops-cli/json-to-toon.py --stdin --stats
 ```
 
 ### Token savings (measured)

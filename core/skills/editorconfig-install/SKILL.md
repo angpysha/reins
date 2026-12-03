@@ -4,6 +4,7 @@ description: >-
   Interactive EditorConfig installer for multi-stack repos. Detects C#, Flutter/Dart,
   Rust, React, Angular, Svelte, and TypeScript signals; human picks stacks; writes a
   composed .editorconfig at repo root. Use during adapt or early Phase 7 setup.
+disable-model-invocation: true
 ---
 
 # editorconfig-install
@@ -40,7 +41,7 @@ Installs a composed **`.editorconfig`** at the repo root from curated templates 
 ### Step 1 — detect
 
 ```powershell
-$EC = '.cursor/skills/editorconfig-install/scripts/install-editorconfig.ps1'
+$EC = '.agents/skills/editorconfig-install/scripts/install-editorconfig.ps1'
 pwsh $EC -DetectOnly
 ```
 

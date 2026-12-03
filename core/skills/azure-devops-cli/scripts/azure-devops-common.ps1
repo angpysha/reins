@@ -123,46 +123,46 @@ function Invoke-AzDevOpsCommand {
         [switch]$Json,
         [switch]$CaptureOutput
     )
-    $args = [System.Collections.Generic.List[string]]::new()
-    $args.AddRange($AzArgs)
+    $azCliArgs = [System.Collections.Generic.List[string]]::new()
+    $azCliArgs.AddRange($AzArgs)
 
     $hasOrg = $false
     $hasProject = $false
-    for ($i = 0; $i -lt $args.Count; $i++) {
-        if ($args[$i] -in '--organization', '-org') { $hasOrg = $true }
-        if ($args[$i] -in '--project', '-p') { $hasProject = $true }
+    for ($i = 0; $i -lt $azCliArgs.Count; $i++) {
+        if ($azCliArgs[$i] -in '--organization', '-org') { $hasOrg = $true }
+        if ($azCliArgs[$i] -in '--project', '-p') { $hasProject = $true }
     }
 
     if (-not $hasOrg -and $Organization) {
-        $args.Add('--organization')
-        $args.Add($Organization)
+        $azCliArgs.Add('--organization')
+        $azCliArgs.Add($Organization)
     }
     if (-not $hasProject -and $Project) {
-        $args.Add('--project')
-        $args.Add($Project)
+        $azCliArgs.Add('--project')
+        $azCliArgs.Add($Project)
     }
     if ($Json) {
         $hasOutput = $false
-        for ($i = 0; $i -lt $args.Count; $i++) {
-            if ($args[$i] -in '--output', '-o') { $hasOutput = $true }
+        for ($i = 0; $i -lt $azCliArgs.Count; $i++) {
+            if ($azCliArgs[$i] -in '--output', '-o') { $hasOutput = $true }
         }
         if (-not $hasOutput) {
-            $args.Add('--output')
-            $args.Add('json')
+            $azCliArgs.Add('--output')
+            $azCliArgs.Add('json')
         }
     }
 
     if ($CaptureOutput) {
-        $raw = & az @args 2>&1
+        $raw = & az @azCliArgs 2>&1
         if ($LASTEXITCODE -ne 0) {
-            throw "az command failed (exit $LASTEXITCODE): az $($args -join ' ')`n$raw"
+            throw "az command failed (exit $LASTEXITCODE): az $($azCliArgs -join ' ')`n$raw"
         }
         return ($raw | Out-String).TrimEnd()
     }
 
-    & az @args
+    & az @azCliArgs
     if ($LASTEXITCODE -ne 0) {
-        throw "az command failed (exit $LASTEXITCODE): az $($args -join ' ')"
+        throw "az command failed (exit $LASTEXITCODE): az $($azCliArgs -join ' ')"
     }
 }
 
@@ -173,21 +173,21 @@ function Invoke-AzDevOpsJson {
         [string]$Project = '',
         [string]$Query = ''
     )
-    $args = [System.Collections.Generic.List[string]]::new()
-    $args.AddRange($AzArgs)
+    $azCliArgs = [System.Collections.Generic.List[string]]::new()
+    $azCliArgs.AddRange($AzArgs)
 
     if ($Query) {
         $hasQuery = $false
-        for ($i = 0; $i -lt $args.Count; $i++) {
-            if ($args[$i] -eq '--query') { $hasQuery = $true }
+        for ($i = 0; $i -lt $azCliArgs.Count; $i++) {
+            if ($azCliArgs[$i] -eq '--query') { $hasQuery = $true }
         }
         if (-not $hasQuery) {
-            $args.Add('--query')
-            $args.Add($Query)
+            $azCliArgs.Add('--query')
+            $azCliArgs.Add($Query)
         }
     }
 
-    $raw = Invoke-AzDevOpsCommand -AzArgs $args -Organization $Organization -Project $Project -Json -CaptureOutput
+    $raw = Invoke-AzDevOpsCommand -AzArgs $azCliArgs -Organization $Organization -Project $Project -Json -CaptureOutput
     if ([string]::IsNullOrWhiteSpace($raw)) {
         return 'null'
     }
@@ -274,9 +274,15 @@ function ConvertTo-Toon {
 }
 
 function Get-RecipeCatalog {
-    $catalogPath = Join-Path $PSScriptRoot '../catalog/recipes.json'
-    if (-not (Test-Path $catalogPath)) {
-        throw "Recipe catalog not found: $catalogPath"
+    # Looks only relative to this file. Skill folder: <skill>/scripts/ + <skill>/catalog/. Stable copy
+    # (.agents/scripts/<skill>/): catalog/ sits beside the scripts (placed by agentic-tool apply).
+    $candidates = @(
+        (Join-Path $PSScriptRoot 'catalog/recipes.json'),
+        (Join-Path $PSScriptRoot '../catalog/recipes.json')
+    )
+    $catalogPath = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $catalogPath) {
+        throw "Recipe catalog not found next to the scripts (looked in: $($candidates -join ', ')). Run: agentic-tool apply"
     }
     return Get-Content $catalogPath -Raw | ConvertFrom-Json
 }

@@ -18,6 +18,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib/SafeIO.ps1')   # every write goes through the path-safety helpers
 
 function Find-RepoRoot {
     param([string]$Start)
@@ -952,14 +953,14 @@ function Write-DetailHtml {
 }
 
 function Write-StaticSite {
-    if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir | Out-Null }
+    New-SafeDirectory -ProjectRoot $RepoRoot -Path $OutDir
     $sessions = @(Get-SessionSummaries)
-    Set-Content -LiteralPath (Join-Path $OutDir 'index.html') -Value (Write-IndexHtml -Sessions $sessions) -Encoding utf8
+    Write-SafeText -ProjectRoot $RepoRoot -Path (Join-Path $OutDir 'index.html') -Value (Write-IndexHtml -Sessions $sessions)
     $sessionsDir = Join-Path $OutDir 'session'
-    if (-not (Test-Path $sessionsDir)) { New-Item -ItemType Directory -Path $sessionsDir | Out-Null }
+    New-SafeDirectory -ProjectRoot $RepoRoot -Path $sessionsDir
     foreach ($s in $sessions) {
         $detail = Get-SessionDetail -SessionId $s.id
-        Set-Content -LiteralPath (Join-Path $sessionsDir "$($s.id).html") -Value (Write-DetailHtml -Detail $detail) -Encoding utf8
+        Write-SafeText -ProjectRoot $RepoRoot -Path (Join-Path $sessionsDir "$($s.id).html") -Value (Write-DetailHtml -Detail $detail)
     }
     # Soft-fail demo: if someone asks for unknown, static site won't have it; server handles dynamically
     Write-Host "Wrote static site to $OutDir ($($sessions.Count) session(s))"
@@ -1017,8 +1018,8 @@ function Invoke-Smoke {
     $badDir = Join-Path $CodeAgent '_smoke-bad-state'
     $created = $false
     try {
-        New-Item -ItemType Directory -Path $badDir -Force | Out-Null
-        Set-Content -LiteralPath (Join-Path $badDir 'state.json') -Value '{not-json' -Encoding utf8
+        New-SafeDirectory -ProjectRoot $RepoRoot -Path $badDir
+        Write-SafeText -ProjectRoot $RepoRoot -Path (Join-Path $badDir 'state.json') -Value '{not-json'
         $created = $true
         $all = @(Get-SessionSummaries)
         $bad = $all | Where-Object { $_.id -eq '_smoke-bad-state' } | Select-Object -First 1
@@ -1029,7 +1030,7 @@ function Invoke-Smoke {
         if ($listWithBad -notmatch 'bad state') { throw 'list should show bad-state badge' }
         Write-Host '  soft-fail bad state.json: OK'
     } finally {
-        if ($created -and (Test-Path $badDir)) { Remove-Item -LiteralPath $badDir -Recurse -Force }
+        if ($created -and (Test-Path $badDir)) { Remove-SafeTree -ProjectRoot $RepoRoot -Path $badDir }
     }
     Write-Host 'Smoke OK'
 }

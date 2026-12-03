@@ -3,6 +3,9 @@
   "catalog_version": "",
   "status": "needs_adapt",
   "host": "cursor",
+  "hosts": [
+    "cursor"
+  ],
   "catalog_home": ".agents/pipeline.home",
   "recommendation": ".agents/pipeline.recommendation.json",
   "project": {
@@ -10,16 +13,25 @@
     "brief": "PROJECT.md",
     "default_lane": "full"
   },
-  "tracker": { "type": "beads", "prefix": "task" },
+  "tracker": {
+    "type": "beads",
+    "prefix": "task"
+  },
   "pr": {
     "type": "manual",
     "org": "",
     "project": "",
     "repo": "",
     "target_branch": "main",
-    "branch_prefix": { "feature": "feature/", "fix": "fix/", "chore": "chore/" }
+    "branch_prefix": {
+      "feature": "feature/",
+      "fix": "fix/",
+      "chore": "chore/"
+    }
   },
-  "build": { "command": "" },
+  "build": {
+    "command": ""
+  },
   "test": {
     "command": "",
     "filter": "",
@@ -30,8 +42,13 @@
       "summary": "TestResults/azure-devops-results.json"
     }
   },
-  "format": { "command": "" },
-  "dotgraph": { "toolVersion": "0.3.0", "snapshot": ".dotgraph.json" },
+  "format": {
+    "command": ""
+  },
+  "dotgraph": {
+    "toolVersion": "0.3.0",
+    "snapshot": ".dotgraph.json"
+  },
   "artifacts": {
     "intake": "docs/sdlc/requirements/INTAKE-{id}.md",
     "requirements": "docs/sdlc/requirements/REQ-{id}-{slug}.md",
@@ -48,13 +65,15 @@
     "grpc_brief": "docs/sdlc/api/GRPC-{id}-{slug}-brief.md"
   },
   "gates": {
-    "requirements": ".cursor/skills/sdlc-orchestrator/scripts/validate-requirements.ps1",
-    "design": ".cursor/skills/sdlc-orchestrator/scripts/validate-design.ps1",
-    "tasks": ".cursor/skills/sdlc-orchestrator/scripts/validate-tasks.ps1",
-    "dev": ".cursor/skills/sdlc-orchestrator/scripts/run-dev-gate.ps1",
-    "test": ".cursor/skills/sdlc-orchestrator/scripts/run-test-gate.ps1"
+    "requirements": ".agents/scripts/sdlc-gates/validate-requirements.ps1",
+    "design": ".agents/scripts/sdlc-gates/validate-design.ps1",
+    "tasks": ".agents/scripts/sdlc-gates/validate-tasks.ps1",
+    "dev": ".agents/scripts/sdlc-gates/run-dev-gate.ps1",
+    "test": ".agents/scripts/sdlc-gates/run-test-gate.ps1"
   },
-  "checkpoints": { "dir": "_code_agent" },
+  "checkpoints": {
+    "dir": "_code_agent"
+  },
   "packs": [],
   "packs_extra": [],
   "agents": [],
@@ -62,7 +81,11 @@
   "agents_disable": [],
   "features": {},
   "code_search": {
-    "primary": "codesearch",
+    "primary": "serena",
+    "alternates": [
+      "codesearch",
+      "mcp-codebase-search"
+    ],
     "codebase_name": ""
   },
   "spec_kit": {
@@ -72,8 +95,21 @@
     "specs_dir": "specs",
     "constitution": ".specify/memory/constitution.md"
   },
+  "orchestration": {
+    "tiers": {},
+    "hosts": {},
+    "models": {
+      "claude": {
+        "simple": "haiku",
+        "strong": "sonnet"
+      }
+    },
+    "gate_words": {},
+    "generated_files": []
+  },
   "adapt": {
     "last_run": "",
-    "catalog_version": ""
+    "catalog_version": "",
+    "recommendation_hash": ""
   }
 }

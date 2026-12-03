@@ -1,12 +1,13 @@
 ---
 description: Spec-Driven Development via GitHub Spec Kit — every phase drives the matching /speckit command
-alwaysApply: true
+alwaysApply: false
 ---
 
 # Spec Kit — Spec-Driven Development backbone
 
 This project uses **GitHub Spec Kit** (<https://github.github.com/spec-kit/>) as the SDD
-backbone. All agents and subagents use it. Full playbook: `skills/spec-kit/SKILL.md`.
+backbone. Agents that run `/speckit.*` commands find the full command map in their `spec-kit`
+skill (listed in their module index).
 
 ## Golden rule
 
@@ -29,8 +30,7 @@ never contradict them.
 
 ## Install & init
 
-- Install: `uv tool install specify-cli --from git+https://github.com/github/spec-kit.git`
-- Per repo (after `agentic-tool install --host cursor`): `specify init . --integration cursor`
+- Install and per-repo init are done by `agentic-tool install` / `update` (all manifest hosts).
 - Manifest flag: `spec_kit.enabled`. Artifacts in `.specify/` and `specs/NNN-slug/`.
 
 ## Rules

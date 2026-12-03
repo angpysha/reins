@@ -11,7 +11,7 @@ Run before any create/reconcile:
 ```powershell
 pwsh -NoProfile -File core/skills/tasks-beads/scripts/Assert-BeadsReady.ps1
 # After apply: .agents/skills/tasks-beads/scripts/Assert-BeadsReady.ps1
-# or .cursor/skills/tasks-beads/scripts/Assert-BeadsReady.ps1
+# or .agents/skills/tasks-beads/scripts/Assert-BeadsReady.ps1
 ```
 
 If this fails: **stop the phase**. The CRITICAL ❌ banner is the only allowed outcome —

@@ -2,8 +2,8 @@
 # For archive / export use xc-archive and xc-export skills.
 #
 # Usage:
-#   pwsh .cursor/skills/xcode-build/scripts/xcode-build.ps1
-#   pwsh .cursor/skills/xcode-build/scripts/xcode-build.ps1 -Scheme MyApp -Platform macOS
+#   pwsh .agents/skills/xcode-build/scripts/xcode-build.ps1
+#   pwsh .agents/skills/xcode-build/scripts/xcode-build.ps1 -Scheme MyApp -Platform macOS
 #
 # Legacy -Action archive|export delegates to xc-archive / xc-export (Manual signing).
 param(

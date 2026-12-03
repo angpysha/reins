@@ -33,7 +33,7 @@ variables:
   - name: macPool
     value: 'macOS-self-hosted'        # your self-hosted Mac agent pool
   - name: scheme
-    value: 'MyApp'                    # set by `.agents adapt` / pipeline.manifest.json (ios.scheme)
+    value: 'MyApp'                    # set by `/pipeline-adapt` / pipeline.manifest.json (ios.scheme)
   - name: bundleId
     value: 'com.example.myapp'
   - name: simDestination

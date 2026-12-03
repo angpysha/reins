@@ -8,7 +8,7 @@ Source packages for Spec Kit `specify workflow` lane drivers (`pipeline-spike` â
 After adapt recommendation exists:
 
 ```bash
-agentic-tool apply --target .
+agentic-tool update            # or: agentic-tool apply
 # copies core/workflows/pipeline-* â†’ .specify/workflows/pipeline-*
 ```
 

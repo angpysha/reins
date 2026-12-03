@@ -4,6 +4,5 @@
   "signals": ["PostgreSQL", "EF Core", "Migrations", "Npgsql"],
   "rules": ["migration-safety"],
   "skills": ["ef-migration"],
-  "agent_overlays": [],
   "manifest_defaults": {}
 }

@@ -71,7 +71,7 @@ If provisioning in the project does not match the intent, stop and fix signing i
 From repo root:
 
 ```powershell
-$Archive = '.cursor/skills/xc-archive/scripts/xc-archive.ps1'
+$Archive = '.agents/skills/xc-archive/scripts/xc-archive.ps1'
 
 # Default — Automatic signing from .xcodeproj
 pwsh $Archive -Scheme MyApp -Platform iOS

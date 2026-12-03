@@ -3,7 +3,6 @@
   "description": "Node.js + TypeScript service or library.",
   "signals": ["package.json", "tsconfig.json", "node"],
   "rules": ["typescript-style"],
-  "agent_overlays": ["developer"],
   "manifest_defaults": {
     "build": { "command": "npm run build" },
     "test": { "command": "npm test" }

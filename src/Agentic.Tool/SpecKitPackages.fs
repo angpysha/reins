@@ -73,74 +73,41 @@ let private parseEntry (el: JsonElement) =
       Catalog = parseCatalog el
       Includes = getStringList el "includes" }
 
-/// Load packages.yml via Python 3 + PyYAML; emits JSON for System.Text.Json.
+/// Load packages.yml (YamlDotNet) and re-serialize as JSON for System.Text.Json.
 let loadPackageFile (filePath: string) : PackageEntry list =
     if not (File.Exists(filePath)) then
         raise (FileNotFoundException($"Package list not found: {filePath}"))
 
-    let py =
-        [ "python3"; "python" ]
-        |> List.tryFind (fun c ->
-            try
-                let psi =
-                    ProcessStartInfo(
-                        FileName = c,
-                        Arguments = "--version",
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    )
-                match Process.Start(psi) with
-                | null -> false
-                | proc ->
-                    use _ = proc
-                    proc.WaitForExit(5000) |> ignore
-                    proc.ExitCode = 0
-            with _ ->
-                false)
+    let yaml =
+        try
+            use reader = new StreamReader(filePath)
+            YamlDotNet.Serialization.DeserializerBuilder().Build().Deserialize<obj>(reader)
+        with ex ->
+            raise (InvalidOperationException($"Failed to parse packages.yml: {ex.Message}"))
 
-    match py with
-    | None -> raise (InvalidOperationException("Python 3 is required to parse packages.yml (Spec Kit prerequisite)."))
-    | Some python ->
-        let psi2 =
-            ProcessStartInfo(
-                FileName = python,
-                Arguments = "-",
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            )
-        match Process.Start(psi2) with
-        | null -> raise (InvalidOperationException("Failed to start Python to parse packages.yml"))
-        | proc ->
-            use _ = proc
-            proc.StandardInput.WriteLine("import json, sys")
-            proc.StandardInput.WriteLine("try:")
-            proc.StandardInput.WriteLine("    import yaml")
-            proc.StandardInput.WriteLine("except ImportError:")
-            proc.StandardInput.WriteLine("    print('ERROR: PyYAML required (pip install pyyaml)', file=sys.stderr)")
-            proc.StandardInput.WriteLine("    sys.exit(2)")
-            proc.StandardInput.WriteLine($"path = {JsonSerializer.Serialize(filePath)}")
-            proc.StandardInput.WriteLine("with open(path, encoding='utf-8') as f:")
-            proc.StandardInput.WriteLine("    data = yaml.safe_load(f) or {}")
-            proc.StandardInput.WriteLine("print(json.dumps(data))")
-            proc.StandardInput.Close()
-            let stdout = proc.StandardOutput.ReadToEnd()
-            let stderr = proc.StandardError.ReadToEnd()
-            proc.WaitForExit(60_000) |> ignore
-            if proc.ExitCode <> 0 then
-                let msg =
-                    if String.IsNullOrWhiteSpace(stderr) then stdout else stderr
-                raise (InvalidOperationException($"Failed to parse packages.yml: {msg.Trim()}"))
-            use doc = JsonDocument.Parse(stdout)
-            let root = doc.RootElement
-            match root.TryGetProperty("packages") with
-            | true, arr when arr.ValueKind = JsonValueKind.Array ->
-                arr.EnumerateArray() |> Seq.map parseEntry |> Seq.toList
-            | _ -> []
+    // YamlDotNet yields Dictionary<object,object>/List<object>/string: JSON-serialize via a normalized tree.
+    let rec normalize (v: obj) : obj =
+        match v with
+        | :? System.Collections.IDictionary as d ->
+            let o = System.Collections.Generic.Dictionary<string, obj>()
+            for k in d.Keys do o[string k] <- normalize d[k]
+            box o
+        | :? System.Collections.IList as l when not (v :? string) ->
+            box [| for i in l -> normalize i |]
+        | :? string as s ->
+            match s.ToLowerInvariant() with
+            | "true" -> box true
+            | "false" -> box false
+            | _ -> box s
+        | null -> null
+        | x -> x
+
+    use doc = JsonDocument.Parse(JsonSerializer.Serialize(normalize yaml))
+    let root = doc.RootElement
+    match root.ValueKind, root.TryGetProperty("packages") with
+    | JsonValueKind.Object, (true, arr) when arr.ValueKind = JsonValueKind.Array ->
+        arr.EnumerateArray() |> Seq.map parseEntry |> Seq.toList
+    | _ -> []
 
 let defaultPackagesFile (pipelineHome: string) =
     Path.Combine(pipelineHome, "speckit-tools", "packages.yml")
@@ -402,7 +369,7 @@ let run (pipelineHome: string) (argv: string list) =
         printfn "  agentic-tool speckit-packages install [--target DIR] [--file PATH] [--id ID]"
         printfn "  agentic-tool speckit-packages update  [--target DIR] [--file PATH] [--id ID]"
         printfn ""
-        printfn "Default --file: {{pipelineHome}}/speckit-tools/packages.yml"
+        printfn "Default --file: <tool catalog>/speckit-tools/packages.yml"
         printfn "Merge-only: never removes packages absent from the list."
         0
     | cmd :: rest ->

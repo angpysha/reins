@@ -6,6 +6,8 @@ owner: coordinator
 
 # SDLC Pipeline Refactor — DartPubRepo
 
+> **Status after increment D (spec 014, 2026-11-26).** This is the original proposal; the phase table and design stand, but file locations in "Files to update" and R4 are the pre-D layout. Now: `sdlc-orchestrator/SKILL.md` is a thin entry (35 lines), the coordinator is a kernel (about 99 lines), the gate scripts are at `.agents/scripts/sdlc-gates/`, artifact templates live in the role modules that use them, and lanes are the packages in `core/workflows/*` (the lane catalog and phase flow in [pipeline-flows.md](pipeline-flows.md) are generated from them). Lanes run as agent steps through `agentic-tool step next/done`; Cursor is not supported for lanes.
+
 Proposal to replace the current 5-role pipeline (BA → Architect → TL → Dev → Tester)
 with a **fixed, numbered 10-phase pipeline** that makes discovery explicit and breaks
 the Developer phase into small, reviewable sub-steps.
@@ -33,7 +35,7 @@ Playbook: `core/skills/spec-kit/SKILL.md` · Always-on rule: `core/rules/spec-ki
 
 ```bash
 uv tool install specify-cli --from git+https://github.com/github/spec-kit.git
-specify init . --integration cursor    # during adapt (Step 4.5)
+agentic-tool update                   # inits Spec Kit + one integration per IDE host
 ```
 
 Manifest: `spec_kit.enabled`, `spec_kit.integration`, `spec_kit.dir` (`.specify`),
@@ -451,7 +453,7 @@ sequenceDiagram
 ## 3. Phase 7 — Developer sub-phases
 
 The Developer phase is broken into small, single-purpose steps. **Decision: these are
-structured steps documented inside `.cursor/agents/developer.md`, not separate skill
+structured steps documented in the `implement-*` instruction modules (`core/skills/implement-steps`), loaded by the developer card, not in `developer.md` and not separate user skill
 files.** Deterministic gates (`run-dev-gate.ps1`, test script) remain as scripts.
 
 All code written in steps 7.4–7.7 must follow the
@@ -500,7 +502,7 @@ flowchart TB
   the flow loops back to 7.4; on approval it advances to Phase 8. This is a new Team Lead
   responsibility added on top of planning (Phase 6) and closeout (Phase 10).
 - **Steps, not skills.** Sub-phases 7.1–7.9 live as a structured checklist in
-  `developer.md`. Only the deterministic actions keep scripts (`run-dev-gate.ps1`, the
+  the `implement-steps` module. Only the deterministic actions keep scripts (`run-dev-gate.ps1`, the
   test runner).
 
 ---
@@ -555,12 +557,12 @@ approval per `human-review.mdc` and never runs automatically in the pipeline.
   - Update both mermaid diagrams.
   - Add the Team Lead code-review gate between Phase 7 and Phase 8.
   - Update the fast-path section to the new numbering.
-- `.cursor/agents/developer.md`
+- `implement-*` modules (`core/skills/implement-*`; `developer.md` is a thin agent)
   - Add the 7.1–7.9 structured steps and the loopback behavior.
   - Change handoff target from Tester to the Team Lead code-review gate.
-- `.cursor/agents/team-lead.md`
+- `planning-*` and `review-*` modules (`team-lead.md` is a thin agent)
   - Add the code-review gate responsibility (Phase 7 → 8 transition).
-- `.cursor/agents/tester.md`
+- `test-*` modules (`tester.md` is a thin agent)
   - Remove issue-closing (coordinator closes at Phase 10); results go to the coordinator.
   - Fast-path basis: repro steps + acceptance criteria from the `br` issue; regression test mandatory.
 - `.cursor/skills/sdlc-orchestrator/scripts/`
@@ -694,7 +696,7 @@ the diff. Mechanical enforcement of the "never commit secrets" rule.
 | PO / value-verification step | **Optional / skippable** (log reason when skipped) |
 | Developer tests vs Tester phase | **Keep Tester** — Dev writes basic tests, Tester adds adversarial + report |
 | Team Lead code-review gate after 7.9 | **Yes** — TL reviews before human review |
-| Sub-phases as skills or steps | **Steps inside `developer.md`** (scripts only for gates) |
+| Sub-phases as skills or steps | **Steps in the `implement-steps` module** (scripts only for gates) |
 | Business edge-case clarification | **Yes** — Phase 2 covers business edge cases; REQ doc gets an Edge Cases section |
 | Grilling aim | **Detect edge cases + enumerate functional options** per behavior (each capability can be done multiple ways); record chosen + rejected; technical "how" deferred to Phase 5/6 |
 | Business vs technical questions | **Never mixed** — business in Phase 2, technical in Phase 6 plan (*Open Technical Questions*) |

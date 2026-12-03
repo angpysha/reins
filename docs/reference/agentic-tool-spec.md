@@ -67,16 +67,17 @@ Agentic.Tool/                    # nupkg root
 
 ```bash
 # pack + global install (local source)
-dotnet pack src/Agentic.Tool/Agentic.Tool.fsproj -o ./artifacts
-dotnet tool install -g Agentic.Tool --add-source ./artifacts --version 0.1.0-local
-agentic-tool install --target /path/to/repo --host auto
+pwsh ./scripts/install-local.ps1          # build + pack + reinstall global tool
+agentic-tool install --target /path/to/repo --host cursor,claude
+agentic-tool help install                 # options + examples for any command
 
 # local dev (unpublished)
 export AI_PIPELINE_HOME=/path/to/ai-dev-pipeline
 dotnet run --project src/Agentic.Tool/Agentic.Tool.fsproj -- install --target .
 ```
 
-See [cross-repo-install.md](cross-repo-install.md) for the full foreign-repo flow.
+See [cross-repo-install.md](cross-repo-install.md) for the full foreign-repo flow and
+[cli.md](cli.md) for every command with examples.
 
 ---
 
@@ -84,17 +85,19 @@ See [cross-repo-install.md](cross-repo-install.md) for the full foreign-repo flo
 
 | Command | Status | Purpose |
 |---------|--------|---------|
-| `install` | **implemented** (F#) | Minimal scaffold: adapt skill, manifest stub, host entry files |
-| `apply` | **implemented** (F#) | Extract selected assets from tool catalog into `.agents/` |
-| `sync` | **implemented** | Re-project `.agents/` → host folders (`.cursor/`, `CLAUDE.md`, …) |
+| `install` | **implemented** (F#) | Initial only: bootstrap skills, manifest stub, host docs + links, Spec Kit, code-search MCP; refuses on an existing install |
+| `update` | **implemented** (F#) | Settings-safe refresh: backup → apply → Spec Kit per host → MCP (add-only) → restore user values → links → verify |
+| `recommend` | **implemented** (F#) | Strictly validated writer of `.agents/pipeline.recommendation.json` (used by `/pipeline-adapt`) |
+| `apply` | **implemented** (F#) | Extract selected assets from tool catalog into `.agents/`; merges into the manifest |
+| `sync` | **implemented** | One relative symlink per entry from each host folder (`.cursor/`, `.claude/`, `.windsurf/`) into `.agents/` |
 | `verify` | **implemented** | Validate manifest (`needs_adapt` or `ready`), gates, structure |
 | `version` | **implemented** | Print package version |
 | `checkpoint` | **implemented** | Session checkpoint routing (`_code_agent/`) |
-| `upgrade` | planned | Refresh catalog from newer tool version |
 | `pack add <name>` / `pack remove <name>` | planned | Apply/withdraw a single pack overlay post-adapt |
 | `edit agent <name>` | planned (phase 4) | Agent variant editing — see §8 |
 
-All commands accept `--target DIR` (default cwd), `--host auto|cursor|claude|windsurf|codex|all|manual`, `--force`.
+All commands accept `--target DIR` (default cwd), `--host auto|all|manual|<comma list of cursor,claude,windsurf,codex>`, `--force`.
+`install` / `update` also accept `--code-search serena|codesearch|mcp-codebase-search|none` and `--no-mcp`.
 `apply` accepts `--from recommendation.json`, `--preserve-user` (default), and `--discard-user`.
 
 ### User overlay preserve (catalog refresh)
@@ -121,27 +124,27 @@ Conventions:
 
 ```mermaid
 flowchart TD
-  A[1. agentic-tool install] --> B[adapt skill + manifest stub<br/>status: needs_adapt]
-  B --> B2[specify init . --integration cursor]
-  B2 --> C[2. Run .agents adapt]
-  C --> D[code-search + stack-selector]
-  D --> E[Human confirms recommendation]
-  E --> F[3. agentic-tool apply]
-  F --> G[Extract agents/skills/rules from catalog]
-  G --> S[/speckit.constitution from PROJECT.md]
-  S --> H[4. sync + verify → status: ready]
-  H --> I[Run SDLC for: ...]
+  A[1. agentic-tool install --host cursor,claude] --> B[bootstrap skills + manifest stub<br/>links, Spec Kit, Serena MCP<br/>status: needs_adapt]
+  B --> C[2. /pipeline-adapt mode=init]
+  C --> D[intake + code-search + stack scoring]
+  D --> E[Human confirms]
+  E --> R[3. agentic-tool recommend — strict validation]
+  R --> F[4. agentic-tool update — apply, Spec Kit, MCP, restore settings, links, verify]
+  F --> S[/speckit.constitution from PROJECT.md/]
+  S --> I[Run SDLC for: ...]
+  I -.tool upgraded.-> F
 ```
 
 ### Phase 1 — `install` (CLI, mechanical, minimal)
 
 - Create `.agents/scripts`, `_code_agent/`, `docs/sdlc/{requirements,design,test-reports,adr}`.
-- Copy **only** `core/SKILL.md` (adapt) + pre-apply skills (`project-intake`, `spec-kit`)
-  and always-on rules (`spec-kit.mdc`, `code-search.mdc`, `beads.mdc`) into `.agents/`.
+- Copy bootstrap skills (`pipeline-adapt`, `project-intake`, `spec-kit`, `code-search`,
+  `serena-install`, `codesearch-install`) and always-on rules into `.agents/`.
 - Write `pipeline.manifest.json` stub with `"status": "needs_adapt"` and `spec_kit.enabled: true`.
 - Record catalog path in `.agents/pipeline.home`.
-- Wire host entry files (`AGENTS.md`, `CLAUDE.md`, `.cursor/skills/agents-adapt/`, `spec-kit/`).
-- Print next steps including `specify init . --integration cursor`.
+- Wire host docs (`AGENTS.md`, `CLAUDE.md` marker blocks) and relative links per host.
+- `specify init` + one Spec Kit integration per host; Serena MCP (add-only).
+- Print next steps (`/pipeline-adapt mode=init`, `agentic-tool update`).
 - **Do not** copy full `core/` or `packs/` — catalog stays in tool package.
 
 ### Phase 2 — assets land with `apply` (after adapt)
@@ -150,10 +153,10 @@ After human confirms `pipeline.recommendation.json`, `apply` extracts:
 
 | Asset | Role |
 |-------|------|
-| `.agents/SKILL.md` (`agents-adapt`) | Already present from install |
+| `skills/pipeline-adapt` | Already present from install |
 | `skills/sdlc-orchestrator` | Phases, gates, lanes, templates |
 | `skills/spec-kit` | Spec-Driven Development backbone (`/speckit.*`) |
-| `skills/code-search` | semantic MCP → default tools → default; Dedupe Ticket |
+| `skills/code-search` | Serena → codesearch / mcp-codebase-search → default tools; Dedupe Ticket |
 | `skills/checkpoint` | Session memory in `_code_agent/` |
 | `agents/` (selected personas) | Only enabled agents; others archived |
 | `rules/` (DoR, DoD, human-review, spec-kit, code-search, beads + pack rules) | Universal + pack rules |
@@ -161,17 +164,17 @@ After human confirms `pipeline.recommendation.json`, `apply` extracts:
 
 ### Phase 3 — technology detection (skill, interactive)
 
-Owned by the adapt skill (`core/SKILL.md`), refined as follows:
+Owned by the adapt skill (`core/skills/pipeline-adapt/SKILL.md`), refined as follows:
 
-1. **mcp-codebase-search MCP first** (see `skills/code-search/SKILL.md`). If not indexed,
-   run ingest; use `list_files`, `get_codebase_stats`, `search_codebases`.
+1. **Serena MCP first** (see `skills/code-search/SKILL.md`): `list_dir`, `get_symbols_overview`;
+   alternates codesearch / mcp-codebase-search for semantic hits.
 3. **Filesystem fallback.** Signals from `registry.json` (`*.csproj`, `pubspec.yaml`,
    `PROJECT.md` Stack section, …).
 4. **Ask the human** when neither yields a confident match, or on conflicts.
-5. After apply: **`specify init . --integration <host>`** and seed `/speckit.constitution`
-   from `PROJECT.md` (adapt Step 4.5).
+5. Write values with `agentic-tool recommend …` (strict), then `agentic-tool update`; seed
+   `/speckit.constitution` from `PROJECT.md`.
 
-Detection is **re-runnable**: `Run .agents adapt --update` re-reads the graph and diffs the
+Detection is **re-runnable**: `/pipeline-adapt mode=update` re-reads the code and diffs the
 pack set against the manifest.
 
 ### Phase 4 — pack application
@@ -215,7 +218,6 @@ them silently.
   "signals": ["*.csproj", "Minimal API"],
   "rules": ["dotnet-code-style", "minimal-api-migration"],
   "skills": [],
-  "agent_overlays": ["developer"],
   "agents_extra": [],
   "archive": [],
   "hooks": [

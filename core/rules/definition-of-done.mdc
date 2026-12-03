@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Definition of Done (DoD)
 
-Before coordinator closes a task at Phase 10, verify:
+Before a task is closed at closeout, verify:
 
 - [ ] All acceptance criteria met; traceability matrix complete
 - [ ] Unit tests (and integration if required) green; `run-test-gate.ps1` PASS on full/fast lanes
@@ -16,4 +16,4 @@ Before coordinator closes a task at Phase 10, verify:
 - [ ] No secrets in diff; secret-scan passed (dev gate)
 - [ ] Human review approved (Phase 9)
 
-Template: `.cursor/skills/sdlc-orchestrator/templates/definition-of-done.md`
+Template: `templates/definition-of-done.md` in the `closeout-pr` module (infra agent folder)

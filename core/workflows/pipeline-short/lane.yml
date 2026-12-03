@@ -1,0 +1,13 @@
+lane: short
+workflow: pipeline-short
+when: "Small change, unit-testable only; no API, data, infra or auth change"
+cost_rank: 30
+risks_if_wrong: "No clarify, checklist, security or docs step; wider impact than expected ships after one batch test and the converge review only"
+delivers_code: true
+order: 30
+# estimates, not yet tuned from run metrics
+budgets:
+  orchestrator_tokens: 40000
+  brief_tokens: 1200
+  handoff_tokens: 1000
+  artifact_lines: { spec: 100, plan: 150, tasks: 100, code: 300 }

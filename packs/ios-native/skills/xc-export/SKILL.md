@@ -43,7 +43,7 @@ Also confirm:
 ## Command
 
 ```powershell
-$Export = '.cursor/skills/xc-export/scripts/xc-export.ps1'
+$Export = '.agents/skills/xc-export/scripts/xc-export.ps1'
 
 # TestFlight / App Store
 pwsh $Export -Method app-store-connect -Scheme MyApp

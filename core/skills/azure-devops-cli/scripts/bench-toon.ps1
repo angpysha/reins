@@ -22,7 +22,7 @@ function Bench {
     Write-Output "$Name : $err"
 }
 
-$samples = Join-Path $PSScriptRoot '../catalog/samples'
+$samples = @((Join-Path $PSScriptRoot 'catalog/samples'), (Join-Path $PSScriptRoot '../catalog/samples')) | Where-Object { Test-Path $_ } | Select-Object -First 1
 Bench 'shaped-10-pr' (Get-Content (Join-Path $samples 'pr-list-shaped.json') -Raw)
 Bench 'raw-10-pr' (Get-Content (Join-Path $samples 'pr-list-raw.json') -Raw)
 Bench 'pipeline-2-runs' '[{"id":101,"state":"completed","result":"succeeded","sourceBranch":"refs/heads/main","finishedDate":"2026-06-10T12:00:00Z","url":"https://dev.azure.com/o/p/_build/results?buildId=101"},{"id":102,"state":"completed","result":"failed","sourceBranch":"refs/heads/feature/x","finishedDate":"2026-06-10T11:00:00Z","url":"https://dev.azure.com/o/p/_build/results?buildId=102"}]'

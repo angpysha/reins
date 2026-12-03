@@ -29,7 +29,7 @@ Deterministic **lint + format** for Swift, combining:
 From repo root (PowerShell Core):
 
 ```powershell
-$Lint = '.cursor/skills/swift-lint/scripts/swift-lint.ps1'
+$Lint = '.agents/skills/swift-lint/scripts/swift-lint.ps1'
 
 pwsh $Lint -Mode format        # swift-format in place + SwiftLint --fix (autocorrect)
 pwsh $Lint -Mode lint          # check only; non-zero exit on any violation (CI gate)
@@ -54,14 +54,14 @@ The script prefers `swift format` (toolchain) and falls back to a standalone
   Copy them to the repo root on first setup:
 
 ```powershell
-Copy-Item .cursor/skills/swift-lint/templates/.swiftlint.yml .
-Copy-Item .cursor/skills/swift-lint/templates/.swift-format.json .
+Copy-Item .agents/skills/swift-lint/templates/.swiftlint.yml .
+Copy-Item .agents/skills/swift-lint/templates/.swift-format.json .
 ```
 
 ## Azure Pipelines
 
 ```yaml
-- pwsh: .cursor/skills/swift-lint/scripts/swift-lint.ps1 -Mode check
+- pwsh: .agents/skills/swift-lint/scripts/swift-lint.ps1 -Mode check
   displayName: Swift lint + format check
 ```
 

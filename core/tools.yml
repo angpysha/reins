@@ -1,0 +1,161 @@
+# Tool requirements (spec 014 FR-066, FR-067, FR-074). Data only: no tool is hard-coded in source.
+# Consumed by `agentic-tool tools check` and `verify`. Packs and the project may override
+# a tool by repeating its `id` in `packs/<p>/tools.yml` or `.agents/tools.yml` (project > pack > core).
+#
+# Per tool:
+#   id            unique tool id (also the id in .agents/tools.status.json)
+#   kind          spec-kit-cli | tracker-cli | code-search | host-cli | script-runtime
+#   layer         code_search layer for kind code-search: map | query | structural | fallback | semantic
+#   need          { default: required|optional, rules: [ { lane?, role?, work_kind?, need } ] }
+#                 `lane` and `role` accept a string or a list. The first rule whose present keys
+#                 all match wins; otherwise `default` applies.
+#   applies_if    optional manifest condition "<manifest.path>=<value>"; the tool is skipped
+#                 (status not reported) when the condition does not hold
+#   platforms     OS ids the provider ships a build for. Supported OS ids: windows-x64,
+#                 linux-x64, macos-arm64. A tool whose list lacks the current OS reports
+#                 not_available_on_os (distinct from not_installed).
+#   version       { argv: [...], regex: "<one capture group>" }   (argv list, never a POSIX shell)
+#   version_range optional, e.g. ">=0.15.1"; outside it the status is version_out_of_range
+#   probe         { argv: [...], expect_exit: 0 }  a real trivial call, or { builtin: <name> }
+#                 builtin names: always_ok | map_status
+#   probe_by_host optional { <host>: { argv, expect_exit } } replacing `probe` per host adapter
+#   fix           { <os-id>: "<command or instruction>" }, shown when the tool is not installed
+version: 1
+freshness_minutes: 60
+supported_platforms: [windows-x64, linux-x64, macos-arm64]
+
+tools:
+  - id: specify
+    kind: spec-kit-cli
+    need: { default: required }
+    platforms: [windows-x64, linux-x64, macos-arm64]
+    version: { argv: [specify, --version], regex: '(\d+\.\d+\.\d+)' }
+    version_range: ">=0.15.1"
+    # `specify version` works in any directory; `specify workflow list` exits 1 outside an initialized
+    # project, which is Spec Kit readiness (verify-pipeline.ps1), not tool health. Verified 0.16.4 macOS.
+    probe: { argv: [specify, version], expect_exit: 0 }
+    fix:
+      windows-x64: "uv tool install specify-cli --from git+https://github.com/github/spec-kit.git"
+      linux-x64: "uv tool install specify-cli --from git+https://github.com/github/spec-kit.git"
+      macos-arm64: "uv tool install specify-cli --from git+https://github.com/github/spec-kit.git"
+
+  - id: br
+    kind: tracker-cli
+    applies_if: "tracker.type=beads"
+    need: { default: required }
+    platforms: [windows-x64, linux-x64, macos-arm64]
+    version: { argv: [br, --version], regex: '(\d+\.\d+\.\d+)' }
+    # Read-only real call, no workspace needed (verified br 0.2.10 macOS).
+    probe: { argv: [br, capabilities, --json], expect_exit: 0 }
+    fix:
+      windows-x64: "Install beads_rust so that `br` is on PATH (see core/rules/beads.mdc); never the legacy `bd`"
+      linux-x64: "Install beads_rust so that `br` is on PATH (see core/rules/beads.mdc); never the legacy `bd`"
+      macos-arm64: "Install beads_rust so that `br` is on PATH (see core/rules/beads.mdc); never the legacy `bd`"
+
+  - id: pwsh
+    kind: script-runtime
+    need: { default: required }
+    platforms: [windows-x64, linux-x64, macos-arm64]
+    version: { argv: [pwsh, --version], regex: '(\d+\.\d+\.\d+)' }
+    version_range: ">=7.0.0"
+    probe: { argv: [pwsh, -NoProfile, -Command, "exit 0"], expect_exit: 0 }
+    fix:
+      windows-x64: "winget install --id Microsoft.PowerShell"
+      linux-x64: "See https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell-on-linux"
+      macos-arm64: "brew install powershell"
+
+  # Host adapter CLI (FR-066). Optional until increment B dispatches through it.
+  - id: host-cli
+    kind: host-cli
+    need: { default: optional }
+    platforms: [windows-x64, linux-x64, macos-arm64]
+    # Host from manifest `host`; a host with no entry here is not checked. Both verified on macOS
+    # (claude 2.1.207, cursor-agent 2026.03.30 — not semver, so no version_range).
+    probe_by_host:
+      claude: { argv: [claude, --version], expect_exit: 0 }
+      cursor: { argv: [cursor-agent, --version], expect_exit: 0 }
+    fix:
+      windows-x64: "Install the CLI of the configured host adapter (claude or cursor-agent)"
+      linux-x64: "Install the CLI of the configured host adapter (claude or cursor-agent)"
+      macos-arm64: "Install the CLI of the configured host adapter (claude or cursor-agent)"
+
+  # code_search layers (manifest `code_search`). Default providers per spec 014 FR-058.
+  - id: serena
+    kind: code-search
+    layer: query
+    need:
+      default: optional
+      rules:
+        - { lane: [full, fast], work_kind: fix, need: required }
+    platforms: [windows-x64, linux-x64, macos-arm64]
+    # "Serena 1.7.0"; `tools list` loads the tool registry without starting a language server (verified macOS).
+    version: { argv: [serena, --version], regex: '(\d+\.\d+\.\d+)' }
+    probe: { argv: [serena, tools, list], expect_exit: 0 }
+    fix:
+      windows-x64: "uv tool install -p 3.13 serena-agent"
+      linux-x64: "uv tool install -p 3.13 serena-agent"
+      macos-arm64: "uv tool install -p 3.13 serena-agent"
+
+  - id: map-provider
+    kind: code-search
+    layer: map
+    need: { default: optional }
+    platforms: [windows-x64, linux-x64, macos-arm64]
+    # Until increment E ships `agentic-tool map build`, map_status always reports not_installed.
+    probe: { builtin: map_status }
+    fix:
+      windows-x64: "agentic-tool map build"
+      linux-x64: "agentic-tool map build"
+      macos-arm64: "agentic-tool map build"
+
+  - id: ast-grep
+    kind: code-search
+    layer: structural
+    need: { default: optional }
+    platforms: [windows-x64, linux-x64, macos-arm64]
+    # UNVERIFIED: ast-grep was not installed on the machine that wrote these probes.
+    version: { argv: [ast-grep, --version], regex: '(\d+\.\d+\.\d+)' }
+    probe: { argv: [ast-grep, --version], expect_exit: 0 }
+    fix:
+      windows-x64: "npm install -g @ast-grep/cli"
+      linux-x64: "npm install -g @ast-grep/cli"
+      macos-arm64: "brew install ast-grep"
+
+  - id: host-search
+    kind: code-search
+    layer: fallback
+    need: { default: required }
+    platforms: [windows-x64, linux-x64, macos-arm64]
+    probe: { builtin: always_ok }
+    fix:
+      windows-x64: "Built into the host (Grep, Glob, Read); nothing to install"
+      linux-x64: "Built into the host (Grep, Glob, Read); nothing to install"
+      macos-arm64: "Built into the host (Grep, Glob, Read); nothing to install"
+
+  - id: codesearch
+    kind: code-search
+    layer: semantic
+    need: { default: optional }
+    platforms: [windows-x64, linux-x64, macos-arm64]
+    # "codesearch 1.7.9+1". `doctor` checks install and index health; it exits 1 when the project has no
+    # .codesearch.db yet (run `codesearch index`) and looks in parent directories (verified macOS).
+    version: { argv: [codesearch, --version], regex: 'codesearch v?(\d+\.\d+\.\d+)' }
+    probe: { argv: [codesearch, -q, doctor], expect_exit: 0 }
+    fix:
+      windows-x64: "pwsh .agents/skills/codesearch-install/scripts/install-codesearch.ps1"
+      linux-x64: "pwsh .agents/skills/codesearch-install/scripts/install-codesearch.ps1"
+      macos-arm64: "pwsh .agents/skills/codesearch-install/scripts/install-codesearch.ps1"
+
+  - id: mcp-codebase-search
+    kind: code-search
+    layer: semantic
+    need: { default: optional }
+    platforms: [windows-x64, linux-x64, macos-arm64]
+    # `mcp-codebase-search` is a stdio MCP server (prints nothing for --help/--version). The package's
+    # CLI `mcp-codebase-ingest` answers --help; its --version prints a fixed 0.1.0, so no version line.
+    # Verified @teknologika/mcp-codebase-search 0.1.19 macOS.
+    probe: { argv: [mcp-codebase-ingest, --help], expect_exit: 0 }
+    fix:
+      windows-x64: "npm install -g @teknologika/mcp-codebase-search"
+      linux-x64: "npm install -g @teknologika/mcp-codebase-search"
+      macos-arm64: "npm install -g @teknologika/mcp-codebase-search"
