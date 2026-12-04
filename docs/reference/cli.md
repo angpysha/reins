@@ -13,7 +13,7 @@ Same text as the CLI: `agentic-tool help <command>` (or `agentic-tool <command> 
 | [`apply`](#apply) | Extract the recommended catalog assets into .agents/ and merge the manifest (update runs this for you). |
 | [`sync`](#sync) | Link .agents/ skills/agents/rules into IDE folders (one relative symlink per entry). |
 | [`verify`](#verify) | Check lane/role registries, role tiers, the agent step type, step-id and control-flow rules, footprint caps, tool requirements, then structure, gates, pack skills, host links, Spec Kit and catalog version. |
-| [`dashboard`](#dashboard) | Multi-workspace hub: registry, workspace detail, sessions, workflow resume. |
+| [`dashboard`](#dashboard) | Multi-workspace hub, read-only: registry, workspace detail, sessions with run status, steps, gates and secret events. |
 | [`speckit-packages`](#speckit-packages) | Install/update Spec Kit presets/extensions from speckit-tools/packages.yml (merge-only). |
 | [`lanes`](#lanes) | List the resolved lanes (core, packs, project) with proposal-card data; reads .agents/registry.json. |
 | [`tools`](#tools) | Check required/optional tools (presence, version, health probe) from core/tools.yml; writes .agents/tools.status.json. |
@@ -327,21 +327,21 @@ agentic-tool verify --target "$GITHUB_WORKSPACE"
 
 ## dashboard
 
-Multi-workspace hub: registry, workspace detail, sessions, workflow resume.
+Multi-workspace hub, read-only: registry, workspace detail, sessions with run status, steps, gates and secret events.
 
 ```text
 agentic-tool dashboard [--target DIR] [--port N] [--register PATH] [--smoke] [--generate-only] [--serve]
-                       [--detail DIR] [--resume-run ID] [--resume-input key=value]
+                       [--detail DIR]
 ```
 
 | Option | Meaning |
 |--------|---------|
 | `--register PATH` | add a workspace to ~/.agentic-pipeline/workspace-registry.json |
-| `--serve / --port N` | host the dashboard locally (default port 8765) |
-| `--generate-only` | write HTML only |
+| `--serve / --port N` | host the dashboard locally on 127.0.0.1 (default port 8765) |
+| `--generate-only` | write HTML only (.session-ui/ in the target) |
 | `--smoke` | quick registry + Spec Kit readiness check |
 | `--detail DIR` | one workspace in detail |
-| `--resume-run ID / --resume-input k=v` | resume a paused Spec Kit workflow run |
+| `read-only` | the dashboard never resumes a run, never supplies a gate verdict and writes no session file or per-user state; run data comes from agentic-tool runs --snapshot. A gate is answered by the human in the host chat with the gate word; the run is advanced by agentic-tool step next <session>. The removed --resume-run/--resume-input exit 1 with that pointer |
 
 **Examples**
 
@@ -369,10 +369,10 @@ Health check all workspaces:
 agentic-tool dashboard --smoke
 ```
 
-Resume a workflow run after spec review:
+One workspace with its sessions, then continue a run:
 
 ```bash
-agentic-tool dashboard --resume-run 20261012-abc --resume-input spec_verdict=approve
+agentic-tool dashboard --detail ~/src/shop-api --generate-only   # then: agentic-tool step next <session>
 ```
 
 ## speckit-packages
@@ -537,12 +537,14 @@ Tracking board of a session's agent runs (state, attempt, age); a run past its s
 ```text
 agentic-tool runs <session> [--target DIR] [--json]
 agentic-tool runs <session> --report [--target DIR]
+agentic-tool runs --snapshot [<session>] [--target DIR]
 ```
 
 | Option | Meaning |
 |--------|---------|
 | `--target DIR` | target repository (default: current directory) |
 | `--json` | print the board as JSON instead of TOON |
+| `--snapshot` | read-only JSON of every session (or the one named) for the dashboard: run status, open cards, steps with state, attempts and duration, gates with state and verdict source, secret events (rule, file and line only), report.md present; takes no session lock, never persists stale, writes nothing |
 | `--report` | write _code_agent/<session>/report.md instead: Mermaid flowchart, est. tokens per step against budget, one table, session events (no prose) |
 
 **Examples**
@@ -563,6 +565,12 @@ Machine-readable, another repo:
 
 ```bash
 agentic-tool runs 20261117-checkout --target ~/src/shop-api --json
+```
+
+Read-only snapshot of all sessions (what the dashboard shows):
+
+```bash
+agentic-tool runs --snapshot
 ```
 
 ## step

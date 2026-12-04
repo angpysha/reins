@@ -137,23 +137,23 @@ let commands: CommandHelp list =
             "After fixing or reinstalling a tool: probe everything again", "agentic-tool tools check --no-cache" ] }
 
       { Name = "dashboard"
-        Summary = "Multi-workspace hub: registry, workspace detail, sessions, workflow resume."
+        Summary = "Multi-workspace hub, read-only: registry, workspace detail, sessions with run status, steps, gates and secret events."
         Usage =
           [ "agentic-tool dashboard [--target DIR] [--port N] [--register PATH] [--smoke] [--generate-only] [--serve]"
-            "                       [--detail DIR] [--resume-run ID] [--resume-input key=value]" ]
+            "                       [--detail DIR]" ]
         Options =
           [ "--register PATH", "add a workspace to ~/.agentic-pipeline/workspace-registry.json"
-            "--serve / --port N", "host the dashboard locally (default port 8765)"
-            "--generate-only", "write HTML only"
+            "--serve / --port N", "host the dashboard locally on 127.0.0.1 (default port 8765)"
+            "--generate-only", "write HTML only (.session-ui/ in the target)"
             "--smoke", "quick registry + Spec Kit readiness check"
             "--detail DIR", "one workspace in detail"
-            "--resume-run ID / --resume-input k=v", "resume a paused Spec Kit workflow run" ]
+            "read-only", "the dashboard never resumes a run, never supplies a gate verdict and writes no session file or per-user state; run data comes from agentic-tool runs --snapshot. A gate is answered by the human in the host chat with the gate word; the run is advanced by agentic-tool step next <session>. The removed --resume-run/--resume-input exit 1 with that pointer" ]
         Examples =
           [ "Open the hub", "agentic-tool dashboard"
             "Serve on another port", "agentic-tool dashboard --serve --port 9000"
             "Register another repo", "agentic-tool dashboard --register ~/src/shop-api"
             "Health check all workspaces", "agentic-tool dashboard --smoke"
-            "Resume a workflow run after spec review", "agentic-tool dashboard --resume-run 20261012-abc --resume-input spec_verdict=approve" ] }
+            "One workspace with its sessions, then continue a run", "agentic-tool dashboard --detail ~/src/shop-api --generate-only   # then: agentic-tool step next <session>" ] }
 
       { Name = "speckit-packages"
         Summary = "Install/update Spec Kit presets/extensions from speckit-tools/packages.yml (merge-only)."
@@ -195,15 +195,18 @@ let commands: CommandHelp list =
         Summary = "Tracking board of a session's agent runs (state, attempt, age); a run past its stale limit is shown and persisted as stale."
         Usage =
           [ "agentic-tool runs <session> [--target DIR] [--json]"
-            "agentic-tool runs <session> --report [--target DIR]" ]
+            "agentic-tool runs <session> --report [--target DIR]"
+            "agentic-tool runs --snapshot [<session>] [--target DIR]" ]
         Options =
           [ targetOpt
             "--json", "print the board as JSON instead of TOON"
+            "--snapshot", "read-only JSON of every session (or the one named) for the dashboard: run status, open cards, steps with state, attempts and duration, gates with state and verdict source, secret events (rule, file and line only), report.md present; takes no session lock, never persists stale, writes nothing"
             "--report", "write _code_agent/<session>/report.md instead: Mermaid flowchart, est. tokens per step against budget, one table, session events (no prose)" ]
         Examples =
           [ "Board of one session (resume point for a fresh orchestrator)", "agentic-tool runs 20261117-checkout"
             "Write the run report", "agentic-tool runs 20261117-checkout --report"
-            "Machine-readable, another repo", "agentic-tool runs 20261117-checkout --target ~/src/shop-api --json" ] }
+            "Machine-readable, another repo", "agentic-tool runs 20261117-checkout --target ~/src/shop-api --json"
+            "Read-only snapshot of all sessions (what the dashboard shows)", "agentic-tool runs --snapshot" ] }
 
       { Name = "step"
         Summary = "Drive the confirmed lane's Spec Kit workflow: next hands out step cards, done takes a handoff or gate verdict, override waives one failed tool for one run, close ends a session; every result ends with a next: line."

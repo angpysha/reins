@@ -19,6 +19,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib/SafeIO.ps1')   # every write goes through the path-safety helpers
+. (Join-Path $PSScriptRoot 'lib/RunView.ps1')  # read-only run snapshot (agentic-tool runs --snapshot); never resumes a run
 
 function Find-RepoRoot {
     param([string]$Start)
@@ -202,7 +203,14 @@ function Get-SessionDetail {
         events_truncated  = $false
         events            = @()
         usage_note        = 'Usage / tokens unavailable (epic 006 not required for this UI).'
+        run               = $null
+        run_error         = $null
     }
+
+    # Run status, steps, gates and secret events of the agent-step model (read-only snapshot; '—' when absent).
+    $snap = Get-RunSnapshot -Root $RepoRoot -Session $SessionId
+    if ($snap.ok -and $snap.sessions.ContainsKey($SessionId)) { $detail.run = $snap.sessions[$SessionId] }
+    else { $detail.run_error = $snap.error }
 
     $statePath = Join-Path $dir 'state.json'
     if (Test-Path $statePath) {
@@ -286,6 +294,15 @@ function Get-SessionDetail {
             if ([string]::IsNullOrWhiteSpace($line)) { continue }
             try {
                 $obj = $line | ConvertFrom-Json -ErrorAction Stop
+                if ([string]$obj.type -like 'secret_*' -and $obj.payload) {
+                    # Secret events: rule ids, files and lines only (spec 019); any other field is dropped.
+                    $p = [ordered]@{}
+                    foreach ($k in @('key', 'tool', 'rule', 'reason')) { if ($null -ne $obj.payload.$k) { $p[$k] = [string]$obj.payload.$k } }
+                    if ($obj.payload.findings) {
+                        $p['findings'] = @($obj.payload.findings | ForEach-Object { [ordered]@{ file = [string]$_.file; line = $_.line; rule = [string]$_.rule } })
+                    }
+                    $obj = [pscustomobject][ordered]@{ at = $obj.at; type = [string]$obj.type; agent = $obj.agent; payload = [pscustomobject]$p }
+                }
                 $ev.Add((Get-RedactedObject $obj))
             } catch {
                 $ev.Add([pscustomobject]@{ raw = [string]$line; parse_error = $true })
@@ -883,8 +900,16 @@ function Write-DetailHtml {
     <a href="#lane">Lane</a>
     <a href="#agent">Agent handoff</a>
     <a href="#steps">Steps</a>
+    <a href="#run">Run</a>
     <a href="#events">Events</a>
   </nav>
+
+  <section class="panel" id="run">
+    <div class="panel-head"><h2>Run (agent steps)</h2><span class="meta">agentic-tool runs --snapshot</span></div>
+    <div class="panel-body">
+      $(New-RunViewHtml -Snap $Detail.run -SessionName $Detail.id -SessionDir $Detail.path -SnapshotError ([string]$Detail.run_error))
+    </div>
+  </section>
 
   <section class="panel" id="overview">
     <div class="panel-head"><h2>Overview</h2></div>
@@ -1002,7 +1027,7 @@ function Invoke-Smoke {
     $html = Write-DetailHtml -Detail $detail
     if ($html -notmatch 'Usage / tokens unavailable') { throw 'detail missing usage placeholder' }
     if ($html -notmatch [regex]::Escape($target.id)) { throw 'detail missing session id' }
-    foreach ($section in @('overview', 'spec-kit', 'lane', 'agent', 'steps', 'events')) {
+    foreach ($section in @('overview', 'spec-kit', 'lane', 'agent', 'steps', 'run', 'events')) {
         if ($html -notmatch "id=`"$section`"") { throw "detail missing section #$section" }
     }
     if ($html -notmatch 'breadcrumbs') { throw 'detail missing breadcrumbs' }

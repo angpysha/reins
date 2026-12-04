@@ -301,4 +301,5 @@ Rules:
 ## Supersedes
 
 - `specs/009-pipeline-flow-refresh/contracts/lane-workflow-packages.md` "Driver" (the coordinator runs `specify workflow run|resume`) → `step next/done`. Safety rule 3 ("`command` steps are the sole `/speckit.*` runners") → the dispatched agent is the sole runner.
-- `specs/009-pipeline-flow-refresh/contracts/session-workflow-twin.md` rules 1–2: the twin is written by `step next/done` rather than by the coordinator through `checkpoint workflow-set/sync`. Those verbs stay for legacy and dashboard use.
+- `specs/009-pipeline-flow-refresh/contracts/session-workflow-twin.md` rules 1–2: the twin is written by `step next/done` rather than by the coordinator through `checkpoint workflow-set/sync`. Those verbs stay for legacy use. The dashboard no longer writes the twin and never resumes a run: it is read-only and shows `agentic-tool runs --snapshot` (see run-tracking.md "Read-only snapshot and dashboard").
+- `specs/009-pipeline-flow-refresh/contracts/dashboard-cli.md` resume (`dashboard --resume-run/--resume-input`, the `/resume` route and form): removed. A gate is answered by the human in the host chat with the gate word; the run is advanced by `agentic-tool step next <session>`.

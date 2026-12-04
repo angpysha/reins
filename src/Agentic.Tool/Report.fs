@@ -293,12 +293,33 @@ let sessionEventTypes =
 
 let private isSessionEvent (e: JournalEvent) : bool = sessionEventTypes.Contains(e.Type) || isBudgetEvent e
 
+/// Payload fields a secret event may show (spec 019: rule ids, files and lines only). Any other field, also one added
+/// to events.jsonl by hand, is left out of the report so a value can never be printed.
+let private secretFields = set [ "key"; "tool"; "rule"; "reason" ]
+
+let private findingText (n: JsonNode | null) : string option =
+    match n with
+    | :? JsonObject as f ->
+        let get (k: string) = nodeText f[k] |> Option.defaultValue "?"
+        let commit = match nodeText f["commit"] with Some c -> $", in commit {c}" | None -> ""
+        let file, line, rule = get "file", get "line", get "rule"
+        Some $"{file}:{line} ({rule}{commit})"
+    | _ -> None
+
 let private eventLine (e: JournalEvent) : string =
+    let isSecret = e.Type.StartsWith("secret_")
     let fields =
         [ for KeyValue(k, v) in e.Payload |> Seq.toList do
-              match nodeText v with
-              | Some t -> yield $"{k}={t.Replace('\n', ' ').Replace('\r', ' ')}"
-              | None -> () ]
+              if isSecret && k = "findings" then
+                  match v with
+                  | :? JsonArray as a -> yield "findings=" + String.Join("; ", a |> Seq.choose findingText)
+                  | _ -> ()
+              elif isSecret && not (secretFields.Contains k) then
+                  ()
+              else
+                  match nodeText v with
+                  | Some t -> yield $"{k}={t.Replace('\n', ' ').Replace('\r', ' ')}"
+                  | None -> () ]
     let detail = if fields.IsEmpty then "" else " " + String.Join(" ", fields)
     $"- {e.At} `{e.Type}`{detail}"
 

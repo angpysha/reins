@@ -6,24 +6,28 @@
 #   pwsh ./scripts/dashboard.ps1 -GenerateOnly
 #   pwsh ./scripts/dashboard.ps1 -Serve
 #   pwsh ./scripts/dashboard.ps1 -Detail /path/to/workspace
-#   pwsh ./scripts/dashboard.ps1 -ResumeRun <run_id> -Detail <workspace> [-ResumeInput key=value]
 #
 # Registry: ~/.agentic-pipeline/workspace-registry.json (or AGENTIC_PIPELINE_HOME / XDG)
-# Default (no -Smoke/-Serve/-GenerateOnly/-Detail/-ResumeRun): GenerateOnly (non-blocking).
+# Default (no -Smoke/-Serve/-GenerateOnly/-Detail): GenerateOnly (non-blocking).
+#
+# Read-only with respect to runs (spec 014): no route, form or flag resumes an engine run or supplies a gate verdict,
+# and no session file or per-user state is written (the only writes are the HTML pages under .session-ui/). Run data
+# comes from `agentic-tool runs --snapshot` (lib/RunView.ps1). A gate is answered by the human in the host chat with
+# the gate word; the run is advanced by `agentic-tool step next <session>`.
 
+[CmdletBinding()]   # an unknown parameter (e.g. the removed resume parameters) is an error, not ignored
 param(
     [string]$RepoRoot = '',
     [int]$Port = 8765,
     [switch]$GenerateOnly,
     [switch]$Smoke,
     [switch]$Serve,
-    [string]$Detail = '',
-    [string]$ResumeRun = '',
-    [string]$ResumeInput = 'spec_verdict=approve'
+    [string]$Detail = ''
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib/SafeIO.ps1')   # every write goes through the path-safety helpers
+. (Join-Path $PSScriptRoot 'lib/RunView.ps1')  # read-only run snapshot (agentic-tool runs --snapshot)
 
 function Get-RegistryPath {
     if ($env:AGENTIC_PIPELINE_HOME) { return (Join-Path $env:AGENTIC_PIPELINE_HOME 'workspace-registry.json') }
@@ -80,29 +84,24 @@ function Get-SpecKitRunState {
     try { return (Get-Content $statePath -Raw | ConvertFrom-Json) } catch { return $null }
 }
 
-function Sync-SessionWorkflowTwin {
+function Get-SessionWorkflowTwin {
+    # Read only: the session twin (state.json `workflow`) with the engine's own status next to it. Nothing is written:
+    # the twin is written only by `agentic-tool step next` / `step done`.
     param([string]$Root, [string]$SessionDir)
     $statePath = Join-Path $SessionDir 'state.json'
-    if (-not (Test-Path $statePath)) { return $null }
+    if (-not (Test-Path -LiteralPath $statePath)) { return $null }
     try {
-        $st = Get-Content $statePath -Raw | ConvertFrom-Json
-        if (-not $st.workflow -or -not $st.workflow.run_id) { return $st.workflow }
-        $run = Get-SpecKitRunState -Root $Root -RunId ([string]$st.workflow.run_id)
-        if (-not $run) { return $st.workflow }
-        $newStatus = if ($run.status) { [string]$run.status } else { [string]$st.workflow.status }
-        $step = if ($run.current_step_id) { [string]$run.current_step_id } else { $null }
-        # Rewrite twin status from Spec Kit authority
-        $obj = Get-Content $statePath -Raw | ConvertFrom-Json
-        if (-not $obj.workflow) { $obj | Add-Member -NotePropertyName workflow -NotePropertyValue ([pscustomobject]@{}) }
-        $wf = [ordered]@{
-            id = if ($obj.workflow.id) { [string]$obj.workflow.id } elseif ($run.workflow_id) { [string]$run.workflow_id } else { '' }
-            run_id = [string]$st.workflow.run_id
-            status = $newStatus
+        $st = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+        if (-not $st.workflow) { return $null }
+        $runId = if ($st.workflow.run_id) { [string]$st.workflow.run_id } else { '' }
+        $run = if ($runId -match '^[A-Za-z0-9_][A-Za-z0-9_.-]*$') { Get-SpecKitRunState -Root $Root -RunId $runId } else { $null }
+        return [pscustomobject]@{
+            id = if ($st.workflow.id) { [string]$st.workflow.id } else { '' }
+            run_id = $runId
+            status = if ($st.workflow.status) { [string]$st.workflow.status } else { '' }
+            engine_status = if ($run -and $run.status) { [string]$run.status } else { '' }
+            step = if ($run -and $run.current_step_id) { [string]$run.current_step_id } elseif ($st.workflow.step) { [string]$st.workflow.step } else { '' }
         }
-        if ($step) { $wf.step = $step }
-        $obj.workflow = [pscustomobject]$wf
-        Write-SafeText -ProjectRoot $Root -Path $statePath -Value ($obj | ConvertTo-Json -Depth 12)
-        return $obj.workflow
     } catch {
         return $null
     }
@@ -113,13 +112,17 @@ function Get-WorkspaceSessions {
     $codeAgent = Join-Path $Root '_code_agent'
     $list = @()
     if (-not (Test-Path $codeAgent)) { return $list }
-    Get-ChildItem $codeAgent -Directory -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | ForEach-Object {
-        $wf = Sync-SessionWorkflowTwin -Root $Root -SessionDir $_.FullName
+    $snap = Get-RunSnapshot -Root $Root
+    Get-ChildItem $codeAgent -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^\.' } | Sort-Object LastWriteTime -Descending | ForEach-Object {
+        $wf = Get-SessionWorkflowTwin -Root $Root -SessionDir $_.FullName
+        $run = if ($snap.ok -and $snap.sessions.ContainsKey($_.Name)) { $snap.sessions[$_.Name] } else { $null }
         $list += [pscustomobject]@{
             name = $_.Name
             path = $_.FullName
             updated = $_.LastWriteTime.ToString('yyyy-MM-dd HH:mm')
             workflow = $wf
+            run = $run
+            run_error = $snap.error
         }
     }
     return $list
@@ -160,6 +163,7 @@ function Get-WorkspaceSummary {
         agents = @()
         packs = @()
         sessions = @()
+        run_summary = '—'
     }
     if (-not (Test-Path $Path)) { return [pscustomobject]$row }
     $row.status = 'present'
@@ -191,6 +195,8 @@ function Get-WorkspaceSummary {
     }
     $sessions = @(Get-WorkspaceSessions -Root $Path)
     $row.sessions = $sessions
+    $active = $sessions | Where-Object { $_.run -and $_.run.status -and $_.run.status -ne 'none' } | Select-Object -First 1
+    if ($active) { $row.run_summary = Get-RunSummaryText $active.run }
     $withWf = $sessions | Where-Object { $_.workflow -and $_.workflow.run_id } | Select-Object -First 1
     if ($withWf) {
         $row.workflow = [pscustomobject]@{
@@ -206,82 +212,48 @@ function Get-WorkspaceSummary {
     return [pscustomobject]$row
 }
 
-function Invoke-WorkflowResume {
-    # Not $Input / $args: both are PowerShell automatic variables.
-    param([string]$Root, [string]$RunId, [string]$ResumeInput)
-    $specify = Get-Command specify -ErrorAction SilentlyContinue
-    if (-not $specify) {
-        Write-Error "specify CLI not found (cli_missing)"
-        return 2
-    }
-    $specifyArgs = @('workflow', 'resume', $RunId, '--json')
-    if (-not [string]::IsNullOrWhiteSpace($ResumeInput)) {
-        $specifyArgs += @('-i', $ResumeInput)
-    }
-    Push-Location $Root
-    try {
-        Write-Host "Running: specify $($specifyArgs -join ' ') @ $Root"
-        & specify @specifyArgs
-        $code = $LASTEXITCODE
-    } finally {
-        Pop-Location
-    }
-    # Refresh twins for all sessions pointing at this run
-    Get-ChildItem (Join-Path $Root '_code_agent') -Directory -ErrorAction SilentlyContinue | ForEach-Object {
-        Sync-SessionWorkflowTwin -Root $Root -SessionDir $_.FullName | Out-Null
-    }
-    return $code
-}
-
 function ConvertTo-SafeHtml {
     param($Value)
     return [System.Net.WebUtility]::HtmlEncode([string]$Value)
 }
 
-function New-ResumeBlockHtml {
-    param($Workflow, [string]$WorkspacePath)
+function New-WorkflowBlockHtml {
+    # Read-only summary of the lane workflow run and how the run continues. No form, no link that changes state.
+    param($Workflow, [string]$RunSummary)
     if (-not $Workflow -or -not $Workflow.run_id) {
-        return '<p class="meta">No active lane workflow run.</p>'
+        return "<p class=`"meta`">No lane workflow run. Run: $(ConvertTo-SafeHtml $RunSummary)</p>"
     }
-    $rid = ConvertTo-SafeHtml $Workflow.run_id
-    $status = [string]$Workflow.status
-    $canResume = $status -in @('paused', 'failed', 'waiting', 'gate')
-    $encPath = [uri]::EscapeDataString($WorkspacePath)
-    $cmd = "specify workflow resume $rid -i spec_verdict=approve --json"
-    $html = @"
+    $engine = if ($Workflow.engine_status) { " · engine: <strong>$(ConvertTo-SafeHtml $Workflow.engine_status)</strong>" } else { '' }
+    return @"
 <div class="card">
   <h3>Lane workflow</h3>
-  <p><code>$(ConvertTo-SafeHtml $Workflow.id)</code> · run <code>$rid</code> · <strong>$(ConvertTo-SafeHtml $status)</strong>
+  <p><code>$(ConvertTo-SafeHtml $Workflow.id)</code> · run <code>$(ConvertTo-SafeHtml $Workflow.run_id)</code> · twin: <strong>$(ConvertTo-SafeHtml $Workflow.status)</strong>$engine
   $(if ($Workflow.step) { "· step <code>$(ConvertTo-SafeHtml $Workflow.step)</code>" } else { '' })
   $(if ($Workflow.session) { "· session <code>$(ConvertTo-SafeHtml $Workflow.session)</code>" } else { '' })</p>
-  <p class="meta">CLI: <code>$(ConvertTo-SafeHtml $cmd)</code></p>
+  <p>Run: $(ConvertTo-SafeHtml $RunSummary)</p>
+  <p class="meta">Read-only. A gate is answered by the human in the host chat with the gate word; the run is advanced by <code>agentic-tool step next &lt;session&gt;</code>.</p>
+</div>
 "@
-    if ($canResume) {
-        $html += @"
-  <form method="get" action="/resume">
-    <input type="hidden" name="path" value="$(ConvertTo-SafeHtml $WorkspacePath)"/>
-    <input type="hidden" name="run_id" value="$rid"/>
-    <label>Input <input name="input" value="spec_verdict=approve" size="40"/></label>
-    <button type="submit">Resume run</button>
-  </form>
-  <p class="meta">Or open: <a href="/resume?path=$encPath&amp;run_id=$rid&amp;input=spec_verdict%3Dapprove"><code>/resume</code></a></p>
-"@
-    }
-    $html += '</div>'
-    return $html
 }
 
 function New-DetailHtml {
     param($Summary)
     $sessRows = ($Summary.sessions | ForEach-Object {
         $wf = if ($_.workflow) { "$($_.workflow.id) /$($_.workflow.run_id) ($($_.workflow.status))" } else { '—' }
-        "<tr><td><code>$(ConvertTo-SafeHtml $_.name)</code></td><td>$(ConvertTo-SafeHtml $_.updated)</td><td>$(ConvertTo-SafeHtml $wf)</td></tr>"
+        $label = if ($_.run) { (Get-RunStatusLabel ([string]$_.run.status)).text } else { '—' }
+        $anchor = 'session-' + ($_.name -replace '[^A-Za-z0-9_.-]', '_')
+        "<tr><td><a href=`"#$(ConvertTo-SafeHtml $anchor)`"><code>$(ConvertTo-SafeHtml $_.name)</code></a></td><td>$(ConvertTo-SafeHtml $_.updated)</td><td>$(ConvertTo-SafeHtml $label)</td><td>$(ConvertTo-SafeHtml $wf)</td></tr>"
     }) -join "`n"
-    if (-not $sessRows) { $sessRows = '<tr><td colspan="3" class="meta">No _code_agent sessions</td></tr>' }
+    if (-not $sessRows) { $sessRows = '<tr><td colspan="4" class="meta">No _code_agent sessions</td></tr>' }
+    $runSections = ($Summary.sessions | ForEach-Object {
+        $anchor = 'session-' + ($_.name -replace '[^A-Za-z0-9_.-]', '_')
+        "<section class=`"card`" id=`"$(ConvertTo-SafeHtml $anchor)`"><h3>Session <code>$(ConvertTo-SafeHtml $_.name)</code></h3>" +
+            (New-RunViewHtml -Snap $_.run -SessionName $_.name -SessionDir $_.path -SnapshotError ([string]$_.run_error)) + '</section>'
+    }) -join "`n"
     $agents = ($Summary.agents | Select-Object -First 20) -join ', '
     $packs = ($Summary.packs -join ', ')
     $skills = ($Summary.skills | Select-Object -First 24) -join ', '
-    $resume = New-ResumeBlockHtml -Workflow $Summary.workflow -WorkspacePath $Summary.path
+    $workflowBlock = New-WorkflowBlockHtml -Workflow $Summary.workflow -RunSummary $Summary.run_summary
     $unmanaged = if (-not $Summary.managed) { '<p class="warn">Unmanaged / needs install (no pipeline.manifest.json)</p>' } else { '' }
     return @"
 <!DOCTYPE html>
@@ -296,8 +268,9 @@ a{color:#6cb6ff}
 .meta{color:#9fb0c0}
 .warn{color:#f0c14a}
 .card{border:1px solid #2a3440;padding:1rem;margin:1rem 0;border-radius:6px}
-button{background:#2a6;color:#fff;border:0;padding:0.4rem 0.8rem;border-radius:4px;cursor:pointer}
-input{background:#1a222c;border:1px solid #2a3440;color:#e7ecf1;padding:0.3rem;margin-right:0.5rem}
+.ok{color:#7ee2a8}
+.bad{color:#ff8f8f}
+pre{white-space:pre-wrap;background:#1a222c;padding:0.6rem;font-size:0.8rem;max-height:30rem;overflow:auto}
 </style></head><body>
 <p><a href="/">← Workspaces</a></p>
 <h1>$(ConvertTo-SafeHtml $Summary.name)</h1>
@@ -309,10 +282,12 @@ $unmanaged
 <p>Agents: $(ConvertTo-SafeHtml $agents)</p>
 <p>Skills: $(ConvertTo-SafeHtml $skills)</p>
 $(if ($Summary.vision) { "<p>Vision: $(ConvertTo-SafeHtml $Summary.vision)</p>" } else { '' })
-$resume
+$workflowBlock
 <h2>Sessions</h2>
-<table><thead><tr><th>Session</th><th>Updated</th><th>Workflow twin</th></tr></thead>
+<table><thead><tr><th>Session</th><th>Updated</th><th>Run status</th><th>Workflow twin</th></tr></thead>
 <tbody>$sessRows</tbody></table>
+<h2>Runs</h2>
+$runSections
 <p class="meta">Deep session UI: <code>pwsh scripts/session-ui.ps1 -RepoRoot &quot;$(ConvertTo-SafeHtml $Summary.path)&quot;</code></p>
 </body></html>
 "@
@@ -323,7 +298,8 @@ function New-HubHtml {
     $htmlRows = ($Summaries | ForEach-Object {
         $skills = ($_.skills | Select-Object -First 12) -join ', '
         $stack = ($_.stack -join ', ')
-        $wf = if ($_.workflow) { "$($_.workflow.id) / $($_.workflow.run_id) ($($_.workflow.status))" } else { '—' }
+        $wf = if ($_.run_summary -and $_.run_summary -ne '—') { $_.run_summary }
+            elseif ($_.workflow) { "$($_.workflow.id) / $($_.workflow.run_id) ($($_.workflow.status))" } else { '—' }
         $safePath = ConvertTo-SafeHtml $_.path
         $href = "/ws?path=$([uri]::EscapeDataString([string]$_.path))"
         $needs = if (-not $_.managed) { ' · needs install' } else { '' }
@@ -355,9 +331,9 @@ a{color:#6cb6ff}
 </style></head><body>
 <h1>Pipeline workspaces</h1>
 <p class="meta">Registry: $(ConvertTo-SafeHtml $RegistryPath)</p>
-<p class="meta">Click a path for detail (Spec Kit readiness, workflow twin, sessions, resume).</p>
+<p class="meta">Click a path for detail (Spec Kit readiness, sessions, run status, steps, gates). Read-only: a gate is answered by the human in the host chat; a run advances with <code>agentic-tool step next &lt;session&gt;</code>.</p>
 <table>
-<thead><tr><th>Path</th><th>Name</th><th>Status</th><th>Skills</th><th>Stack</th><th>Constitution</th><th>Spec Kit</th><th>Workflow</th></tr></thead>
+<thead><tr><th>Path</th><th>Name</th><th>Status</th><th>Skills</th><th>Stack</th><th>Constitution</th><th>Spec Kit</th><th>Run</th></tr></thead>
 <tbody>
 $htmlRows
 </tbody></table>
@@ -383,27 +359,22 @@ function Write-DetailText {
     if ($Summary.workflow) {
         Write-Host ("workflow:     {0} run={1} status={2} step={3} session={4}" -f `
             $Summary.workflow.id, $Summary.workflow.run_id, $Summary.workflow.status, $Summary.workflow.step, $Summary.workflow.session)
-        if ($Summary.workflow.status -in @('paused', 'failed', 'waiting', 'gate')) {
-            Write-Host ("resume:       specify workflow resume {0} -i {1} --json" -f $Summary.workflow.run_id, $ResumeInput)
-        }
     } else {
         Write-Host 'workflow:     —'
     }
+    Write-Host ("run:          {0}" -f $Summary.run_summary)
     Write-Host ("sessions:     {0}" -f $Summary.sessions.Count)
     $Summary.sessions | ForEach-Object {
         $w = if ($_.workflow) { "$($_.workflow.id)/$($_.workflow.run_id)($($_.workflow.status))" } else { '—' }
-        Write-Host ("  - {0}  twin={1}" -f $_.name, $w)
+        $r = if ($_.run) { (Get-RunStatusLabel ([string]$_.run.status)).text } else { '—' }
+        Write-Host ("  - {0}  run={1}  twin={2}" -f $_.name, $r, $w)
     }
+    Write-Host 'next:         read-only view; a gate is answered by the human in the host chat; a run advances with: agentic-tool step next <session>'
 }
 
 # --- main ---
 if (-not $RepoRoot) { $RepoRoot = Find-RepoRoot }
 $RepoRoot = (Resolve-Path $RepoRoot).Path
-
-if ($ResumeRun -and $Detail) {
-    $detailRoot = (Resolve-Path $Detail).Path
-    exit (Invoke-WorkflowResume -Root $detailRoot -RunId $ResumeRun -ResumeInput $ResumeInput)
-}
 
 if ($Detail) {
     $detailRoot = (Resolve-Path $Detail).Path
@@ -437,6 +408,7 @@ if ($Smoke -and -not $Detail) {
     $summaries | ForEach-Object {
         Write-Host ("- {0} | {1} | skills={2} | stack={3} | constitution={4} | spec_kit={5}" -f $_.path, $_.status, ($_.skills -join ','), ($_.stack -join ','), $_.constitution, $_.spec_kit)
         if ($_.workflow) { Write-Host ("  workflow: {0} run={1} status={2} session={3}" -f $_.workflow.id, $_.workflow.run_id, $_.workflow.status, $_.workflow.session) }
+        Write-Host ("  run: {0}" -f $_.run_summary)
         Write-Host ("  sessions: {0}" -f $_.sessions.Count)
     }
     Write-Host 'SMOKE OK'
@@ -488,27 +460,13 @@ try {
 
         try {
             if ($localPath -eq '/ws' -or $localPath -eq '/detail') {
+                # Only a workspace of this hub (registry, RepoRoot, -Detail), never an arbitrary path from the URL.
                 $p = $qs['path']
-                if ($p -and (Test-Path $p)) {
+                if ($p -and ($paths -contains $p) -and (Test-Path -LiteralPath $p)) {
                     $bodyHtml = New-DetailHtml -Summary (Get-WorkspaceSummary -Path $p)
                 } else {
                     $bodyHtml = '<html><body><h1>Workspace not found</h1><a href="/">Back</a></body></html>'
                     $statusCode = 404
-                }
-            }
-            elseif ($localPath -eq '/resume') {
-                $p = $qs['path']
-                $rid = $qs['run_id']
-                $inp = $qs['input']
-                if (-not $inp) { $inp = 'spec_verdict=approve' }
-                if ($p -and $rid -and (Test-Path $p)) {
-                    $code = Invoke-WorkflowResume -Root $p -RunId $rid -ResumeInput $inp
-                    $sum = Get-WorkspaceSummary -Path $p
-                    $note = if ($code -eq 0) { 'Resume invoked (exit 0). Twin refreshed if session present.' } else { "Resume exit $code — see CLI output / Spec Kit run state." }
-                    $bodyHtml = "<html><body><p>$note</p>" + (New-DetailHtml -Summary $sum) + '</body></html>'
-                } else {
-                    $bodyHtml = '<html><body><h1>Missing path or run_id</h1><a href="/">Back</a></body></html>'
-                    $statusCode = 400
                 }
             }
             else {

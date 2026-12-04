@@ -62,6 +62,7 @@
     <Compile Include="Steps.fs" />
     <Compile Include="Hooks.fs" />
     <Compile Include="Report.fs" />
+    <Compile Include="RunView.fs" />
     <Compile Include="Help.fs" />
     <Compile Include="Program.fs" />
     <None Include="../../README.md" Pack="true" PackagePath="\" Link="README.md" />

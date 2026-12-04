@@ -20,9 +20,16 @@ specify workflow add --dev /path/to/ai-dev-pipeline/core/workflows/pipeline-shor
 
 ## Run after human lane confirm
 
+A lane run is started and advanced only through the tool. Do not call
+`specify workflow run` or `specify workflow resume` directly: that skips the run
+lock and the gate ledger.
+
 ```bash
-specify workflow run pipeline-short -i spec="…" -i integration=auto --json
-specify workflow resume <run_id> -i spec_verdict=approve --json
+agentic-tool step next <session> --spec "…"
+agentic-tool step next <session>
 ```
 
-See `specs/009-pipeline-flow-refresh/contracts/lane-workflow-packages.md`.
+A gate is answered by the human in the host chat with the gate word (for example
+`approve` or `reject`), never with a `-i spec_verdict=…` input.
+
+See `specs/014-dynamic-agent-dispatch/contracts/agent-step-and-cli.md`.

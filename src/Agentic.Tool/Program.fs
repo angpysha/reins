@@ -428,64 +428,6 @@ let private cmdApply (options: CommonOptions) (pipelineHome: string) =
         else
             cmdVerify options pipelineHome None
 
-let private parseDashboardArgs (args: string list) : Dashboard.DashboardOptions =
-    let mutable target = Directory.GetCurrentDirectory()
-    let mutable port = 8765
-    let mutable registerPath: string option = None
-    let mutable smoke = false
-    let mutable generateOnly = false
-    let mutable serve = false
-    let mutable detail: string option = None
-    let mutable resumeRun: string option = None
-    let mutable resumeInput = "spec_verdict=approve"
-    let mutable i = 0
-    let arr = args |> List.toArray
-    while i < arr.Length do
-        match arr.[i] with
-        | "--target" ->
-            if i + 1 >= arr.Length then raise (ArgumentException("missing value for --target"))
-            target <- normalizePath arr.[i + 1]
-            i <- i + 2
-        | "--port" ->
-            if i + 1 >= arr.Length then raise (ArgumentException("missing value for --port"))
-            port <- int arr.[i + 1]
-            i <- i + 2
-        | "--register" ->
-            if i + 1 >= arr.Length then raise (ArgumentException("missing value for --register"))
-            registerPath <- Some(normalizePath arr.[i + 1])
-            i <- i + 2
-        | "--smoke" ->
-            smoke <- true
-            i <- i + 1
-        | "--generate-only" ->
-            generateOnly <- true
-            i <- i + 1
-        | "--serve" ->
-            serve <- true
-            i <- i + 1
-        | "--detail" ->
-            if i + 1 >= arr.Length then raise (ArgumentException("missing value for --detail"))
-            detail <- Some(normalizePath arr.[i + 1])
-            i <- i + 2
-        | "--resume-run" ->
-            if i + 1 >= arr.Length then raise (ArgumentException("missing value for --resume-run"))
-            resumeRun <- Some arr.[i + 1]
-            i <- i + 2
-        | "--resume-input" ->
-            if i + 1 >= arr.Length then raise (ArgumentException("missing value for --resume-input"))
-            resumeInput <- arr.[i + 1]
-            i <- i + 2
-        | unknown -> raise (ArgumentException($"unknown dashboard arg: {unknown}"))
-    { Target = target
-      Port = port
-      RegisterPath = registerPath
-      Smoke = smoke
-      GenerateOnly = generateOnly
-      Serve = serve
-      Detail = detail
-      ResumeRun = resumeRun
-      ResumeInput = resumeInput }
-
 /// `agentic-tool lanes --doc [--write]` (T097, FR-017): print the generated §1 lane catalog and §5 phase flow of
 /// `docs/reference/pipeline-flows.md` from the core lane packages of the catalog home; `--write` rewrites the marked
 /// regions of that file in the catalog (guarded write; refused when the file or a marker is missing). Exit 0, 1 refused.
@@ -667,7 +609,7 @@ let private mainWith (argv: string array) : int =
             printfn "Spec Kit readiness: %s" (SpecKitReady.label readiness)
             cmdVerify options pipelineHome session
         | "dashboard" :: rest ->
-            let opts = parseDashboardArgs rest
+            let opts = Dashboard.parseArgs (Directory.GetCurrentDirectory()) rest
             Dashboard.run opts pipelineHome
         | "speckit-packages" :: rest ->
             SpecKitPackages.run pipelineHome rest
@@ -679,6 +621,9 @@ let private mainWith (argv: string array) : int =
             Tools.runCli rest
         | "checkpoint" :: rest ->
             Checkpoint.run rest
+        | "runs" :: rest when List.contains "--snapshot" rest ->
+            // Read-only JSON for the dashboard: no session lock, no stale persistence, no writes (RunView.fs).
+            RunView.runCli (rest |> List.filter (fun a -> a <> "--snapshot"))
         | "runs" :: rest when List.contains "--report" rest ->
             // Report.fs compiles after Runs.fs, so the flag is routed here rather than inside Runs.runCli.
             Report.runCli (rest |> List.filter (fun a -> a <> "--report"))
