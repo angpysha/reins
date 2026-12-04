@@ -3,7 +3,7 @@
 Universal bootstrap for the agent SDLC pipeline on **any** repo:
 
 ```text
-0. dotnet tool install -g Agentic.Tool          # from local nupkg (see below)
+0. dotnet tool install -g Agentic.Tool          # local nupkg or GitHub beta feed (see below)
 1. agentic-tool install --host cursor,claude    # initial scaffold, Spec Kit, Serena MCP, host links
 2. /pipeline-adapt mode=init                    # native skill (strict params) in your IDE
 3. Run SDLC for: {feature}                      # coordinator uses pipeline.manifest.json
@@ -83,6 +83,46 @@ Local dev without global install:
 export AI_PIPELINE_HOME=/path/to/ai-dev-pipeline
 dotnet run --project src/Agentic.Tool/Agentic.Tool.fsproj -- install --target .
 ```
+
+Local builds are versioned `<VERSION>-local` (e.g. `0.11.1-local`); the root `VERSION` file is the
+single version source for the catalog and the package.
+
+### Beta packages from GitHub
+
+While the project is in beta, prerelease packages (`0.11.1-beta.1`, …) are published to the
+**GitHub Packages** NuGet feed of the repository owner. Replace `<OWNER>` with the GitHub account or
+organization that hosts the repository, `<GITHUB_USER>` with your GitHub user name and `<TOKEN>` with
+your token.
+
+GitHub Packages requires authentication for NuGet **even for a public repository**: create a GitHub
+personal access token (classic) with only the **`read:packages`** scope (give it an expiry date).
+
+Add the source once. Run this **outside any clone of this repository** (for example in your home
+folder): the repo's own `NuGet.Config` clears all sources, and `dotnet nuget add source` writes to
+the nearest `NuGet.Config`, so from outside the clone it goes to your user-level config, not a
+committed file.
+
+```bash
+dotnet nuget add source "https://nuget.pkg.github.com/<OWNER>/index.json" \
+  --name github-<OWNER> --username <GITHUB_USER> --password <TOKEN> --store-password-in-clear-text
+```
+
+`--store-password-in-clear-text` is required on macOS and Linux (NuGet encrypts stored passwords
+only on Windows): the token then sits in plain text in your user-level `NuGet.Config`, which is why
+it should have `read:packages` only. Never put the token in a `NuGet.Config` inside a repository or
+any other committed file.
+
+Install or update the prerelease tool (again from outside the clone):
+
+```bash
+dotnet tool install -g Agentic.Tool --prerelease                 # latest beta
+dotnet tool update  -g Agentic.Tool --prerelease                 # move to the newest beta
+dotnet tool install -g Agentic.Tool --version 0.11.1-beta.1      # one exact version
+agentic-tool version
+```
+
+If a local build (`*-local`) is installed, uninstall it first (`dotnet tool uninstall -g Agentic.Tool`):
+in SemVer `0.11.1-local` sorts above `0.11.1-beta.1`, so `update` would not replace it.
 
 ---
 
@@ -409,7 +449,7 @@ Run `agentic-tool update` in each repo after installing the new tool. What chang
 | a copy of a catalog skill you edited, or one the tool cannot recognise | **moved, never deleted**, to `.agents/custom/migrated/<name>/` with one summary WARN. Copies equal to a known catalog version are replaced |
 | sessions started before D | still resume; `step next` hands out their gate cards |
 
-Your own `.agents/custom/` content is kept. The catalog `VERSION` was not bumped for D, so the tool cannot tell an old install by version; it compares the content of each catalog-named copy with the current source, with recorded earlier versions (`core/migrations/history.yml`) and with the source in the previous `pipeline.home` while that still exists.
+Your own `.agents/custom/` content is kept. The catalog `VERSION` is now `0.11.1` (it was `0.10.0` before D and was not bumped when D landed), but the tool does not decide by version: it compares the content of each catalog-named copy with the current source, with recorded earlier versions (`core/migrations/history.yml`) and with the source in the previous `pipeline.home` while that still exists.
 
 ### Pack lane overlays
 
@@ -439,6 +479,39 @@ pwsh scripts/gen-history.ps1          # core/migrations/history.yml; add -Check 
 ```
 
 If you skip this, an upgrade whose old tool home is gone moves copies of catalog skills to `.agents/custom/migrated/` instead of replacing them. Nothing runs this for you (no CI, no hook).
+
+### Maintainers: after cloning (required, once per clone)
+
+Activate the versioned git hooks; the pre-commit hook scans staged changes with gitleaks and
+refuses the commit on a finding, or when gitleaks (>= 8.20.0) is not installed:
+
+```bash
+pwsh ./scripts/install-git-hooks.ps1   # sets core.hooksPath=.githooks for this clone, checks gitleaks
+```
+
+It is idempotent and stops without changing anything when `core.hooksPath` already points
+elsewhere. A reviewed false positive goes to the root `.gitleaksignore` (with a comment saying why).
+CI also scans with gitleaks: the pull request range on PRs, the full history on `main`.
+
+### Maintainers: cutting a beta package
+
+1. Set the root `VERSION` to the release base (`X.Y.Z`), run `pwsh scripts/gen-history.ps1` after the
+   catalog changes are committed, commit, and merge to `main`.
+2. Tag the commit and push the tag:
+
+   ```bash
+   git tag vX.Y.Z-beta.N
+   git push origin vX.Y.Z-beta.N
+   ```
+
+3. `.github/workflows/release.yml` checks the tag (valid SemVer; base equals `VERSION`; a prerelease
+   suffix is required while in beta), runs the tests, packs `Agentic.Tool` `X.Y.Z-beta.N` and pushes
+   it to the owner's GitHub Packages NuGet feed with the workflow's `GITHUB_TOKEN`. A version that is
+   already published cannot be pushed again: bump `N`.
+
+Check the rules locally: `pwsh .github/scripts/validate-release-version.ps1 -Tag vX.Y.Z-beta.N`
+(and `pwsh .github/scripts/test-validate-release-version.ps1`). To allow stable tags later, set
+`$RequirePrerelease = $false` in `validate-release-version.ps1`.
 
 ---
 

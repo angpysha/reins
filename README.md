@@ -44,14 +44,21 @@ Requires **PowerShell Core** (`pwsh`) and **.NET 10 SDK**.
 
 ### 1. Build & install the tool (this repo — developers)
 
-Package version: `VERSION` (catalog, e.g. `0.10.0`) + NuGet `Version` in
-`src/Agentic.Tool/Agentic.Tool.fsproj` (e.g. `0.10.0-local`).
+Version: the root `VERSION` file (catalog, e.g. `0.11.1`) is the single source; local packages
+are `<VERSION>-local` (e.g. `0.11.1-local`), beta packages `<VERSION>-beta.N`.
+
+**Beta packages:** prerelease builds are published to GitHub Packages (needs a GitHub token with
+`read:packages`, even though the repository is public). See
+[docs/install.md — Beta packages from GitHub](docs/install.md#beta-packages-from-github).
+
+**Contributors:** after cloning, run `pwsh ./scripts/install-git-hooks.ps1` once (gitleaks
+pre-commit hook; see [docs/install.md](docs/install.md#maintainers-after-cloning-required-once-per-clone)).
 
 ```powershell
 # From ai-dev-pipeline repo root
 pwsh ./scripts/build.ps1              # build + pack → ./artifacts/Agentic.Tool.*.nupkg
 pwsh ./scripts/install-local.ps1      # uninstall old global tool, install from ./artifacts
-agentic-tool version                  # expect catalog VERSION (e.g. 0.10.0)
+agentic-tool version                  # expect catalog VERSION (e.g. 0.11.1)
 ```
 
 Or combined:
@@ -119,7 +126,7 @@ After pulling a new `ai-dev-pipeline` (or bumping `VERSION` / fsproj):
 ```powershell
 cd /path/to/ai-dev-pipeline
 pwsh ./scripts/install-local.ps1   # rebuilds, packs, reinstalls global agentic-tool
-agentic-tool version               # should match VERSION (e.g. 0.10.0)
+agentic-tool version               # should match VERSION (e.g. 0.11.1)
 ```
 
 ### Update a client / target repo (after tool upgrade)
@@ -201,8 +208,11 @@ Full reference (generated from the CLI help): [docs/reference/cli.md](docs/refer
 | Re-link IDE folders | `agentic-tool sync --host cursor,claude` |
 | Command help / examples | `agentic-tool help <command>` · `agentic-tool examples` |
 | Regenerate CLI docs (after editing `Help.fs`) | `pwsh ./scripts/gen-cli-docs.ps1` |
+| Activate the gitleaks pre-commit hook (once per clone) | `pwsh ./scripts/install-git-hooks.ps1` |
+| Cut a beta package | bump `VERSION`, then `git tag vX.Y.Z-beta.N` and push the tag ([details](docs/install.md#maintainers-cutting-a-beta-package)) |
 
-Package version is read from `src/Agentic.Tool/Agentic.Tool.fsproj` (`Version` property).
+Package version comes from the root `VERSION` file (`<VERSION>-local` for local builds; the
+release workflow uses the tag, e.g. `v0.11.1-beta.1` → `0.11.1-beta.1`).
 Output: `artifacts/Agentic.Tool.{version}.nupkg`.
 
 ---

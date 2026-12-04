@@ -1,0 +1,17 @@
+#!/bin/sh
+# Versioned pre-commit hook of this repository: scan the staged changes for secrets with gitleaks.
+# Activate once per clone: pwsh ./scripts/install-git-hooks.ps1 (sets core.hooksPath to .githooks).
+# Known false positives go to .gitleaksignore (reviewed by a maintainer), never a bypass.
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "pre-commit: gitleaks is not on PATH, so the commit is refused (secrets are not scanned)." >&2
+    echo "pre-commit: install gitleaks >= 8.20.0 (macOS: brew install gitleaks; Windows: winget install --id Gitleaks.Gitleaks -e;" >&2
+    echo "pre-commit: other: https://github.com/gitleaks/gitleaks/releases), then commit again." >&2
+    exit 1
+fi
+# --verbose prints file, line and rule of each finding; --redact masks the secret itself.
+if ! gitleaks git --pre-commit --staged --redact --no-banner --verbose; then
+    echo "pre-commit: gitleaks found a secret in the staged changes (or the scan failed); the commit is refused." >&2
+    echo "pre-commit: remove the secret from the staged files (rotate it if it was real), then commit again." >&2
+    exit 1
+fi
+exit 0

@@ -15,12 +15,10 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $Project = Join-Path $RepoRoot 'src/Agentic.Tool/Agentic.Tool.fsproj'
 
+if (-not (Test-Path -LiteralPath $Project)) { throw "Project not found: $Project" }
 if ([string]::IsNullOrWhiteSpace($Version)) {
-    [xml]$projXml = Get-Content $Project
-    $Version = ($projXml.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
-    if ([string]::IsNullOrWhiteSpace($Version)) {
-        throw "Could not read Version from $Project"
-    }
+    # single version source: root VERSION file; local builds carry the -local suffix
+    $Version = ([IO.File]::ReadAllText((Join-Path $RepoRoot 'VERSION'))).Trim() + '-local'
 }
 
 & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'build-tool.ps1') `

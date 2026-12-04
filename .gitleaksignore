@@ -1,0 +1,6 @@
+# Known false positives in the git history of this repository (gitleaks fingerprints).
+# Both are test card ids in tests/Agentic.Tool.Tests/ControlFlowTests.fs at commit 52307e8 that the
+# generic-api-key rule mistakes for keys; the next commit rewrote those lines, so they exist only in history.
+# Add a line here only for a reviewed false positive, never for a real secret (rotate a real one instead).
+52307e8d5eec26f013092bced82849be269b9052:tests/Agentic.Tool.Tests/ControlFlowTests.fs:generic-api-key:429
+52307e8d5eec26f013092bced82849be269b9052:tests/Agentic.Tool.Tests/ControlFlowTests.fs:generic-api-key:480

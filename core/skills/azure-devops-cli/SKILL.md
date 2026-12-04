@@ -65,19 +65,23 @@ security add-generic-password -a "$USER" -s AZDO_PAT -w "your-pat-here" -U
 security add-generic-password -a "$USER" -s AZDO_PAT -w "new-pat" -U
 ```
 
-Add to `~/.zshrc` (set `AZDO_ORG` to match `pipeline.manifest.json` `pr.org`):
+Add to `~/.zshrc` (set `AZDO_ORG` to match `pipeline.manifest.json` `pr.org`; there is no default org):
 
 ```bash
 azdo-login() {
+  if [ -z "${AZDO_ORG:-}" ]; then
+    echo "azdo-login: set AZDO_ORG to your Azure DevOps organization slug first (export AZDO_ORG=<your-org>)" >&2
+    return 1
+  fi
   export AZURE_DEVOPS_EXT_PAT="$(security find-generic-password -s AZDO_PAT -w)"
-  az devops login --organization "https://dev.azure.com/${AZDO_ORG:-petrovskyitools}"
+  az devops login --organization "https://dev.azure.com/${AZDO_ORG}"
 }
 ```
 
 Usage:
 
 ```bash
-export AZDO_ORG=petrovskyitools   # or your org slug
+export AZDO_ORG=<your-org>   # your organization slug, same as pr.org
 azdo-login
 pwsh .agents/scripts/azure-devops-cli/ensure-azure-devops.ps1
 ```

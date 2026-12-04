@@ -16,12 +16,10 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $Project = Join-Path $RepoRoot 'src/Agentic.Tool/Agentic.Tool.fsproj'
 
+if (-not (Test-Path -LiteralPath $Project)) { throw "Project not found: $Project" }
 if ([string]::IsNullOrWhiteSpace($Version)) {
-    [xml]$projXml = Get-Content $Project
-    $Version = ($projXml.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
-    if ([string]::IsNullOrWhiteSpace($Version)) {
-        throw "Could not read Version from $Project"
-    }
+    # single version source: root VERSION file; local builds carry the -local suffix
+    $Version = ([IO.File]::ReadAllText((Join-Path $RepoRoot 'VERSION'))).Trim() + '-local'
 }
 
 if (-not $SkipBuild) {
@@ -33,7 +31,7 @@ if (-not $SkipBuild) {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-$ArtifactsPath = Join-Path $RepoRoot $ArtifactsDir
+$ArtifactsPath = [IO.Path]::GetFullPath($ArtifactsDir, $RepoRoot)
 $nupkg = Join-Path $ArtifactsPath "Agentic.Tool.$Version.nupkg"
 if (-not (Test-Path $nupkg)) {
     Write-Error "Package not found: $nupkg (run without -SkipBuild or pwsh ./scripts/build.ps1 first)"

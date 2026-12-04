@@ -10,11 +10,19 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>agentic-tool</ToolCommandName>
     <PackageId>Agentic.Tool</PackageId>
-    <Version>0.11.1-local</Version>
-    <Authors>ai-dev-pipeline</Authors>
+    <!-- One version source: the root VERSION file (the catalog version, printed by `agentic-tool version`).
+         Local builds are <VERSION>-local; the release workflow passes -p:Version=<tag without v> (e.g. 0.11.1-beta.1),
+         which overrides both properties below. -->
+    <VersionPrefix>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../VERSION').Trim())</VersionPrefix>
+    <VersionSuffix>local</VersionSuffix>
+    <Authors>ai-dev-pipeline contributors</Authors>
     <Description>Universal AI dev pipeline installer CLI.</Description>
+    <PackageTags>ai;agents;pipeline;spec-kit;dotnet-tool</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- RepositoryUrl (and PackageProjectUrl) are passed at pack time by the release workflow from the GitHub context
+         (-p:RepositoryUrl=https://github.com/<owner>/<repo>); GitHub Packages links the package to that repository. -->
+    <RepositoryType>git</RepositoryType>
   </PropertyGroup>
 
   <ItemGroup>
@@ -77,7 +85,8 @@
   <ItemGroup>
     <Content Include="../../core/**" Link="core/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="core/%(RecursiveDir)%(Filename)%(Extension)" />
     <Content Include="../../packs/**" Link="packs/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="packs/%(RecursiveDir)%(Filename)%(Extension)" />
-    <Content Include="../../scripts/**" Link="scripts/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="scripts/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- install-git-hooks.ps1 is for clones of this repository only (it sets core.hooksPath of the clone), not shipped -->
+    <Content Include="../../scripts/**" Exclude="../../scripts/install-git-hooks.ps1" Link="scripts/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="scripts/%(RecursiveDir)%(Filename)%(Extension)" />
     <Content Include="../../speckit-tools/**" Link="speckit-tools/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="speckit-tools/%(RecursiveDir)%(Filename)%(Extension)" />
     <Content Include="../../pipeline.manifest.template.json" Link="pipeline.manifest.template.json" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="pipeline.manifest.template.json" />
     <Content Include="../../VERSION" Link="VERSION" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="VERSION" />

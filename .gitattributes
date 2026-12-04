@@ -7,3 +7,6 @@ core/skills/grill-with-docs/SKILL.md eol=lf -text
 core/skills/domain-modeling/SKILL.md eol=lf -text
 core/skills/domain-modeling/GLOSSARY-FORMAT.md eol=lf -text
 core/skills/domain-modeling/ADR-FORMAT.md eol=lf -text
+
+# Git hooks run through sh (Git for Windows too): keep LF so the shebang and lines parse.
+.githooks/* text eol=lf

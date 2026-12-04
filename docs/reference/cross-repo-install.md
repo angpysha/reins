@@ -1,7 +1,7 @@
 ---
 title: Cross-Repo Pipeline Install
 status: active
-version: 0.10.0
+version: 0.11.1
 parent: docs/install.md
 ---
 
@@ -44,7 +44,7 @@ From the `ai-dev-pipeline` repo root:
 
 ```powershell
 pwsh ./scripts/install-local.ps1     # build, pack, uninstall old, install new
-agentic-tool version                 # e.g. 0.10.0
+agentic-tool version                 # e.g. 0.11.1
 agentic-tool help                    # commands + quick examples
 ```
 

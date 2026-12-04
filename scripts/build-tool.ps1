@@ -4,6 +4,11 @@
 #   pwsh ./scripts/build-tool.ps1 -Pack
 #   pwsh ./scripts/build-tool.ps1 -Pack -Install
 #   pwsh ./scripts/build-tool.ps1 -Configuration Debug
+#   pwsh ./scripts/build-tool.ps1 -Pack -Version 0.11.1-beta.1 -ArtifactsDir /tmp/out -RepositoryUrl https://github.com/<owner>/<repo>
+#
+# Version: the root VERSION file is the single source. Without -Version the package is <VERSION>-local
+# (the same value the fsproj computes); the release workflow passes the tag version (e.g. 0.11.1-beta.1).
+# -ArtifactsDir may be relative to the repo root or absolute.
 param(
     [ValidateSet('Debug', 'Release')]
     [string]$Configuration = 'Release',
@@ -11,14 +16,18 @@ param(
     [switch]$Install,
     [switch]$Clean,
     [string]$ArtifactsDir = 'artifacts',
-    [string]$Version = '0.9.0-local'
+    [string]$Version = '',
+    [string]$RepositoryUrl = ''
 )
 
 $ErrorActionPreference = 'Stop'
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $Project = Join-Path $RepoRoot 'src/Agentic.Tool/Agentic.Tool.fsproj'
-$ArtifactsPath = Join-Path $RepoRoot $ArtifactsDir
+$ArtifactsPath = [IO.Path]::GetFullPath($ArtifactsDir, $RepoRoot)
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    $Version = ([IO.File]::ReadAllText((Join-Path $RepoRoot 'VERSION'))).Trim() + '-local'
+}
 
 if (-not (Test-Path $Project)) {
     Write-Error "Project not found: $Project"
@@ -46,21 +55,23 @@ Invoke-DotNet @('build', $Project, '-c', $Configuration)
 if ($Pack) {
     Write-Host "=== Pack to $ArtifactsPath ==="
     New-Item -ItemType Directory -Force -Path $ArtifactsPath | Out-Null
-    $versionProp = "-p:Version=$Version"
-    Invoke-DotNet @(
+    $packArgs = @(
         'pack', $Project,
         '-c', $Configuration,
         '-o', $ArtifactsPath,
-        $versionProp
+        "-p:Version=$Version"
     )
-
-    $nupkg = Get-ChildItem -Path $ArtifactsPath -Filter 'Agentic.Tool.*.nupkg' |
-        Sort-Object LastWriteTime -Descending |
-        Select-Object -First 1
-
-    if ($nupkg) {
-        Write-Host "OK package: $($nupkg.FullName)"
+    if (-not [string]::IsNullOrWhiteSpace($RepositoryUrl)) {
+        $packArgs += "-p:RepositoryUrl=$RepositoryUrl"
+        $packArgs += "-p:PackageProjectUrl=$RepositoryUrl"
     }
+    Invoke-DotNet $packArgs
+
+    $nupkg = Join-Path $ArtifactsPath "Agentic.Tool.$Version.nupkg"
+    if (-not (Test-Path -LiteralPath $nupkg)) {
+        throw "expected package not found: $nupkg"
+    }
+    Write-Host "OK package: $nupkg"
 }
 
 if ($Install) {

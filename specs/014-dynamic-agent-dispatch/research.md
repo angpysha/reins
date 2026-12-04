@@ -2,7 +2,7 @@
 
 Status: spike results, observed behaviour only. No design decisions here.
 Tool under test: `specify` CLI 0.16.4 (installed from git tag `v0.16.4`, commit `d1f50fcb`), Python 3.12.
-Scratch project: `/private/tmp/claude-501/-Users-andrii--claude-spares-spare-ARVeRI/fa127c82-a293-400e-ad48-0d833806670c/scratchpad/spike` (outside the repo). Every `specify` call used `< /dev/null` (stdin not a TTY) and `--json` where supported.
+Scratch project: `<scratch>/spike` (outside the repo). Every `specify` call used `< /dev/null` (stdin not a TTY) and `--json` where supported.
 
 Question (spec A1 / ADR 0006 "Open risk"): can the Spec Kit workflow engine own step order, PAUSE at an agent step, expose a "step card", and continue when an external orchestrator reports the agent finished?
 
@@ -530,7 +530,7 @@ Source https://github.com/mattpocock/skills (MIT, "Copyright (c) 2026 Matt Pococ
 
 Re-run of E2 and E5 with the stamp rule: the step reads the session from `context.inputs["session"]`, writes card and handoff under `_code_agent/<session>/runs/<key>/`, and completes only when `handoff.json` has `accepted: true`.
 
-Tool: `specify` CLI 0.16.4 (`specify version`), Python 3.12.13, macOS arm64. Fixture (outside the repo): `/private/tmp/claude-501/-Volumes-CoreProjects-ai-dev-pipeline/fa127c82-a293-400e-ad48-0d833806670c/scratchpad/t024-fixture`. As in the original spike, the fixture is a bare `.specify/` directory (no `specify init`) plus `.specify/workflows/steps/agent/{step.yml,__init__.py}`, `e2.yml` and `e5.yml` (Appendix B2 and B5 with a `session` string input added). All calls ran in the fixture directory with stdin from `/dev/null`.
+Tool: `specify` CLI 0.16.4 (`specify version`), Python 3.12.13, macOS arm64. Fixture (outside the repo): `<scratch>/t024-fixture`. As in the original spike, the fixture is a bare `.specify/` directory (no `specify init`) plus `.specify/workflows/steps/agent/{step.yml,__init__.py}`, `e2.yml` and `e5.yml` (Appendix B2 and B5 with a `session` string input added). All calls ran in the fixture directory with stdin from `/dev/null`.
 
 | Experiment | Expected | Observed | Result |
 |---|---|---|---|
@@ -656,7 +656,7 @@ class AgentStep(StepBase):
 
 ## D entry spikes (a)–(d) (2026-11-26)
 
-Tool: `specify` CLI 0.16.4, Python 3.12.13, macOS arm64 (Darwin). Windows UNVERIFIED. Fixture outside the repo: `/private/tmp/claude-501/-Volumes-CoreProjects-ai-dev-pipeline/fa127c82-a293-400e-ad48-0d833806670c/scratchpad/d-spikes/proj` (bare `.specify/` plus the T024 `agent` step, which needs input `session` and completes only on a handoff with `accepted: true`). All calls: `env AGENTIC_PIPELINE_HOME=<scratch>/aphome specify workflow run|resume <...> --json < /dev/null`. Agents were simulated by writing `_code_agent/<session>/runs/<key>/handoff.json` (`{"accepted":true,"result":"done","outputs":{...}}`); `outputs` fields are flattened into the step output. `~/.agentic-pipeline` (one file `workspace-registry.json`, 4704 bytes, Nov 25 13:27) and `~/.specify` (absent) were identical before and after.
+Tool: `specify` CLI 0.16.4, Python 3.12.13, macOS arm64 (Darwin). Windows UNVERIFIED. Fixture outside the repo: `<scratch>/d-spikes/proj` (bare `.specify/` plus the T024 `agent` step, which needs input `session` and completes only on a handoff with `accepted: true`). All calls: `env AGENTIC_PIPELINE_HOME=<scratch>/aphome specify workflow run|resume <...> --json < /dev/null`. Agents were simulated by writing `_code_agent/<session>/runs/<key>/handoff.json` (`{"accepted":true,"result":"done","outputs":{...}}`); `outputs` fields are flattened into the step output. `~/.agentic-pipeline` (one file `workspace-registry.json`, 4704 bytes, Nov 25 13:27) and `~/.specify` (absent) were identical before and after.
 
 | Q | Verdict | One-line result |
 |---|---|---|

@@ -13,7 +13,7 @@
   "updated_at": "2026-08-07T20:00:00Z",
   "workspaces": [
     {
-      "path": "/Volumes/CoreProjects/ai-dev-pipeline",
+      "path": "/home/dev/projects/ai-dev-pipeline",
       "registered_at": "2026-08-07T12:00:00Z",
       "source": "install",
       "hints": {

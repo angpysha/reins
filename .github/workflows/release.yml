@@ -1,0 +1,76 @@
+name: Release (beta package)
+
+# Push a tag vMAJOR.MINOR.PATCH-<prerelease> (e.g. v0.11.1-beta.1) whose base equals the root VERSION file:
+# this builds, tests, packs Agentic.Tool with that version and pushes it to the GitHub Packages NuGet feed of
+# the repository owner. Rules live in .github/scripts/validate-release-version.ps1.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Derive and validate the package version
+        id: version
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: ./.github/scripts/validate-release-version.ps1 -Tag "$env:TAG"
+
+      - name: Restore
+        run: dotnet restore tests/Agentic.Tool.Tests/Agentic.Tool.Tests.fsproj
+
+      - name: Build
+        run: dotnet build tests/Agentic.Tool.Tests/Agentic.Tool.Tests.fsproj --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test tests/Agentic.Tool.Tests/Agentic.Tool.Tests.fsproj --configuration Release --no-build
+
+      - name: Pack
+        shell: pwsh
+        env:
+          PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: >-
+          ./scripts/build-tool.ps1 -Pack
+          -Version "$env:PACKAGE_VERSION"
+          -ArtifactsDir (Join-Path $env:RUNNER_TEMP 'nupkg')
+          -RepositoryUrl "$env:REPOSITORY_URL"
+
+      - name: Push to GitHub Packages
+        env:
+          PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+          OWNER: ${{ github.repository_owner }}
+          NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          package="${RUNNER_TEMP}/nupkg/Agentic.Tool.${PACKAGE_VERSION}.nupkg"
+          test -f "$package"
+          dotnet nuget push "$package" \
+            --source "https://nuget.pkg.github.com/${OWNER}/index.json" \
+            --api-key "$NUGET_AUTH_TOKEN"
