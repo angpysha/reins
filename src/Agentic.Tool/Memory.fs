@@ -219,6 +219,91 @@ let private readStoredSections (root: string) : MemoryDocs.Record list =
         if isNull s then [] else s.AsArray() |> Seq.map MemoryDocs.ofJson |> Seq.toList
     with _ -> []
 
+// ---------------------------------------------------------------------------
+// Handoffs as index sources (T021): found on disk, so a rebuild gives the same records
+// ---------------------------------------------------------------------------
+
+/// Where a session handoff file is by convention: `_code_agent/<session>/session-handoff.json`. `checkpoint` and `memory add
+/// --session-handoff` use it; a file elsewhere is captured as entries but is not indexed (a rebuild could not find it).
+let sessionHandoffPath (session: string) : string = $"_code_agent/{session}/session-handoff.json"
+
+let private strOf (n: JsonNode | null) : string =
+    match n with
+    | :? JsonValue as v -> (match v.TryGetValue<string>() with | true, s -> s | _ -> "")
+    | _ -> ""
+
+/// A session handoff file is indexed only when `memory add --session-handoff` would accept it: every item passes the Entry
+/// table rules and the secret scan. A refused file is never indexed (its tokens would carry what was refused).
+let private sessionHandoffOk (text: string) : bool =
+    try
+        let items =
+            match JsonNode.Parse text with
+            | :? JsonArray as a -> Some a
+            | :? JsonObject as o -> (match o["memory"] with :? JsonArray as a -> Some a | _ -> None)
+            | _ -> None
+        match items with
+        | None -> false
+        | Some a ->
+            a
+            |> Seq.forall (fun n ->
+                match n with
+                | :? JsonObject as o ->
+                    let f (k: string) = (strOf o[k]).Trim()
+                    let e =
+                        { Fields =
+                            [ "id", "x"; "type", f "type"; "scope", f "scope"; "scope_ref", f "scope_ref"; "state", "accepted"; "origin", "handoff"
+                              "author", "agent"; "date", "2000-01-01" ]
+                            |> List.filter (fun (_, v) -> v <> "") |> Map.ofList
+                          Body = f "body" }
+                    validate e = [] && secretHits e = ""
+                | _ -> false)
+    with _ -> false
+
+/// Handoff files of the project as index sections: an accepted run handoff (`_code_agent/*/runs/*/handoff.json` with
+/// `accepted: true`, which only `step done` stamps; a refused one is moved to `handoff.rejected.N.json`) and a valid session
+/// handoff. A file with a secret in it is skipped. The index holds tokens, the path and a hash; the text stays in the file.
+let handoffSections (root: string) : MemoryDocs.Section list =
+    let ordinal (xs: string[]) = xs |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b)) |> Array.toList
+    let base' = Path.Combine(root, "_code_agent")
+    let rel (p: string) = Path.GetRelativePath(root, p).Replace('\\', '/')
+    let read (p: string) = try Some(File.ReadAllText p) with _ -> None
+    let clean (t: string) = (Secrets.scan t |> Secrets.describeHits) = ""
+    if not (Directory.Exists base') then []
+    else
+        [ for sdir in ordinal (Directory.GetDirectories base') do
+              let sh = Path.Combine(sdir, "session-handoff.json")
+              if File.Exists sh && not (PathSafety.isLink sh) then
+                  match read sh with
+                  | Some t when clean t && sessionHandoffOk t ->
+                      match MemoryDocs.handoffSection "session_handoff" (rel sh) t with
+                      | Some s -> yield s
+                      | None -> ()
+                  | _ -> ()
+              let runs = Path.Combine(sdir, "runs")
+              if Directory.Exists runs then
+                  for rdir in ordinal (Directory.GetDirectories runs) do
+                      let h = Path.Combine(rdir, "handoff.json")
+                      if File.Exists h && not (PathSafety.isLink h) then
+                          match read h with
+                          | Some t when clean t ->
+                              let accepted =
+                                  try
+                                      match JsonNode.Parse t with
+                                      | :? JsonObject as o ->
+                                          match o["accepted"] with
+                                          | :? JsonValue as v -> (match v.TryGetValue<bool>() with | true, b -> b | _ -> false)
+                                          | _ -> false
+                                      | _ -> false
+                                  with _ -> false
+                              if accepted then
+                                  match MemoryDocs.handoffSection "run_handoff" (rel h) t with
+                                  | Some s -> yield s
+                                  | None -> ()
+                          | _ -> () ]
+
+/// Every section the index holds besides entries: documents and handoffs.
+let private scanAll (root: string) : MemoryDocs.Section list = MemoryDocs.scan root @ handoffSections root
+
 /// What a rebuild did: entries indexed, entry files skipped, document sections in the index, the sections that were
 /// (re-)indexed because they are new or their hash changed (`path#heading`), and stored sections that were dropped.
 type ReindexResult = { Entries: int; Skipped: int; Sections: int; Reindexed: string list; Dropped: int }
@@ -245,7 +330,7 @@ let reindexAll (root: string) : ReindexResult =
         d["len"] <- JsonValue.Create terms.Length
         d["tf"] <- tf
         docs.Add d
-    let recs, reindexed, dropped = MemoryDocs.sync stored (MemoryDocs.scan root)
+    let recs, reindexed, dropped = MemoryDocs.sync stored (scanAll root)
     let root' = JsonObject()
     root'["fingerprint"] <- JsonValue.Create(fingerprint root)
     root'["docs"] <- docs
@@ -281,7 +366,7 @@ let loadIndexAll (root: string) : Doc list * MemoryDocs.Record list =
                           Len = d["len"].GetValue<int>() })
                     |> Seq.toList
                 let stored = readStoredSections root
-                let recs, reindexed, dropped = MemoryDocs.sync stored (MemoryDocs.scan root)
+                let recs, reindexed, dropped = MemoryDocs.sync stored (scanAll root)
                 if not reindexed.IsEmpty || dropped > 0 then
                     n["sections"] <- sectionsNode recs
                     PathSafety.writeAllText (indexFile root) (n.ToJsonString())

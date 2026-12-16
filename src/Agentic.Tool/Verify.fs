@@ -205,6 +205,11 @@ let ruleFindings (rules: Rule list) : Finding list =
               for p in unknown do
                   yield finding "FR065" Fail $"mandatory rule '{r.Id}': enforcement point '{p}' is not a check verify implements ({csv implementedChecks})" ]
 
+/// FR-065 listing: one line per rule with its id, enforcement value and enforcement points (what `verify` prints).
+let enforcementRows (rules: Rule list) : string list =
+    [ for r in rules ->
+        sprintf "            %-30s %-11s %s" r.Id (defaultArg r.Enforcement "(none)") (if r.EnforcedBy.IsEmpty then "(none)" else csv r.EnforcedBy) ]
+
 /// SC-021 summary lines: one count per enforcement value, then every rule that is not `full` with its gap.
 let enforcementSummary (rules: Rule list) : string list =
     let valueOf (r: Rule) = defaultArg r.Enforcement "(none)"
@@ -1722,8 +1727,7 @@ let run (target: string) : int =
     | Some(Error e) -> add (finding "FR065" Fail e)
     | Some(Ok rules) ->
         printfn "INFO  mandatory rules and enforcement points (FR-065):"
-        for r in rules do
-            printfn "            %-30s %-11s %s" r.Id (defaultArg r.Enforcement "(none)") (if r.EnforcedBy.IsEmpty then "(none)" else csv r.EnforcedBy)
+        for l in enforcementRows rules do printfn "%s" l
         printfn "INFO  enforcement summary (SC-021):"
         for l in enforcementSummary rules do printfn "%s" l
         match ruleFindings rules with

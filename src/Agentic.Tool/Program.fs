@@ -620,7 +620,11 @@ let private mainWith (argv: string array) : int =
         | "tools" :: rest ->
             Tools.runCli rest
         | "checkpoint" :: rest ->
-            Checkpoint.run rest
+            let code = Checkpoint.run rest
+            // Spec 016 T017: a finished checkpoint step captures the session handoff when its file exists.
+            // Checkpoint.fs compiles before Memory.fs, so the call is here, not there.
+            if code = 0 then MemoryCapture.atCheckpoint (Directory.GetCurrentDirectory()) DateTime.UtcNow Console.Out Console.Error rest |> ignore
+            code
         | "runs" :: rest when List.contains "--snapshot" rest ->
             // Read-only JSON for the dashboard: no session lock, no stale persistence, no writes (RunView.fs).
             RunView.runCli (rest |> List.filter (fun a -> a <> "--snapshot"))

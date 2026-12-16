@@ -3939,18 +3939,13 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
                 writeHandoff handoffPath o
                 Runs.writeRun sdir mirrored
                 Runs.appendEvents sdir (events @ warnings @ mirrorEvents)
-                // Spec 016 FR-003: only an accepted handoff writes entries (idempotent by run key and item index).
+                // Spec 016 FR-003, T021: only an accepted handoff writes entries (idempotent by run key and item index) and is indexed once.
                 let memoryLine =
-                    match MemoryCapture.parseItems o with
-                    | Ok(_ :: _ as items) ->
-                        let cap =
-                            manifestText manifest "memory.session_cap"
-                            |> Option.bind (fun t -> match Int32.TryParse t with | true, n when n > 0 -> Some n | _ -> None)
-                            |> Option.defaultValue MemoryCapture.defaultCap
-                        match MemoryCapture.write project (now.ToString("yyyy-MM-dd")) cap memProvenance items with
-                        | Ok oc -> MemoryCapture.summaryLine cap items.Length oc + "\n"
-                        | Error m -> $"memory: not written ({m})\n"
-                    | _ -> ""
+                    let cap =
+                        manifestText manifest "memory.session_cap"
+                        |> Option.bind (fun t -> match Int32.TryParse t with | true, n when n > 0 -> Some n | _ -> None)
+                        |> Option.defaultValue MemoryCapture.defaultCap
+                    MemoryCapture.acceptRun project (now.ToString("yyyy-MM-dd")) cap memProvenance o
                 Protected.dropPrint project opts.Session runId key
                 match lock, verifiedPrint with
                 | Some _, Some vp -> Protected.writeBaseline project opts.Session vp |> ignore

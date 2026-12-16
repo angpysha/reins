@@ -136,3 +136,158 @@ let ``session handoff with a malformed item is refused and writes nothing`` () =
     Assert.Equal(1, code)
     Assert.Contains("memory[1]", e.ToString())
     Assert.False(Directory.Exists(Memory.entriesDir r))
+
+// ---------------------------------------------------------------------------
+// T015 end to end, T021, T017 checkpoint, T018 verify listing
+// ---------------------------------------------------------------------------
+
+let private put (root: string) (rel: string) (text: string) =
+    let p = Path.Combine(root, rel)
+    Directory.CreateDirectory(Path.GetDirectoryName p) |> ignore
+    File.WriteAllText(p, text)
+
+let private sections (root: string) = Memory.loadIndexAll root |> snd
+let private runHandoffs (root: string) = sections root |> List.filter (fun r -> r.Source = "run_handoff")
+let private sessionHandoffs (root: string) = sections root |> List.filter (fun r -> r.Source = "session_handoff")
+
+/// The accept path of `step done`: `Steps.complete` needs a Spec Kit engine run, a gate ledger, gitleaks and a protected-area
+/// print, so no test can drive it on a fixture. What it calls once the handoff is accepted and stamped is `acceptRun`
+/// (`Steps.fs` calls nothing else for memory), and that is what runs here on a handoff written the way `step done` writes it.
+let private acceptedHandoff (items: string list) =
+    let h = JsonNode.Parse("{\"result\":\"done\",\"summary\":\"Built the walrus queue.\",\"memory\":[" + String.Join(",", items) + "]}").AsObject()
+    h["accepted"] <- JsonValue.Create true
+    h
+
+[<Fact>]
+let ``accept path: two memory items give two entries with run key and commit, the handoff is indexed once`` () =
+    let r = tmp ()
+    let rel = "_code_agent/s1/runs/implement/handoff.json"
+    let h = acceptedHandoff [ item "decision" "Use SQLite."; item "dead_end" "Redis did not fit." ]
+    put r rel (h.ToJsonString())
+    Memory.reindexAll r |> ignore // an index exists, so accept refreshes it now
+    let line = MemoryCapture.acceptRun r date 10 (prov "implement") h
+    Assert.Contains("2 entries written", line)
+    let es = entries r
+    Assert.Equal(2, es.Length)
+    for e in es do
+        Assert.Equal("implement", Memory.field "run" e)
+        Assert.Equal("abc1234", Memory.field "commit" e)
+    let recs = runHandoffs r
+    Assert.Equal(1, recs.Length)
+    Assert.Equal(rel, recs.Head.Path)
+    // accepting again: no duplicate entry, no second record
+    let again = MemoryCapture.acceptRun r date 10 (prov "implement") h
+    Assert.Contains("already recorded", again)
+    Assert.Equal(2, (entries r).Length)
+    Assert.Equal(1, (runHandoffs r).Length)
+    // the index holds tokens, never the text of the handoff
+    Assert.DoesNotContain("walrus queue", File.ReadAllText(Memory.indexFile r))
+    Assert.Contains("walrus", File.ReadAllText(Memory.indexFile r))
+
+[<Fact>]
+let ``accept path: a refused handoff writes no entry and is not indexed`` () =
+    let r = tmp ()
+    let bad = acceptedHandoff [ item "decision" "Fine."; "{\"type\":\"nope\",\"body\":\"x\",\"scope\":\"project\"}" ]
+    // step done refuses on these problems and never calls acceptRun
+    Assert.NotEmpty(MemoryCapture.handoffProblems date (prov "implement") bad)
+    // what a refusal leaves on disk: the handoff moved aside, or one that was never stamped
+    put r "_code_agent/s1/runs/implement/handoff.rejected.1.json" (bad.ToJsonString())
+    let unstamped = JsonNode.Parse("{\"result\":\"done\",\"summary\":\"Unstamped walrus.\"}").AsObject()
+    put r "_code_agent/s1/runs/review/handoff.json" (unstamped.ToJsonString())
+    Memory.reindexAll r |> ignore
+    Assert.Empty(entries r)
+    Assert.Empty(runHandoffs r)
+
+[<Fact>]
+let ``a run handoff with a secret in it is not indexed`` () =
+    let r = tmp ()
+    let key = "gh" + "p_" + "Zx9Qw3Lm7Rt2Vb5Nc8Kd1" + "Hf6Jg4Ys0Pe3Uaq"
+    let h = acceptedHandoff []
+    h["summary"] <- JsonValue.Create($"Key {key} was used.")
+    put r "_code_agent/s1/runs/implement/handoff.json" (h.ToJsonString())
+    Memory.reindexAll r |> ignore
+    Assert.Empty(runHandoffs r)
+    Assert.DoesNotContain("Zx9Qw3", File.ReadAllText(Memory.indexFile r))
+
+[<Fact>]
+let ``session handoff is indexed once; deleting the index and reindexing gives the same record`` () =
+    let r = tmp ()
+    let rel = Memory.sessionHandoffPath "sess"
+    put r rel ("{\"memory\":[" + item "preference" "Use short commits." + "]}")
+    let run () =
+        let o, e = new StringWriter(), new StringWriter()
+        MemoryCapture.runSessionHandoff r DateTime.UtcNow o e (Map.ofList [ "--session", "sess" ]) // --file defaults to the convention
+    Assert.Equal(0, run ())
+    Assert.Equal(0, run ())
+    Assert.Equal(1, (entries r).Length)
+    let recs = sessionHandoffs r
+    Assert.Equal(1, recs.Length)
+    Assert.Equal(rel, recs.Head.Path)
+    Directory.Delete(Path.GetDirectoryName(Memory.indexFile r), true)
+    Memory.reindexAll r |> ignore
+    Assert.Equal<string list>([ rel ], sessionHandoffs r |> List.map (fun x -> x.Path))
+
+[<Fact>]
+let ``a refused session handoff and a file outside the convention path are not indexed`` () =
+    let r = tmp ()
+    put r (Memory.sessionHandoffPath "bad") ("[" + item "fact" "Fine." + ",{\"type\":\"fact\"}]")
+    let o, e = new StringWriter(), new StringWriter()
+    Assert.Equal(1, MemoryCapture.runSessionHandoff r DateTime.UtcNow o e (Map.ofList [ "--session", "bad" ]))
+    put r "notes/other.json" ("[" + item "fact" "Elsewhere." + "]")
+    Assert.Equal(0, MemoryCapture.runSessionHandoff r DateTime.UtcNow o e (Map.ofList [ "--session", "other"; "--file", "notes/other.json" ]))
+    Assert.Equal(1, (entries r).Length)
+    Memory.reindexAll r |> ignore
+    Assert.Empty(sessionHandoffs r)
+
+[<Fact>]
+let ``recall ranks a handoff hit below an entry on a tie`` () =
+    let r = tmp ()
+    let b = "Quokka routing uses the ring."
+    MemoryCapture.write r date 10 (prov "k1") (parse (handoff [ item "fact" b ])) |> Result.defaultWith failwith |> ignore
+    // a handoff whose only indexed text is the same words, so both score alike
+    put r (Memory.sessionHandoffPath "t") ("{\"memory\":[" + item "fact" b + "]}")
+    let e = new StringWriter()
+    let out = new StringWriter()
+    Assert.Equal(0, Memory.runRecall r out e [ "quokka routing ring"; "--limit"; "5" ])
+    let text = out.ToString()
+    Assert.True(text.IndexOf "[entry]" >= 0 && text.IndexOf "[session_handoff]" > text.IndexOf "[entry]", text)
+
+[<Fact>]
+let ``checkpoint done captures the session handoff when its file exists and only then`` () =
+    let r = tmp ()
+    let run args =
+        let o, e = new StringWriter(), new StringWriter()
+        MemoryCapture.atCheckpoint r DateTime.UtcNow o e args, o.ToString()
+    // no file: nothing happens
+    Assert.False(fst (run [ "done"; "s1"; "p"; "st"; "sum" ]))
+    put r (Memory.sessionHandoffPath "s1") ("{\"memory\":[" + item "decision" "Ship on Fridays." + "]}")
+    // other subcommands do not capture
+    Assert.False(fst (run [ "log"; "s1"; "p"; "st"; "text" ]))
+    let ran, outText = run [ "done"; "s1"; "p"; "st"; "sum" ]
+    Assert.True ran
+    Assert.Contains("1 entries written", outText)
+    Assert.Equal(1, (entries r).Length)
+    Assert.Equal(1, (sessionHandoffs r).Length)
+
+let private listing (rows: string list) (id: string) = rows |> List.tryFind (fun l -> l.Trim().StartsWith(id + " "))
+
+let private fixtureRules () =
+    // a fixture project catalog: only core/enforcement.yml, copied from the real one
+    let cat = tmp ()
+    let real = Agentic.Tool.Tests.SkillMetaTests.realCatalogRoot ()
+    put cat "core/enforcement.yml" (File.ReadAllText(Path.Combine(real, "core", "enforcement.yml")))
+    match Verify.loadRules cat with
+    | Some(Ok rules) -> rules
+    | other -> failwithf "enforcement.yml did not load: %A" other
+
+[<Fact>]
+let ``verify lists memory-capture-handoffs as partial with its enforcement points and gap sentence`` () =
+    let rules = fixtureRules ()
+    let row = listing (Verify.enforcementRows rules) "memory-capture-handoffs" |> Option.defaultWith (fun () -> failwith "row missing")
+    Assert.Contains("partial", row)
+    Assert.Contains("agentic-tool step done", row)
+    Assert.Contains("agentic-tool memory add --session-handoff", row)
+    let gap = listing (Verify.enforcementSummary rules) "memory-capture-handoffs" |> Option.defaultWith (fun () -> failwith "gap missing")
+    Assert.Contains("partial", gap)
+    Assert.Contains("no hook runs at session end on any host today", gap)
+    Assert.Empty(Verify.ruleFindings rules)

@@ -148,6 +148,26 @@ let summaryLine (cap: int) (itemCount: int) (o: Outcome) : string =
         let again = if o.Existing.IsEmpty then "" else $", {o.Existing.Length} already recorded"
         $"memory: {o.Written.Length} entries written{again}{dropped}"
 
+/// T021: the handoff files are found on disk by `Memory.handoffSections`, so a handoff has one record whatever the number of
+/// calls. When an index exists it is brought up to date now (a missing index is built from the disk on the next `recall`).
+let refreshIndex (root: string) : unit =
+    try
+        if File.Exists(Memory.indexFile root) then Memory.reindexAll root |> ignore
+    with _ -> ()
+
+/// What `step done` calls once it has accepted a run handoff and stamped it on disk: writes the `memory[]` entries (T015) and
+/// indexes the handoff once as source `run_handoff` (T021). Returns the line for the output, "" when there is nothing to say.
+let acceptRun (root: string) (date: string) (cap: int) (p: Provenance) (handoff: JsonObject) : string =
+    let line =
+        match parseItems handoff with
+        | Ok(_ :: _ as items) ->
+            match write root date cap p items with
+            | Ok oc -> summaryLine cap items.Length oc + "\n"
+            | Error m -> $"memory: not written ({m})\n"
+        | _ -> ""
+    refreshIndex root
+    line
+
 // ---------------------------------------------------------------------------
 // Session handoff: `memory add --session-handoff` (FR-003)
 // ---------------------------------------------------------------------------
@@ -166,11 +186,14 @@ let private readSessionFile (path: string) : Result<Item list, string list> =
 
 /// Session handoff for checkpoint and session end. Entries are `origin: handoff`, author `agent`, state `accepted`, provenance
 /// `session`, and keyed by session and content, so a repeated call writes nothing twice.
-/// Usage: memory add --session-handoff --session ID --file PATH [--commit SHA] [--cap N] [--target DIR]
+/// Without `--file` the file is `_code_agent/ID/session-handoff.json` (`Memory.sessionHandoffPath`); a valid file at that path
+/// is also indexed once as source `session_handoff` (T021).
+/// Usage: memory add --session-handoff --session ID [--file PATH] [--commit SHA] [--cap N] [--target DIR]
 let runSessionHandoff (root: string) (now: DateTime) (out: TextWriter) (err: TextWriter) (opts: Map<string, string>) : int =
     let get k = Map.tryFind k opts
-    match get "--session", get "--file" with
-    | Some session, Some file when session.Trim() <> "" ->
+    match get "--session" with
+    | Some session when session.Trim() <> "" ->
+        let file = get "--file" |> Option.defaultValue (Memory.sessionHandoffPath (session.Trim()))
         let path = if Path.IsPathRooted file then file else Path.Combine(root, file)
         let cap = get "--cap" |> Option.bind (fun s -> match Int32.TryParse s with | true, n when n > 0 -> Some n | _ -> None) |> Option.defaultValue defaultCap
         let p = { Session = session.Trim(); Run = "session-" + session.Trim(); Commit = get "--commit" }
@@ -192,10 +215,21 @@ let runSessionHandoff (root: string) (now: DateTime) (out: TextWriter) (err: Tex
                     err.WriteLine $"refused: {m}"
                     1
                 | Ok o ->
+                    refreshIndex root
                     out.WriteLine(
                         (summaryLine cap items.Length o |> fun s -> if s = "" then "memory: 0 entries written" else s)
                         + (if o.Written.IsEmpty then "" else " (" + String.Join(", ", o.Written) + ")"))
                     0
     | _ ->
-        err.WriteLine "usage: agentic-tool memory add --session-handoff --session ID --file PATH [--commit SHA] [--cap N] [--target DIR]"
+        err.WriteLine "usage: agentic-tool memory add --session-handoff --session ID [--file PATH] [--commit SHA] [--cap N] [--target DIR]"
         1
+
+/// `checkpoint done <session> ...` captures the session handoff when its file `_code_agent/<session>/session-handoff.json`
+/// exists (spec 016 T017). `Checkpoint.fs` compiles before `Memory.fs`, so `Program.fs` calls this after `Checkpoint.run`. A
+/// refused or failing capture is reported and never changes the checkpoint's exit code. Returns true when a capture ran.
+let atCheckpoint (root: string) (now: DateTime) (out: TextWriter) (err: TextWriter) (args: string list) : bool =
+    match args with
+    | "done" :: session :: _ when File.Exists(Path.Combine(root, Memory.sessionHandoffPath session)) ->
+        runSessionHandoff root now out err (Map.ofList [ "--session", session ]) |> ignore
+        true
+    | _ -> false

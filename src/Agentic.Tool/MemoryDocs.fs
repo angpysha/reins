@@ -14,7 +14,7 @@ open System.Text
 open System.Text.Json.Nodes
 open System.Text.RegularExpressions
 
-/// FR-014. The two handoff values are defined here; nothing indexes them yet (T021 waits for increment B).
+/// FR-014. `run_handoff` and `session_handoff` are indexed by `Memory.handoffSections` (T021).
 let sources = [ "spec"; "plan"; "tasks"; "glossary"; "adr"; "run_handoff"; "session_handoff"; "entry" ]
 
 /// Order of authority for ties (FR-015): spec, plan, ADR (and the glossary) > tasks > entries > handoffs. Lower is stronger.
@@ -103,10 +103,37 @@ let scan (root: string) : Section list =
           | Some text ->
               for (h, b) in splitSections text -> { Source = src; Path = path; Heading = h; Hash = hashOf h b; Text = b } ]
 
+/// Heading of the one record a handoff file has (T021): a handoff is one unit, not split by heading.
+let handoffHeading = "(handoff)"
+
+let private jsonStrings (n: JsonNode | null) : string list =
+    let rec go (key: string) (n: JsonNode | null) : string list =
+        match n with
+        | :? JsonValue as v ->
+            match v.TryGetValue<string>() with
+            | true, s when key <> "accepted" -> [ s ]
+            | _ -> []
+        | :? JsonArray as a -> a |> Seq.toList |> List.collect (go key)
+        | :? JsonObject as o -> o |> Seq.toList |> List.collect (fun kv -> go kv.Key kv.Value)
+        | _ -> []
+    go "" n
+
+/// T021: a handoff file as one section. Its tokens come from the string values of the JSON (not the key names); the hash
+/// is of the whole file, so a changed file is re-indexed under the same path and never indexed twice. Text that is not
+/// JSON is not a handoff: None.
+let handoffSection (source: string) (path: string) (rawText: string) : Section option =
+    try
+        match JsonNode.Parse rawText with
+        | :? JsonObject as o ->
+            Some { Source = source; Path = path; Heading = handoffHeading; Hash = hashOf handoffHeading rawText; Text = String.Join("\n", jsonStrings o) }
+        | _ -> None
+    with _ -> None
+
 /// The text of one section, read from the file now (the index holds none of it).
 let sectionText (root: string) (path: string) (heading: string) : string option =
     match readSafe (Path.Combine(root, path)) with
     | None -> None
+    | Some text when heading = handoffHeading -> Some text
     | Some text -> splitSections text |> List.tryFind (fun (h, _) -> h = heading) |> Option.map snd
 
 let private toRecord (s: Section) : Record =

@@ -497,6 +497,41 @@ let ``SC-001 deleting the index and rebuilding gives identical recall over entri
     Assert.Equal<string list>(before, run ())
 
 [<Fact>]
+let ``SC-001 over all eight sources: entries, five documents and both handoffs`` () =
+    let r = docsFixture ()
+    add r [ "--type"; "decision"; "--body"; "We keep the pangolin store in SQLite." ] |> ignore
+    // an accepted run handoff (stamped by step done), a refused one moved aside, and a session handoff
+    write r "_code_agent/s1/runs/implement/handoff.json" "{\"result\":\"done\",\"summary\":\"Wired the axolotl scheduler.\",\"accepted\":true}"
+    write r "_code_agent/s1/runs/implement/handoff.rejected.1.json" "{\"result\":\"done\",\"summary\":\"Refused ibex text.\",\"accepted\":true}"
+    write r "_code_agent/s1/session-handoff.json" "{\"memory\":[{\"type\":\"preference\",\"body\":\"Prefer the heron naming.\",\"scope\":\"project\"}]}"
+    let queries =
+        [ [ "pangolin" ]; [ "sqlite store" ]; [ "zebrafish cache" ]; [ "quokka" ]; [ "narwhal parser" ]; [ "walrus"; "--source"; "plan" ]
+          [ "axolotl scheduler" ]; [ "heron naming" ]; [ "ibex" ]; [ "scheduler"; "--source"; "run_handoff" ]
+          [ "naming"; "--source"; "session_handoff" ]; [ "limits" ] ]
+    let run () = queries |> List.map (fun q -> let _, o, _ = recall r q in o)
+    let before = run ()
+    // all eight sources are present (entries are in the same index file as the sections)
+    let recs = Memory.loadIndexAll r |> snd
+    let seen = (recs |> List.map (fun x -> x.Source)) @ [ "entry" ] |> List.distinct |> List.sort
+    Assert.Equal<string list>(MemoryDocs.sources |> List.sort, seen)
+    Assert.Contains(before, fun o -> o.Contains "[run_handoff]")
+    Assert.Contains(before, fun o -> o.Contains "[session_handoff]")
+    Assert.Contains(before, fun o -> o.Contains "[entry]")
+    // a refused handoff is not a source
+    Assert.DoesNotContain(before, fun o -> o.Contains "rejected")
+    Directory.Delete(Path.GetDirectoryName(Memory.indexFile r), true)
+    Assert.Equal<string list>(before, run ())
+    Directory.Delete(Path.GetDirectoryName(Memory.indexFile r), true)
+    Memory.reindexAll r |> ignore
+    Assert.Equal<string list>(before, run ())
+    // one record per handoff however often the index is rebuilt
+    Memory.reindexAll r |> ignore
+    Memory.reindexAll r |> ignore
+    let recs2 = Memory.loadIndexAll r |> snd
+    Assert.Equal(1, recs2 |> List.filter (fun x -> x.Source = "run_handoff") |> List.length)
+    Assert.Equal(1, recs2 |> List.filter (fun x -> x.Source = "session_handoff") |> List.length)
+
+[<Fact>]
 let ``the index file holds no section text`` () =
     let r = docsFixture ()
     Memory.reindexAll r |> ignore

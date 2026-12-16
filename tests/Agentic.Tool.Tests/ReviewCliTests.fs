@@ -65,3 +65,18 @@ let ``bad arguments exit 2 and a missing review exits 1`` () =
 [<Fact>]
 let ``help review is listed`` () =
     Assert.True((Help.tryFind "review").IsSome)
+
+[<Fact>]
+let ``verify lists reviewer-package-only (FR-003) as partial with its enforcement point and gap sentence`` () =
+    let cat = Path.Combine(Path.GetTempPath(), "revverify-" + Guid.NewGuid().ToString("N"))
+    Directory.CreateDirectory(Path.Combine(cat, "core")) |> ignore
+    let real = Agentic.Tool.Tests.SkillMetaTests.realCatalogRoot ()
+    File.Copy(Path.Combine(real, "core", "enforcement.yml"), Path.Combine(cat, "core", "enforcement.yml"))
+    let rules = match Verify.loadRules cat with | Some(Ok r) -> r | other -> failwithf "enforcement.yml did not load: %A" other
+    let find (id: string) (ls: string list) = ls |> List.tryFind (fun l -> l.Trim().StartsWith(id + " ")) |> Option.defaultWith (fun () -> failwith $"{id} not listed")
+    let row = find "reviewer-package-only" (Verify.enforcementRows rules)
+    Assert.Contains("partial", row)
+    Assert.Contains("agentic-tool review open", row)
+    let gap = find "reviewer-package-only" (Verify.enforcementSummary rules)
+    Assert.Contains("partial", gap)
+    Assert.Contains("a separate chat can still read the whole repository", gap)
