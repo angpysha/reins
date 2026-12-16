@@ -165,6 +165,11 @@ let build (project: string) (session: string) (now: DateTime) (o: Options) : Res
                             if File.Exists p then yield $"from {f}:\n" + fenced (File.ReadAllText p)
                             else yield $"{f}: file not found" ]
                     recordedTests project session @ fromFiles
+                let feature =
+                    match o.Feature with
+                    | Some f -> f.Split([| '/'; '\\' |], StringSplitOptions.RemoveEmptyEntries) |> Array.tryLast
+                    | None -> Memory.currentFeature project None
+                let rejected = match feature with Some f -> ReviewStore.rejectedPoints project f | None -> []
                 let rd = ReviewStore.roundDir project session round
                 PathSafety.SafeDir.CreateDirectory rd |> ignore
                 PathSafety.SafeFile.WriteAllText(ReviewStore.diffPath project session round, diff)
@@ -198,6 +203,18 @@ let build (project: string) (session: string) (now: DateTime) (o: Options) : Res
                 line "## 5. Test results"
                 line ""
                 if tests.IsEmpty then line "no test results recorded for this session." else for t in tests do line t
+                line ""
+                line "## 6. Points already rejected in this feature"
+                line ""
+                match feature with
+                | None -> line "no feature for this session: no rejected points are listed."
+                | Some feat ->
+                    match rejected with
+                    | [] -> line $"none: no point has been rejected in feature {feat}."
+                    | ps ->
+                        line $"The human rejected these points in feature {feat}. Do not raise them again; a finding with the same file and claim is stored but marked `previously rejected`."
+                        for p in ps do
+                            line $"- {p.File}:{p.Line} claim: {p.Claim} (rejected: {p.Reason})"
                 let pkg = ReviewStore.packagePath project session round
                 PathSafety.SafeFile.WriteAllText(pkg, sb.ToString())
                 let relPkg = Path.GetRelativePath(project, pkg).Replace('\\', '/')
@@ -207,6 +224,7 @@ let build (project: string) (session: string) (now: DateTime) (o: Options) : Res
                       Base = b
                       Head = h
                       Task = taskId
+                      Feature = feature
                       MinorCap = defaultArg o.MinorCap ReviewStore.defaultMinorCap
                       Package = relPkg
                       Findings = []
@@ -223,4 +241,5 @@ let build (project: string) (session: string) (now: DateTime) (o: Options) : Res
                           "task", taskNote
                           "evidence block", (if evidence.IsSome then "present" else "absent (no evidence block)")
                           "map slice", (if mapSlice.IsSome then "present" else "absent (no map)")
-                          "test results", (if tests.IsEmpty then "absent" else $"{tests.Length} entry(ies)") ] }
+                          "test results", (if tests.IsEmpty then "absent" else $"{tests.Length} entry(ies)")
+                          "rejected points", (if feature.IsNone then "absent (no feature)" else $"{rejected.Length} listed") ] }

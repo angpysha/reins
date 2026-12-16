@@ -15,6 +15,9 @@ let defaultMinorCap = 10
 
 let severities = [ "blocker"; "major"; "minor"; "question" ]
 
+/// A finding that matches a point already rejected in the same feature (T017, SC-002): the reason of that rejection.
+type PrevRejected = { Reason: string; From: string }
+
 type Finding =
     { Id: string
       File: string
@@ -23,7 +26,8 @@ type Finding =
       Claim: string
       Evidence: string
       Suggest: string
-      At: string }
+      At: string
+      PrevRejected: PrevRejected option }
 
 type Round =
     { ReviewId: string
@@ -31,6 +35,8 @@ type Round =
       Base: string
       Head: string
       Task: string option
+      /// Feature directory name of the session (T016): scope of a rejected point. None when the session has no feature.
+      Feature: string option
       MinorCap: int
       Package: string
       Findings: Finding list
@@ -102,6 +108,13 @@ let private findingToJson (f: Finding) : JsonNode =
     o["evidence"] <- JsonValue.Create f.Evidence
     o["suggested_change"] <- JsonValue.Create f.Suggest
     o["at"] <- JsonValue.Create f.At
+    match f.PrevRejected with
+    | Some p ->
+        let x = JsonObject()
+        x["reason"] <- JsonValue.Create p.Reason
+        x["from"] <- JsonValue.Create p.From
+        o["previously_rejected"] <- x
+    | None -> ()
     o :> JsonNode
 
 let private findingOfJson (o: JsonObject) : Finding =
@@ -112,7 +125,11 @@ let private findingOfJson (o: JsonObject) : Finding =
       Claim = str o "claim"
       Evidence = str o "evidence"
       Suggest = str o "suggested_change"
-      At = str o "at" }
+      At = str o "at"
+      PrevRejected =
+        match o["previously_rejected"] with
+        | :? JsonObject as x -> Some { Reason = str x "reason"; From = str x "from" }
+        | _ -> None }
 
 let private clone (n: JsonNode option) : JsonNode | null =
     match n with
@@ -126,6 +143,7 @@ let toJson (r: Round) : JsonObject =
     o["base"] <- JsonValue.Create r.Base
     o["head"] <- JsonValue.Create r.Head
     o["task"] <- (match r.Task with Some t -> JsonValue.Create t :> JsonNode | None -> null)
+    o["feature"] <- (match r.Feature with Some t -> JsonValue.Create t :> JsonNode | None -> null)
     o["minor_cap"] <- JsonValue.Create r.MinorCap
     o["package"] <- JsonValue.Create r.Package
     let fs = JsonArray()
@@ -155,6 +173,7 @@ let ofJson (o: JsonObject) : Result<Round, string> =
               Base = str o "base"
               Head = str o "head"
               Task = (match str o "task" with "" -> None | t -> Some t)
+              Feature = (match str o "feature" with "" -> None | t -> Some t)
               MinorCap = (let c = int' o "minor_cap" in if c > 0 then c else defaultMinorCap)
               Package = str o "package"
               Findings = findings
@@ -194,6 +213,119 @@ let nextRoundIdentity (project: string) (session: string) : string * int =
         | Ok r -> r.ReviewId, n + 1
         | Error _ -> $"rev-{Guid.NewGuid():N}".Substring(0, 12), n + 1
     | None -> $"rev-{Guid.NewGuid():N}".Substring(0, 12), 1
+
+// ---------------------------------------------------------------------------
+// Triage and threads (spec 017 FR-005..FR-007; T014-T017)
+// ---------------------------------------------------------------------------
+
+/// What the human decided about one finding. Stored in `triage.<finding id>` of round.json.
+type TriageRecord =
+    { Decision: string // accept | reject
+      Reason: string option
+      At: string
+      /// Fix task id in the tracker (accept with `br`).
+      Task: string option
+      /// An accepted finding without a tracker task: listed as an open fix item.
+      OpenFix: bool
+      /// 016 entry id of a rejection.
+      MemoryEntry: string option }
+
+type Message = { Author: string; At: string; Text: string }
+
+/// Lower case, every run of non-alphanumeric characters one space: the claim text two findings are compared by.
+let normClaim (s: string) : string =
+    Text.RegularExpressions.Regex.Replace((if isNull s then "" else s).ToLowerInvariant(), @"[^\p{L}\p{N}]+", " ").Trim()
+
+let private triageObject (r: Round) : JsonObject =
+    match r.Triage with
+    | Some(:? JsonObject as o) -> o
+    | _ -> JsonObject()
+
+let private strOpt (o: JsonObject) (k: string) = match str o k with "" -> None | v -> Some v
+
+/// Triage records of a round. An entry that is not an object (a hand-edited file) is skipped.
+let triageOf (r: Round) : Map<string, TriageRecord> =
+    triageObject r
+    |> Seq.choose (fun kv ->
+        match kv.Value with
+        | :? JsonObject as o ->
+            Some(kv.Key,
+                 { Decision = str o "decision"
+                   Reason = strOpt o "reason"
+                   At = str o "at"
+                   Task = strOpt o "task"
+                   OpenFix = (match o["open_fix"] with :? JsonValue as v -> (match v.TryGetValue<bool>() with | true, b -> b | _ -> false) | _ -> false)
+                   MemoryEntry = strOpt o "memory_entry" })
+        | _ -> None)
+    |> Map.ofSeq
+
+let setTriage (r: Round) (findingId: string) (t: TriageRecord) : Round =
+    let o = (triageObject r).DeepClone().AsObject()
+    let x = JsonObject()
+    x["decision"] <- JsonValue.Create t.Decision
+    x["reason"] <- (match t.Reason with Some v -> JsonValue.Create v :> JsonNode | None -> null)
+    x["at"] <- JsonValue.Create t.At
+    x["task"] <- (match t.Task with Some v -> JsonValue.Create v :> JsonNode | None -> null)
+    x["open_fix"] <- JsonValue.Create t.OpenFix
+    x["memory_entry"] <- (match t.MemoryEntry with Some v -> JsonValue.Create v :> JsonNode | None -> null)
+    o[findingId] <- x
+    { r with Triage = Some(o :> JsonNode) }
+
+/// Threads: `threads.<finding id>` is an array of `{author, at, message}`. A threads value that is not an object
+/// (the empty array a fresh round carries) holds no thread yet.
+let private threadsObject (r: Round) : JsonObject =
+    match r.Threads with
+    | Some(:? JsonObject as o) -> o
+    | _ -> JsonObject()
+
+let threadOf (r: Round) (findingId: string) : Message list =
+    match (threadsObject r)[findingId] with
+    | :? JsonArray as a ->
+        a |> Seq.choose (fun n -> match n with :? JsonObject as m -> Some { Author = str m "author"; At = str m "at"; Text = str m "message" } | _ -> None) |> List.ofSeq
+    | _ -> []
+
+let addThreadMessage (r: Round) (findingId: string) (m: Message) : Round =
+    let o = (threadsObject r).DeepClone().AsObject()
+    let arr =
+        match o[findingId] with
+        | :? JsonArray as a -> a
+        | _ -> JsonArray()
+    let x = JsonObject()
+    x["author"] <- JsonValue.Create m.Author
+    x["at"] <- JsonValue.Create m.At
+    x["message"] <- JsonValue.Create m.Text
+    arr.Add x
+    o[findingId] <- arr
+    { r with Threads = Some(o :> JsonNode) }
+
+/// A point rejected by the human in some session of the feature.
+type RejectedPoint =
+    { Session: string
+      Round: int
+      FindingId: string
+      File: string
+      Line: int
+      Claim: string
+      Reason: string }
+
+/// Rejected points of a feature, over every session's review rounds under `_code_agent/`. Structured data only:
+/// a rejection recorded in `triage` with its finding; no judgement. Oldest first.
+let rejectedPoints (project: string) (feature: string) : RejectedPoint list =
+    let root = Path.Combine(project, "_code_agent")
+    if not (Directory.Exists root) then
+        []
+    else
+        [ for d in Directory.GetDirectories root |> Array.sort do
+            let session = Path.GetFileName d
+            for n in (try rounds project session with _ -> []) do
+                match readRound project session n with
+                | Ok r when r.Feature = Some feature ->
+                    for kv in triageOf r do
+                        match kv.Value.Decision, kv.Value.Reason, r.Findings |> List.tryFind (fun f -> f.Id = kv.Key) with
+                        | "reject", Some reason, Some f ->
+                            yield { Session = session; Round = n; FindingId = f.Id; File = f.File; Line = f.Line; Claim = f.Claim; Reason = reason }
+                        | _ -> ()
+                | _ -> () ]
 
 // ---------------------------------------------------------------------------
 // Diff locations
@@ -301,6 +433,7 @@ let addFinding (project: string) (session: string) (round: int) (now: DateTime) 
     match readRound project session round with
     | Error e -> Error [ e ]
     | Ok r ->
+        let feature = r.Feature |> Option.orElse (Memory.currentFeature project None)
         let dp = diffPath project session round
         let locations = if File.Exists dp then diffLocations (File.ReadAllText dp) else Map.empty
         match validate locations r.MinorCap r.Findings input with
@@ -314,7 +447,17 @@ let addFinding (project: string) (session: string) (round: int) (now: DateTime) 
                   Claim = input.Claim.Trim()
                   Evidence = input.Evidence.Trim()
                   Suggest = input.Suggest.Trim()
-                  At = Runs.utcStamp now }
+                  At = Runs.utcStamp now
+                  PrevRejected = None }
+            let prev =
+                match feature with
+                | Some feat ->
+                    let key = normClaim f.Claim
+                    rejectedPoints project feat
+                    |> List.tryFind (fun p -> p.File = f.File && normClaim p.Claim = key)
+                    |> Option.map (fun p -> { Reason = p.Reason; From = $"{p.Session} round {p.Round} {p.FindingId}" })
+                | None -> None
+            let f = { f with PrevRejected = prev }
             writeRound project session { r with Findings = r.Findings @ [ f ] }
             Ok f
         | reasons -> Error reasons

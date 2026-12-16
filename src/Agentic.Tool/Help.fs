@@ -342,7 +342,8 @@ let commands: CommandHelp list =
           [ "agentic-tool review open <session> [--base REV] [--head REV] [--task T###] [--feature DIR] [--tests FILE]... [--minor-cap N] [--target DIR]"
             "agentic-tool review findings list <session> [--round N] [--json] [--target DIR]"
             "agentic-tool review findings show <session> <id> [--round N] [--target DIR]"
-            "agentic-tool review findings add <session> --at FILE:LINE --severity S --claim TEXT --evidence TEXT --suggest TEXT [--round N] [--target DIR]" ]
+            "agentic-tool review findings add <session> --at FILE:LINE --severity S --claim TEXT --evidence TEXT --suggest TEXT [--round N] [--target DIR]"
+            "agentic-tool review triage <session> <finding> accept | reject --reason TEXT | discuss --message TEXT [--author NAME] [--round N] [--target DIR]" ]
         Options =
           [ "open", "writes the package (package.md, diff.patch) and the round state under _code_agent/<session>/review/round-<n>/, then prints the reviewer card for the human to paste into a new, separate chat. Parts: the base..head diff, the task, the evidence block and the map slice of the implement handoff, test results; a part that does not exist is stated as absent. The implementer's summary and brief are never put in it"
             "--base, --head", "revisions of the diff (default: merge base with main or master, and HEAD)"
@@ -350,7 +351,12 @@ let commands: CommandHelp list =
             "--tests FILE", "a file of test results to include (repeatable); results of closed test runs are included by path"
             "--minor-cap N", "cap on minor findings of the round (default 10); the next one is refused"
             "findings add", "stores one finding. Refused, with the reason named and nothing stored: no file:line, a line that is not in diff.patch, empty evidence, no claim or suggested change, an unknown severity (blocker | major | minor | question), or the minor cap reached"
-            "findings list, show", "read the stored findings of the latest round (or --round N)"
+            "findings list, show", "read the stored findings of the latest round (or --round N), with triage status, thread and `previously rejected` marks"
+            "findings add (previously rejected)", "a finding with the same file and the same claim text (case and punctuation ignored; the line may differ) as a point rejected in the same feature is stored but marked `previously rejected` with that reason. No model judgement"
+            "triage accept", "the finding returns to the lane as a fix task: with tracker `beads` and `br` installed, `br create` makes a task whose title and notes carry the finding id and the task id is stored; with tracker `none`, no `br`, or a failed call, the finding is listed as an open fix item (never an error)"
+            "triage reject --reason", "the reason is required (exit 1 without it). The point becomes a 016 entry: type decision, state accepted, origin human, scope feature (scope_ref: the feature directory name; project scope when the session has no feature); body: the reason, then the location and the claim, the claim shortened with an ellipsis to fit 400 characters. A reason that alone breaks the body limit or holds a secret is refused and nothing is stored. The review package lists the rejected points of the feature"
+            "triage discuss --message", "appends a message with author (default human) and time to the thread of the finding; the finding stays open"
+            "triage", "human-only by instruction: the tool cannot tell a human from an agent, so an agent run is not refused (core/enforcement.yml, row review-triage-human-only, instruction). A finding is triaged once"
             targetOpt
             "isolation", "partial: the card names the package as the only input, but a separate chat can still read the repository (core/enforcement.yml)"
             "exit codes", "0 done, 1 refused or not found, 2 bad arguments" ]

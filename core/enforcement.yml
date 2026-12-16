@@ -246,6 +246,12 @@ rules:
     enforcement: partial
     gap: "the reviewer card names the package as the only input and the package never holds the implementer's summary or brief, but a separate chat can still read the whole repository, so isolation is by package and instruction"
     enforced_by: ["agentic-tool review open (builds the package without the summary or brief and prints the card)", "core/skills/review-findings/SKILL.md (text)"]
+  - id: review-triage-human-only
+    rule: "Only the human triages review findings (accept, reject, discuss); an agent never runs `agentic-tool review triage`"
+    source: "spec 017 FR-005, Q1"
+    enforcement: instruction
+    gap: "the tool cannot tell a human from an agent, so `review triage` runs for whoever calls it; the rule is the text of the review-findings skill and the reviewer card"
+    enforced_by: ["core/skills/review-findings/SKILL.md (text)"]
   - id: br-not-bd
     rule: "The beads tracker is driven with `br` only, never the legacy `bd`"
     source: "rules/beads.mdc"
