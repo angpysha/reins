@@ -40,6 +40,7 @@
     <Compile Include="SecretsTests.fs" />
     <Compile Include="RunViewTests.fs" />
     <Compile Include="ChatTranscriptsTests.fs" />
+    <Compile Include="DossierTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

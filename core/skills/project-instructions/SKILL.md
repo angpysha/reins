@@ -1,7 +1,7 @@
 ---
 name: project-instructions
 description: Repo-specific instructions under .agents/instructions/. Load when that folder exists in the project.
-applies_to: [requirements, design, planning, implement, review, test, security, infra, docs]
+applies_to: [requirements, design, planning, implement, review, test, security, infra, docs, owner]
 ---
 
 # Project instructions

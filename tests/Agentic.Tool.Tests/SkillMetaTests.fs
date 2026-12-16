@@ -6,7 +6,7 @@ open Xunit
 open Agentic.Tool
 
 let private vocab =
-    [ "requirements"; "design"; "planning"; "implement"; "review"; "test"; "security"; "infra"; "docs" ]
+    [ "requirements"; "design"; "planning"; "implement"; "review"; "test"; "security"; "infra"; "docs"; "owner" ]
 
 let private lines (xs: string list) = String.Join("\n", xs) + "\n"
 

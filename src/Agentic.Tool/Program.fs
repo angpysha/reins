@@ -670,6 +670,8 @@ let private mainWith (argv: string array) : int =
             let root = Runs.projectRootFrom (Directory.GetCurrentDirectory()) |> Option.defaultValue (Directory.GetCurrentDirectory())
             ChatTranscripts.runWith (ChatTranscripts.defaultAdapters ()) root Console.Out Console.Error rest
         | "memory" :: _ -> fail "usage: agentic-tool memory import --dry-run [--host claude|copilot] [--target DIR]"
+        | "owner" :: rest ->
+            Dossier.runCli rest
         | "toon" :: "encode" :: rest ->
             ToonEncode.runEncode rest
         | "version" :: _ ->
