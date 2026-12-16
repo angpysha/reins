@@ -24,6 +24,7 @@ Same text as the CLI: `agentic-tool help <command>` (or `agentic-tool <command> 
 | [`workspace`](#workspace) | Wrong-workspace guard: print the workspace card, or confirm a pending wrong-workspace notice so edits and step next work again. |
 | [`secrets`](#secrets) | Human only: put the edited secret allowlist (.gitleaks.toml, .gitleaksignore, orchestration.secrets) into effect. |
 | [`skills`](#skills) | User skills and vendored upstream skills: add, bind, remove, list, outdated, update. |
+| [`memory`](#memory) | Session memory: import existing chats of this project (read-only; only --dry-run exists so far). |
 | [`toon`](#toon) | Encode JSON as TOON (compact, token-efficient) for agent context. |
 | [`version`](#version) | Print the catalog version of the installed tool. |
 
@@ -834,6 +835,36 @@ The same from a script (commit from the printed diff):
 
 ```bash
 agentic-tool skills update mattpocock-skills --accept <commit>
+```
+
+## memory
+
+Session memory: import existing chats of this project (read-only; only --dry-run exists so far).
+
+```text
+agentic-tool memory import --dry-run [--host claude|copilot] [--target DIR]
+```
+
+| Option | Meaning |
+|--------|---------|
+| `import --dry-run` | list the chat transcripts of this project per host with human and agent turn counts, skipped records and format mismatches, then a total; no model is called and no host file is changed. Without --dry-run: exit 1 (not implemented yet) |
+| `--host H` | claude (~/.claude/projects) \| copilot (Copilot CLI ~/.copilot/session-state and VS Code chat sessions); default: both |
+| `--target DIR` | target repository (default: current directory) |
+| `match` | a transcript belongs to the project when its recorded cwd (Claude also a relocated path) or git root is the project or inside it (worktrees count); others are skipped and counted |
+| `exit codes` | 0 listed, 1 bad arguments, unknown --host, or no --dry-run |
+
+**Examples**
+
+What would be imported:
+
+```bash
+agentic-tool memory import --dry-run
+```
+
+Only Copilot chats of another project:
+
+```bash
+agentic-tool memory import --dry-run --host copilot --target ~/src/shop-api
 ```
 
 ## toon

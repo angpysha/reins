@@ -39,6 +39,7 @@
     <Compile Include="ToolsCacheTests.fs" />
     <Compile Include="SecretsTests.fs" />
     <Compile Include="RunViewTests.fs" />
+    <Compile Include="ChatTranscriptsTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

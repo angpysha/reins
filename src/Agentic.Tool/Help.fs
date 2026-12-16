@@ -320,6 +320,19 @@ let commands: CommandHelp list =
             "Review and take a newer upstream version", "agentic-tool skills update mattpocock-skills"
             "The same from a script (commit from the printed diff)", "agentic-tool skills update mattpocock-skills --accept <commit>" ] }
 
+      { Name = "memory"
+        Summary = "Session memory: import existing chats of this project (read-only; only --dry-run exists so far)."
+        Usage = [ "agentic-tool memory import --dry-run [--host claude|copilot] [--target DIR]" ]
+        Options =
+          [ "import --dry-run", "list the chat transcripts of this project per host with human and agent turn counts, skipped records and format mismatches, then a total; no model is called and no host file is changed. Without --dry-run: exit 1 (not implemented yet)"
+            "--host H", "claude (~/.claude/projects) | copilot (Copilot CLI ~/.copilot/session-state and VS Code chat sessions); default: both"
+            targetOpt
+            "match", "a transcript belongs to the project when its recorded cwd (Claude also a relocated path) or git root is the project or inside it (worktrees count); others are skipped and counted"
+            "exit codes", "0 listed, 1 bad arguments, unknown --host, or no --dry-run" ]
+        Examples =
+          [ "What would be imported", "agentic-tool memory import --dry-run"
+            "Only Copilot chats of another project", "agentic-tool memory import --dry-run --host copilot --target ~/src/shop-api" ] }
+
       { Name = "toon"
         Summary = "Encode JSON as TOON (compact, token-efficient) for agent context."
         Usage = [ "agentic-tool toon encode [--file PATH | --stdin] [--stats]" ]

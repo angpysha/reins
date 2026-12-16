@@ -666,6 +666,10 @@ let private mainWith (argv: string array) : int =
             else
                 Secrets.acceptCli t DateTime.UtcNow
         | "secrets" :: _ -> fail "usage: agentic-tool secrets accept [--target DIR] (human-only: puts the edited .gitleaks.toml, .gitleaksignore and orchestration.secrets into effect)"
+        | "memory" :: "import" :: rest ->
+            let root = Runs.projectRootFrom (Directory.GetCurrentDirectory()) |> Option.defaultValue (Directory.GetCurrentDirectory())
+            ChatTranscripts.runWith (ChatTranscripts.defaultAdapters ()) root Console.Out Console.Error rest
+        | "memory" :: _ -> fail "usage: agentic-tool memory import --dry-run [--host claude|copilot] [--target DIR]"
         | "toon" :: "encode" :: rest ->
             ToonEncode.runEncode rest
         | "version" :: _ ->
@@ -676,7 +680,7 @@ let private mainWith (argv: string array) : int =
                 printfn "unknown"
             0
         | command :: _ ->
-            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | secrets | toon | version)"
+            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | secrets | memory | toon | version)"
     with
     | PathSafety.UnsafePath msg -> fail msg
     | :? ArgumentException as ex -> fail ex.Message
