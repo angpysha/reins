@@ -678,6 +678,8 @@ let private mainWith (argv: string array) : int =
         | "memory" :: _ -> fail "usage: agentic-tool memory add|list|show|edit|delete|reindex|import (see: agentic-tool help memory)"
         | "owner" :: rest ->
             Dossier.runCli rest
+        | "review" :: rest ->
+            ReviewCli.runCli rest
         | "toon" :: "encode" :: rest ->
             ToonEncode.runEncode rest
         | "version" :: _ ->
@@ -688,7 +690,7 @@ let private mainWith (argv: string array) : int =
                 printfn "unknown"
             0
         | command :: _ ->
-            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | secrets | owner | memory | recall | toon | version)"
+            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | secrets | owner | review | memory | recall | toon | version)"
     with
     | PathSafety.UnsafePath msg -> fail msg
     | :? ArgumentException as ex -> fail ex.Message

@@ -42,6 +42,9 @@
     <Compile Include="ChatTranscriptsTests.fs" />
     <Compile Include="MemoryTests.fs" />
     <Compile Include="DossierTests.fs" />
+    <Compile Include="ReviewPackageTests.fs" />
+    <Compile Include="ReviewStoreTests.fs" />
+    <Compile Include="ReviewCliTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -25,6 +25,7 @@ Same text as the CLI: `agentic-tool help <command>` (or `agentic-tool <command> 
 | [`secrets`](#secrets) | Human only: put the edited secret allowlist (.gitleaks.toml, .gitleaksignore, orchestration.secrets) into effect. |
 | [`skills`](#skills) | User skills and vendored upstream skills: add, bind, remove, list, outdated, update. |
 | [`owner`](#owner) | Feature owner: check the feature dossier (dossier.md) against the ids the tool reads from spec.md, tasks.md and memory (spec 017 FR-013, FR-014, FR-016, FR-024). |
+| [`review`](#review) | Local review (spec 017): build the review package of a session, print the reviewer card, store and read findings. The tool never starts a host session. |
 | [`memory`](#memory) | Session memory: entries (add, list, show, edit, delete, reindex) and a read-only chat import dry run. |
 | [`recall`](#recall) | Full-text recall over the memory entries and the documents (spec, plan, tasks, glossary, ADR) of this project (spec 016); no model is called. |
 | [`toon`](#toon) | Encode JSON as TOON (compact, token-efficient) for agent context. |
@@ -875,6 +876,56 @@ Another feature:
 
 ```bash
 agentic-tool owner check --feature specs/017-local-review
+```
+
+## review
+
+Local review (spec 017): build the review package of a session, print the reviewer card, store and read findings. The tool never starts a host session.
+
+```text
+agentic-tool review open <session> [--base REV] [--head REV] [--task T###] [--feature DIR] [--tests FILE]... [--minor-cap N] [--target DIR]
+agentic-tool review findings list <session> [--round N] [--json] [--target DIR]
+agentic-tool review findings show <session> <id> [--round N] [--target DIR]
+agentic-tool review findings add <session> --at FILE:LINE --severity S --claim TEXT --evidence TEXT --suggest TEXT [--round N] [--target DIR]
+```
+
+| Option | Meaning |
+|--------|---------|
+| `open` | writes the package (package.md, diff.patch) and the round state under _code_agent/<session>/review/round-<n>/, then prints the reviewer card for the human to paste into a new, separate chat. Parts: the base..head diff, the task, the evidence block and the map slice of the implement handoff, test results; a part that does not exist is stated as absent. The implementer's summary and brief are never put in it |
+| `--base, --head` | revisions of the diff (default: merge base with main or master, and HEAD) |
+| `--task T###` | task id (default: the task of the implement run); its line is read from tasks.md of the feature |
+| `--tests FILE` | a file of test results to include (repeatable); results of closed test runs are included by path |
+| `--minor-cap N` | cap on minor findings of the round (default 10); the next one is refused |
+| `findings add` | stores one finding. Refused, with the reason named and nothing stored: no file:line, a line that is not in diff.patch, empty evidence, no claim or suggested change, an unknown severity (blocker \| major \| minor \| question), or the minor cap reached |
+| `findings list, show` | read the stored findings of the latest round (or --round N) |
+| `--target DIR` | target repository (default: current directory) |
+| `isolation` | partial: the card names the package as the only input, but a separate chat can still read the repository (core/enforcement.yml) |
+| `exit codes` | 0 done, 1 refused or not found, 2 bad arguments |
+
+**Examples**
+
+Build the package and get the card:
+
+```bash
+agentic-tool review open s-2026-12-16
+```
+
+Include test output:
+
+```bash
+agentic-tool review open s-2026-12-16 --tests build/test.log
+```
+
+Write a finding (the reviewer):
+
+```bash
+agentic-tool review findings add s-2026-12-16 --at src/a.fs:12 --severity major --claim "null is not handled" --evidence "line 12 dereferences x; the diff adds no check" --suggest "match on x"
+```
+
+List findings:
+
+```bash
+agentic-tool review findings list s-2026-12-16
 ```
 
 ## memory

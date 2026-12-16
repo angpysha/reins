@@ -336,6 +336,30 @@ let commands: CommandHelp list =
             "Record the hashes once the dossier is complete", "agentic-tool owner check --write-hashes"
             "Another feature", "agentic-tool owner check --feature specs/017-local-review" ] }
 
+      { Name = "review"
+        Summary = "Local review (spec 017): build the review package of a session, print the reviewer card, store and read findings. The tool never starts a host session."
+        Usage =
+          [ "agentic-tool review open <session> [--base REV] [--head REV] [--task T###] [--feature DIR] [--tests FILE]... [--minor-cap N] [--target DIR]"
+            "agentic-tool review findings list <session> [--round N] [--json] [--target DIR]"
+            "agentic-tool review findings show <session> <id> [--round N] [--target DIR]"
+            "agentic-tool review findings add <session> --at FILE:LINE --severity S --claim TEXT --evidence TEXT --suggest TEXT [--round N] [--target DIR]" ]
+        Options =
+          [ "open", "writes the package (package.md, diff.patch) and the round state under _code_agent/<session>/review/round-<n>/, then prints the reviewer card for the human to paste into a new, separate chat. Parts: the base..head diff, the task, the evidence block and the map slice of the implement handoff, test results; a part that does not exist is stated as absent. The implementer's summary and brief are never put in it"
+            "--base, --head", "revisions of the diff (default: merge base with main or master, and HEAD)"
+            "--task T###", "task id (default: the task of the implement run); its line is read from tasks.md of the feature"
+            "--tests FILE", "a file of test results to include (repeatable); results of closed test runs are included by path"
+            "--minor-cap N", "cap on minor findings of the round (default 10); the next one is refused"
+            "findings add", "stores one finding. Refused, with the reason named and nothing stored: no file:line, a line that is not in diff.patch, empty evidence, no claim or suggested change, an unknown severity (blocker | major | minor | question), or the minor cap reached"
+            "findings list, show", "read the stored findings of the latest round (or --round N)"
+            targetOpt
+            "isolation", "partial: the card names the package as the only input, but a separate chat can still read the repository (core/enforcement.yml)"
+            "exit codes", "0 done, 1 refused or not found, 2 bad arguments" ]
+        Examples =
+          [ "Build the package and get the card", "agentic-tool review open s-2026-12-16"
+            "Include test output", "agentic-tool review open s-2026-12-16 --tests build/test.log"
+            "Write a finding (the reviewer)", "agentic-tool review findings add s-2026-12-16 --at src/a.fs:12 --severity major --claim \"null is not handled\" --evidence \"line 12 dereferences x; the diff adds no check\" --suggest \"match on x\""
+            "List findings", "agentic-tool review findings list s-2026-12-16" ] }
+
       { Name = "memory"
         Summary = "Session memory: entries (add, list, show, edit, delete, reindex) and a read-only chat import dry run."
         Usage =

@@ -240,6 +240,12 @@ rules:
     enforcement: partial
     gap: "step next only checks that state.json has lane_status=confirmed and a flow; it cannot tell whether the human or the agent wrote it"
     enforced_by: ["agentic-tool step next (refuses a session without lane_status=confirmed)"]
+  - id: reviewer-package-only
+    rule: "The reviewer sees only the review package, not the implementer's reasoning (brief, handoff, summary)"
+    source: "spec 017 FR-003, FR-010, Q-R8"
+    enforcement: partial
+    gap: "the reviewer card names the package as the only input and the package never holds the implementer's summary or brief, but a separate chat can still read the whole repository, so isolation is by package and instruction"
+    enforced_by: ["agentic-tool review open (builds the package without the summary or brief and prints the card)", "core/skills/review-findings/SKILL.md (text)"]
   - id: br-not-bd
     rule: "The beads tracker is driven with `br` only, never the legacy `bd`"
     source: "rules/beads.mdc"
