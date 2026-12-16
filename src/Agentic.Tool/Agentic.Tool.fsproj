@@ -78,6 +78,7 @@
     <Compile Include="Dossier.fs" />
     <Compile Include="ReviewStore.fs" />
     <Compile Include="ReviewPackage.fs" />
+    <Compile Include="ReviewTriage.fs" />
     <Compile Include="ReviewCli.fs" />
     <Compile Include="Help.fs" />
     <Compile Include="Program.fs" />

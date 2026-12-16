@@ -33,6 +33,12 @@ cap on `minor` findings is reached (default 10 per round). Merge minor points ra
 
 Do not write a verdict or approve the change; the human decides at the gate.
 
+The package lists the points the human already rejected in this feature (section 6). Do not raise them again.
+A finding with the same file and the same claim as one of them is still stored, but marked `previously rejected`
+with the human's reason.
+
+Triage (`agentic-tool review triage`: accept, reject, discuss) is the human's. The reviewer never runs it.
+
 ```
 agentic-tool review findings list <session>
 ```
