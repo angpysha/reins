@@ -321,10 +321,19 @@ let commands: CommandHelp list =
             "The same from a script (commit from the printed diff)", "agentic-tool skills update mattpocock-skills --accept <commit>" ] }
 
       { Name = "memory"
-        Summary = "Session memory: import existing chats of this project (read-only; only --dry-run exists so far)."
-        Usage = [ "agentic-tool memory import --dry-run [--host claude|copilot] [--target DIR]" ]
+        Summary = "Session memory: entries (add, list, show, edit, delete, reindex) and a read-only chat import dry run."
+        Usage =
+          [ "agentic-tool memory add --type T --body TEXT [--scope S] [--scope-ref R] [--state S] [--origin O] [--author A] [--supersedes ID] [--session X] [--run X] [--commit X] [--target DIR]"
+            "agentic-tool memory list [--scope S] [--type T] [--state S] [--target DIR]"
+            "agentic-tool memory show|delete <id> [--target DIR]"
+            "agentic-tool memory edit <id> [--body TEXT] [--type T] [--scope S] [--scope-ref R] [--state S] [...]"
+            "agentic-tool memory reindex [--target DIR]"
+            "agentic-tool memory import --dry-run [--host claude|copilot] [--target DIR]" ]
         Options =
-          [ "import --dry-run", "list the chat transcripts of this project per host with human and agent turn counts, skipped records and format mismatches, then a total; no model is called and no host file is changed. Without --dry-run: exit 1 (not implemented yet)"
+          [ "entries", "one file per entry in .agents/memory/entries/<id>.md (front matter + body); the tool keeps .agents/memory git-ignored. type: decision | fact | dead_end | preference | open_question; scope: project | feature | session (feature and session need --scope-ref); state: accepted | proposed | rejected; origin: handoff | human | chat_import"
+            "secrets", "an add or edit whose fields or body match a secret rule is refused; the rule id is named, the text is never shown"
+            "--supersedes ID", "keeps the old entry and marks it superseded_by; superseded entries are not recalled"
+            "import --dry-run", "list the chat transcripts of this project per host with human and agent turn counts, skipped records and format mismatches, then a total; no model is called and no host file is changed. Without --dry-run: exit 1 (not implemented yet)"
             "--host H", "claude (~/.claude/projects) | copilot (Copilot CLI ~/.copilot/session-state and VS Code chat sessions); default: both"
             targetOpt
             "match", "a transcript belongs to the project when its recorded cwd (Claude also a relocated path) or git root is the project or inside it (worktrees count); others are skipped and counted"
@@ -332,6 +341,18 @@ let commands: CommandHelp list =
         Examples =
           [ "What would be imported", "agentic-tool memory import --dry-run"
             "Only Copilot chats of another project", "agentic-tool memory import --dry-run --host copilot --target ~/src/shop-api" ] }
+
+      { Name = "recall"
+        Summary = "Full-text recall over the memory entries of this project (spec 016); no model is called."
+        Usage = [ "agentic-tool recall <query> [--scope project|feature|session] [--type T] [--limit N] [--all] [--target DIR]" ]
+        Options =
+          [ "--scope, --type", "only entries of that scope or type (type: decision | fact | dead_end | preference | open_question)"
+            "--limit N", "number of hits (default 5)"
+            "--all", "also return proposed, rejected and superseded entries (default: accepted, not superseded)"
+            targetOpt
+            "output", "per hit: id, type, scope, state, provenance, body"
+            "index", "derived under .agents/memory/index; rebuilt on its own when missing or older than the entries" ]
+        Examples = [ "Before asking the human", "agentic-tool recall \"which database\" --type decision" ] }
 
       { Name = "toon"
         Summary = "Encode JSON as TOON (compact, token-efficient) for agent context."

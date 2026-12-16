@@ -24,7 +24,7 @@ Same text as the CLI: `agentic-tool help <command>` (or `agentic-tool <command> 
 | [`workspace`](#workspace) | Wrong-workspace guard: print the workspace card, or confirm a pending wrong-workspace notice so edits and step next work again. |
 | [`secrets`](#secrets) | Human only: put the edited secret allowlist (.gitleaks.toml, .gitleaksignore, orchestration.secrets) into effect. |
 | [`skills`](#skills) | User skills and vendored upstream skills: add, bind, remove, list, outdated, update. |
-| [`memory`](#memory) | Session memory: import existing chats of this project (read-only; only --dry-run exists so far). |
+| [`memory`](#memory) | Session memory: entries (add, list, show, edit, delete, reindex) and a read-only chat import dry run. |
 | [`toon`](#toon) | Encode JSON as TOON (compact, token-efficient) for agent context. |
 | [`version`](#version) | Print the catalog version of the installed tool. |
 
@@ -839,14 +839,22 @@ agentic-tool skills update mattpocock-skills --accept <commit>
 
 ## memory
 
-Session memory: import existing chats of this project (read-only; only --dry-run exists so far).
+Session memory: entries (add, list, show, edit, delete, reindex) and a read-only chat import dry run.
 
 ```text
+agentic-tool memory add --type T --body TEXT [--scope S] [--scope-ref R] [--state S] [--origin O] [--author A] [--supersedes ID] [--session X] [--run X] [--commit X] [--target DIR]
+agentic-tool memory list [--scope S] [--type T] [--state S] [--target DIR]
+agentic-tool memory show|delete <id> [--target DIR]
+agentic-tool memory edit <id> [--body TEXT] [--type T] [--scope S] [--scope-ref R] [--state S] [...]
+agentic-tool memory reindex [--target DIR]
 agentic-tool memory import --dry-run [--host claude|copilot] [--target DIR]
 ```
 
 | Option | Meaning |
 |--------|---------|
+| `entries` | one file per entry in .agents/memory/entries/<id>.md (front matter + body); the tool keeps .agents/memory git-ignored. type: decision \| fact \| dead_end \| preference \| open_question; scope: project \| feature \| session (feature and session need --scope-ref); state: accepted \| proposed \| rejected; origin: handoff \| human \| chat_import |
+| `secrets` | an add or edit whose fields or body match a secret rule is refused; the rule id is named, the text is never shown |
+| `--supersedes ID` | keeps the old entry and marks it superseded_by; superseded entries are not recalled |
 | `import --dry-run` | list the chat transcripts of this project per host with human and agent turn counts, skipped records and format mismatches, then a total; no model is called and no host file is changed. Without --dry-run: exit 1 (not implemented yet) |
 | `--host H` | claude (~/.claude/projects) \| copilot (Copilot CLI ~/.copilot/session-state and VS Code chat sessions); default: both |
 | `--target DIR` | target repository (default: current directory) |

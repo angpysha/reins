@@ -669,7 +669,13 @@ let private mainWith (argv: string array) : int =
         | "memory" :: "import" :: rest ->
             let root = Runs.projectRootFrom (Directory.GetCurrentDirectory()) |> Option.defaultValue (Directory.GetCurrentDirectory())
             ChatTranscripts.runWith (ChatTranscripts.defaultAdapters ()) root Console.Out Console.Error rest
-        | "memory" :: _ -> fail "usage: agentic-tool memory import --dry-run [--host claude|copilot] [--target DIR]"
+        | "memory" :: (("add" | "list" | "show" | "edit" | "delete" | "reindex") :: _ as sub) ->
+            let root = Runs.projectRootFrom (Directory.GetCurrentDirectory()) |> Option.defaultValue (Directory.GetCurrentDirectory())
+            Memory.runMemory root DateTime.UtcNow Console.Out Console.Error sub
+        | "recall" :: rest ->
+            let root = Runs.projectRootFrom (Directory.GetCurrentDirectory()) |> Option.defaultValue (Directory.GetCurrentDirectory())
+            Memory.runRecall root Console.Out Console.Error rest
+        | "memory" :: _ -> fail "usage: agentic-tool memory add|list|show|edit|delete|reindex|import (see: agentic-tool help memory)"
         | "toon" :: "encode" :: rest ->
             ToonEncode.runEncode rest
         | "version" :: _ ->

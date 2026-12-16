@@ -1,0 +1,459 @@
+module Agentic.Tool.Memory
+
+// Spec 016, first slice: the entry store (FR-001, FR-008, FR-010, FR-011, FR-034), the derived full-text index (FR-002)
+// and `recall` (FR-005). No model, no daemon. Entries are the only source of truth; the index can be deleted at any time.
+//
+// Entry file `.agents/memory/entries/<id>.md`: a `---` front matter of `key: value` lines (one line each), then the body.
+// Index `.agents/memory/index/index.json`: derived; carries a hash of all entry files and is rebuilt when it differs.
+
+open System
+open System.IO
+open System.Security.Cryptography
+open System.Text
+open System.Text.Json.Nodes
+open System.Text.RegularExpressions
+
+let types = [ "decision"; "fact"; "dead_end"; "preference"; "open_question" ]
+let scopes = [ "project"; "feature"; "session" ]
+let states = [ "accepted"; "proposed"; "rejected" ]
+let origins = [ "handoff"; "human"; "chat_import" ]
+let authors = [ "human"; "agent" ]
+
+/// Keys in the order they are written. Anything else in a hand-edited file is kept after these.
+let private knownKeys =
+    [ "id"; "type"; "scope"; "scope_ref"; "state"; "origin"; "author"; "date"; "session"; "run"; "commit"
+      "chat_host"; "chat_session"; "chat_turn"; "supersedes"; "superseded_by" ]
+
+let maxBody = 1000
+
+type Entry = { Fields: Map<string, string>; Body: string }
+
+let field (key: string) (e: Entry) : string = e.Fields |> Map.tryFind key |> Option.defaultValue ""
+let id (e: Entry) = field "id" e
+
+let memoryDir (root: string) = Path.Combine(root, ".agents", "memory")
+let entriesDir (root: string) = Path.Combine(memoryDir root, "entries")
+let indexDir (root: string) = Path.Combine(memoryDir root, "index")
+let indexFile (root: string) = Path.Combine(indexDir root, "index.json")
+
+// ---------------------------------------------------------------------------
+// Format (pure)
+// ---------------------------------------------------------------------------
+
+let render (e: Entry) : string =
+    let sb = StringBuilder()
+    sb.Append("---\n") |> ignore
+    let extra = e.Fields |> Map.toList |> List.map fst |> List.filter (fun k -> not (List.contains k knownKeys)) |> List.sort
+    for k in knownKeys @ extra do
+        match Map.tryFind k e.Fields with
+        | Some v when v <> "" -> sb.Append(k).Append(": ").Append(v).Append('\n') |> ignore
+        | _ -> ()
+    sb.Append("---\n").Append(e.Body.Trim()).Append('\n') |> ignore
+    sb.ToString()
+
+let parse (text: string) : Result<Entry, string> =
+    let lines = text.Replace("\r\n", "\n").Split('\n') |> Array.toList
+    match lines with
+    | "---" :: rest ->
+        match List.tryFindIndex (fun l -> l = "---") rest with
+        | None -> Error "front matter is not closed with ---"
+        | Some i ->
+            let fm, body = List.splitAt i rest
+            let fields =
+                fm
+                |> List.filter (fun l -> l.Trim() <> "")
+                |> List.map (fun l ->
+                    match l.IndexOf(':') with
+                    | -1 -> None
+                    | c -> Some(l.Substring(0, c).Trim(), l.Substring(c + 1).Trim()))
+            if fields |> List.exists Option.isNone then Error "a front matter line is not 'key: value'"
+            else Ok { Fields = fields |> List.choose Operators.id |> Map.ofList; Body = (String.concat "\n" (List.tail body)).Trim() }
+    | _ -> Error "file does not start with ---"
+
+let private idRx = Regex(@"^[a-z0-9][a-z0-9_-]{0,63}$", RegexOptions.CultureInvariant)
+
+let private oneOf (name: string) (allowed: string list) (v: string) =
+    if List.contains v allowed then None
+    else Some $"""{name} '{v}' is not valid (use: {String.concat " | " allowed})"""
+
+/// Every rule of the Entry table, except the secret check (separate so its message never carries text).
+let validate (e: Entry) : string list =
+    let f k = field k e
+    [ if not (idRx.IsMatch(f "id")) then Some "id is missing or not [a-z0-9_-]"
+      oneOf "type" types (f "type")
+      oneOf "scope" scopes (f "scope")
+      oneOf "state" states (f "state")
+      oneOf "origin" origins (f "origin")
+      oneOf "author" authors (f "author")
+      (if (f "scope" = "feature" || f "scope" = "session") && f "scope_ref" = "" then
+           Some $"""scope {f "scope"} needs --scope-ref (which {f "scope"} it belongs to)"""
+       else None)
+      (if f "date" = "" then Some "date is missing" else None)
+      (if f "origin" = "chat_import" && (f "chat_host" = "" || f "chat_session" = "" || f "chat_turn" = "") then
+           Some "origin chat_import needs --chat-host, --chat-session and --chat-turn"
+       else None)
+      (if f "supersedes" <> "" && f "supersedes" = f "id" then Some "an entry cannot supersede itself" else None)
+      (if e.Body.Trim() = "" then Some "body is empty"
+       elif e.Body.Length > maxBody then Some $"body is longer than {maxBody} characters (keep it to one or two sentences)"
+       else None)
+      (if e.Fields |> Map.exists (fun _ v -> v.Contains '\n' || v.Contains '\r') then Some "a field value has a line break" else None) ]
+    |> List.choose (function Some m -> Some m | None -> None)
+
+/// FR-011: built-in secret rules over every field and the body. Returns "rule on line N" texts, never matched text.
+let secretHits (e: Entry) : string =
+    let text = (e.Fields |> Map.toList |> List.map (fun (k, v) -> $"{k}: {v}") |> String.concat "\n") + "\n" + e.Body
+    Secrets.scan text |> Secrets.describeHits
+
+// ---------------------------------------------------------------------------
+// Store
+// ---------------------------------------------------------------------------
+
+let private ensureDirs (root: string) =
+    let m = memoryDir root
+    if not (Directory.Exists m) then
+        PathSafety.createDir m
+        // FR-034: the directory ignores itself, so no project-level file changes.
+        PathSafety.writeAllText (Path.Combine(m, ".gitignore")) "# Written by agentic-tool: memory stays on this machine (spec 016 FR-034).\n*\n"
+    PathSafety.createDir (entriesDir root)
+
+let private entryPath (root: string) (id: string) = Path.Combine(entriesDir root, id + ".md")
+
+/// Entries in id order, plus the files that could not be read as entries (name, reason).
+let loadAll (root: string) : Entry list * (string * string) list =
+    let dir = entriesDir root
+    if not (Directory.Exists dir) then [], []
+    else
+        let results =
+            Directory.GetFiles(dir, "*.md")
+            |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b))
+            |> Array.map (fun f ->
+                let name = Path.GetFileName f
+                match parse (File.ReadAllText f) with
+                | Error m -> Error(name, m)
+                | Ok e ->
+                    match validate e with
+                    | [] when id e + ".md" = name -> Ok e
+                    | [] -> Error(name, "id does not match the file name")
+                    | m :: _ -> Error(name, m))
+            |> Array.toList
+        (results |> List.choose (function Ok e -> Some e | _ -> None) |> List.sortWith (fun a b -> String.CompareOrdinal(id a, id b))),
+        (results |> List.choose (function Error x -> Some x | _ -> None))
+
+/// id -> id of the (smallest-id) accepted entry that supersedes it. Derived, so deleting or rejecting the newer entry
+/// brings the older one back.
+let supersededBy (entries: Entry list) : Map<string, string> =
+    entries
+    |> List.filter (fun e -> field "state" e = "accepted" && field "supersedes" e <> "")
+    |> List.fold (fun (m: Map<string, string>) e -> if m.ContainsKey(field "supersedes" e) then m else m.Add(field "supersedes" e, id e)) Map.empty
+
+/// Keeps the `superseded_by` mark in each entry file equal to the derived value (FR-008: the old entry stays, marked).
+let private syncMarks (root: string) =
+    let entries, _ = loadAll root
+    let sup = supersededBy entries
+    for e in entries do
+        let want = Map.tryFind (id e) sup |> Option.defaultValue ""
+        if field "superseded_by" e <> want then
+            let fields = if want = "" then Map.remove "superseded_by" e.Fields else Map.add "superseded_by" want e.Fields
+            PathSafety.writeAllText (entryPath root (id e)) (render { e with Fields = fields })
+
+let private writeEntry (root: string) (e: Entry) =
+    ensureDirs root
+    PathSafety.writeAllText (entryPath root (id e)) (render e)
+    syncMarks root
+
+// ---------------------------------------------------------------------------
+// Index (derived)
+// ---------------------------------------------------------------------------
+
+let tokenize (text: string) : string list =
+    Regex.Split(text.ToLowerInvariant(), @"[^\p{L}\p{N}]+") |> Array.filter (fun t -> t.Length > 1) |> Array.toList
+
+let private fingerprint (root: string) : string =
+    let dir = entriesDir root
+    let files = if Directory.Exists dir then Directory.GetFiles(dir, "*.md") |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b)) else [||]
+    use sha = SHA256.Create()
+    for f in files do
+        let b = Encoding.UTF8.GetBytes(Path.GetFileName f + "\n")
+        sha.TransformBlock(b, 0, b.Length, null, 0) |> ignore
+        let c = File.ReadAllBytes f
+        sha.TransformBlock(c, 0, c.Length, null, 0) |> ignore
+    sha.TransformFinalBlock([||], 0, 0) |> ignore
+    Convert.ToHexString sha.Hash
+
+/// Rebuilds the index from the entry files. Returns (entries indexed, files skipped).
+let reindex (root: string) : int * int =
+    let entries, bad = loadAll root
+    let sup = supersededBy entries
+    let docs = JsonArray()
+    for e in entries do
+        let fields = JsonObject()
+        for kv in e.Fields do
+            fields[kv.Key] <- JsonValue.Create kv.Value
+        if sup.ContainsKey(id e) then fields["superseded_by"] <- JsonValue.Create sup[id e]
+        let tf = JsonObject()
+        let terms = tokenize (e.Body + " " + field "type" e + " " + field "scope_ref" e)
+        for (t, n) in terms |> List.countBy Operators.id |> List.sortWith (fun (a, _) (b, _) -> String.CompareOrdinal(a, b)) do
+            tf[t] <- JsonValue.Create n
+        let d = JsonObject()
+        d["fields"] <- fields
+        d["body"] <- JsonValue.Create e.Body
+        d["len"] <- JsonValue.Create terms.Length
+        d["tf"] <- tf
+        docs.Add d
+    let root' = JsonObject()
+    root'["fingerprint"] <- JsonValue.Create(fingerprint root)
+    root'["docs"] <- docs
+    ensureDirs root
+    PathSafety.createDir (indexDir root)
+    PathSafety.writeAllText (indexFile root) (root'.ToJsonString())
+    entries.Length, bad.Length
+
+type Doc = { Entry: Entry; SupersededBy: string; Tf: Map<string, int>; Len: int }
+
+/// The index documents; rebuilds first when the index is missing, unreadable or does not match the entry files.
+let loadIndex (root: string) : Doc list =
+    let read () =
+        try
+            let n = JsonNode.Parse(File.ReadAllText(indexFile root)).AsObject()
+            if n["fingerprint"].GetValue<string>() <> fingerprint root then None
+            else
+                n["docs"].AsArray()
+                |> Seq.map (fun d ->
+                    let fields = d["fields"].AsObject() |> Seq.map (fun kv -> kv.Key, kv.Value.GetValue<string>()) |> Map.ofSeq
+                    { Entry = { Fields = fields |> Map.remove "superseded_by"; Body = d["body"].GetValue<string>() }
+                      SupersededBy = Map.tryFind "superseded_by" fields |> Option.defaultValue ""
+                      Tf = d["tf"].AsObject() |> Seq.map (fun kv -> kv.Key, kv.Value.GetValue<int>()) |> Map.ofSeq
+                      Len = d["len"].GetValue<int>() })
+                |> Seq.toList
+                |> Some
+        with _ -> None
+    match (if File.Exists(indexFile root) then read () else None) with
+    | Some docs -> docs
+    | None ->
+        reindex root |> ignore
+        (read ()) |> Option.defaultValue []
+
+type Hit = { Doc: Doc; Score: float }
+
+/// FR-005. BM25-like: sum over query terms of idf * tf/(tf + 1.2 * len/avgLen). Ties break on id, so the order is stable.
+let recall (root: string) (query: string) (scope: string option) (typ: string option) (all: bool) (limit: int) : Hit list =
+    let docs = loadIndex root
+    let terms = tokenize query |> List.distinct
+    let n = float docs.Length
+    let avg = if docs.IsEmpty then 1.0 else max 1.0 (docs |> List.averageBy (fun d -> float d.Len))
+    let df t = docs |> List.sumBy (fun d -> if d.Tf.ContainsKey t then 1 else 0) |> float
+    let eligible d =
+        (all || (field "state" d.Entry = "accepted" && d.SupersededBy = ""))
+        && (scope.IsNone || Some(field "scope" d.Entry) = scope)
+        && (typ.IsNone || Some(field "type" d.Entry) = typ)
+    docs
+    |> List.filter eligible
+    |> List.map (fun d ->
+        let s =
+            terms
+            |> List.sumBy (fun t ->
+                match Map.tryFind t d.Tf with
+                | None -> 0.0
+                | Some tf ->
+                    let f = float tf
+                    Math.Log(1.0 + (n - df t + 0.5) / (df t + 0.5)) * f / (f + 1.2 * float d.Len / avg))
+        { Doc = d; Score = Math.Round(s, 6) })
+    |> List.filter (fun h -> h.Score > 0.0)
+    |> List.sortWith (fun a b ->
+        match compare b.Score a.Score with
+        | 0 -> String.CompareOrdinal(id a.Doc.Entry, id b.Doc.Entry)
+        | c -> c)
+    |> List.truncate limit
+
+// ---------------------------------------------------------------------------
+// CLI
+// ---------------------------------------------------------------------------
+
+exception private Usage of string
+
+let private newId (now: DateTime) =
+    $"m-{now:yyyyMMdd}-{Convert.ToHexString(RandomNumberGenerator.GetBytes 3).ToLowerInvariant()}"
+
+/// `--key value` options and positional words. Only the listed keys take a value.
+let private parseOpts (valued: string list) (flags: string list) (args: string list) : Map<string, string> * string list =
+    let rec go (xs: string list) (m: Map<string, string>) (pos: string list) =
+        match xs with
+        | [] -> m, List.rev pos
+        | k :: v :: t when List.contains k valued -> go t (Map.add k v m) pos
+        | [ k ] when List.contains k valued -> raise (Usage $"missing value for {k}")
+        | k :: t when List.contains k flags -> go t (Map.add k "true" m) pos
+        | k :: _ when k.StartsWith "--" -> raise (Usage $"unknown option: {k}")
+        | w :: t -> go t m (w :: pos)
+    go args Map.empty []
+
+let private oneLine (s: string) = let s = s.Replace('\n', ' ') in if s.Length > 90 then s.Substring(0, 87) + "..." else s
+
+let private describe (e: Entry) (supBy: string) =
+    let scope = if field "scope_ref" e <> "" then $"""{field "scope" e}:{field "scope_ref" e}""" else field "scope" e
+    let sup = if supBy <> "" then $" superseded-by={supBy}" else ""
+    $"""{id e}  {field "type" e}  {scope}  {field "state" e}{sup}"""
+
+let private provenance (e: Entry) =
+    [ "origin", "origin"; "author", "author"; "date", "date"; "session", "session"; "run", "run"; "commit", "commit"
+      "chat_host", "chat_host"; "chat_session", "chat_session"; "chat_turn", "chat_turn" ]
+    |> List.choose (fun (l, k) -> match field k e with "" -> None | v -> Some $"{l}={v}")
+    |> String.concat " "
+
+let private projectRoot (defaultTarget: string) (opts: Map<string, string>) =
+    let r = opts |> Map.tryFind "--target" |> Option.defaultValue defaultTarget |> Path.GetFullPath
+    if not (Directory.Exists r) then raise (Usage $"target directory not found: {r}")
+    r
+
+let private findEntry (root: string) (idArg: string) : Entry =
+    if not (idRx.IsMatch idArg) then raise (Usage $"not a valid entry id: {idArg}")
+    let p = entryPath root idArg
+    if not (File.Exists p) then raise (Usage $"no entry {idArg}")
+    match parse (File.ReadAllText p) with
+    | Ok e -> e
+    | Error m -> raise (Usage $"entry {idArg} is unreadable: {m}")
+
+let private checkAndWrite (root: string) (e: Entry) =
+    match validate e with
+    | m :: _ -> raise (Usage m)
+    | [] ->
+        match secretHits e with
+        | "" -> ()
+        | hits -> raise (Usage $"refused: the entry matches secret rule(s): {hits}. Nothing was written; remove the secret and retry (the matched text is not shown).")
+        if field "supersedes" e <> "" && not (File.Exists(entryPath root (field "supersedes" e))) then
+            raise (Usage $"""--supersedes: no entry {field "supersedes" e}""")
+        writeEntry root e
+
+let private valueKeys =
+    [ "--type", "type"; "--scope", "scope"; "--scope-ref", "scope_ref"; "--state", "state"; "--origin", "origin"; "--author", "author"
+      "--date", "date"; "--session", "session"; "--run", "run"; "--commit", "commit"; "--supersedes", "supersedes"
+      "--chat-host", "chat_host"; "--chat-session", "chat_session"; "--chat-turn", "chat_turn" ]
+
+let private runAdd (root: string) (out: TextWriter) (opts: Map<string, string>) (now: DateTime) =
+    let get k = Map.tryFind k opts
+    let origin = get "--origin" |> Option.defaultValue "human"
+    let defaults =
+        [ "id", newId now; "scope", "project"; "state", "accepted"; "origin", origin
+          "author", (if origin = "human" then "human" else "agent"); "date", now.ToString("yyyy-MM-dd") ]
+    let given = valueKeys |> List.choose (fun (o, k) -> get o |> Option.map (fun v -> k, v.Trim()))
+    let fields = Map.ofList (defaults @ given)
+    let body = get "--body" |> Option.defaultWith (fun () -> raise (Usage "memory add needs --body TEXT"))
+    let e = { Fields = fields; Body = body }
+    if field "type" e = "" then raise (Usage "memory add needs --type (decision | fact | dead_end | preference | open_question)")
+    checkAndWrite root e
+    out.WriteLine $"added {id e}"
+
+let private runEdit (root: string) (out: TextWriter) (opts: Map<string, string>) (idArg: string) =
+    let old = findEntry root idArg
+    let mutable e = old
+    for (o, k) in valueKeys do
+        match Map.tryFind o opts with
+        | Some v when k <> "supersedes" || true -> e <- { e with Fields = (if v.Trim() = "" then Map.remove k e.Fields else Map.add k (v.Trim()) e.Fields) }
+        | _ -> ()
+    match Map.tryFind "--body" opts with
+    | Some b -> e <- { e with Body = b }
+    | None -> ()
+    if e = old then raise (Usage "memory edit: nothing to change (give --body, --type, --scope, --scope-ref, --state, ...)")
+    checkAndWrite root e
+    out.WriteLine $"edited {idArg}"
+
+let private entriesFiltered (root: string) (opts: Map<string, string>) =
+    let check name allowed =
+        match Map.tryFind name opts with
+        | Some v when not (List.contains v allowed) -> raise (Usage $"""{name} '{v}' is not valid (use: {String.concat " | " allowed})""")
+        | v -> v
+    let sc = check "--scope" scopes
+    let ty = check "--type" types
+    let st = check "--state" states
+    let entries, bad = loadAll root
+    entries
+    |> List.filter (fun e -> (sc.IsNone || Some(field "scope" e) = sc) && (ty.IsNone || Some(field "type" e) = ty) && (st.IsNone || Some(field "state" e) = st))
+    |> fun l -> l, bad
+
+/// `memory add|list|show|edit|delete|reindex`. Returns the exit code.
+let runMemory (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: TextWriter) (args: string list) : int =
+    try
+        let valued = (valueKeys |> List.map fst) @ [ "--body"; "--target" ]
+        match args with
+        | "add" :: rest ->
+            let opts, pos = parseOpts valued [] rest
+            if not pos.IsEmpty then raise (Usage $"unexpected argument: {pos.Head}")
+            runAdd (projectRoot defaultTarget opts) out opts now
+            0
+        | "edit" :: rest ->
+            let opts, pos = parseOpts valued [] rest
+            match pos with
+            | [ i ] -> runEdit (projectRoot defaultTarget opts) out opts i; 0
+            | _ -> raise (Usage "usage: agentic-tool memory edit <id> [--body T] [--type T] [--scope S] [--scope-ref R] [--state S] [...]")
+        | "list" :: rest ->
+            let opts, _ = parseOpts [ "--scope"; "--type"; "--state"; "--target" ] [] rest
+            let root = projectRoot defaultTarget opts
+            let all, _ = loadAll root
+            let sup = supersededBy all
+            let shown, bad = entriesFiltered root opts
+            for e in shown do
+                out.WriteLine $"""{describe e (Map.tryFind (id e) sup |> Option.defaultValue "")}  {oneLine e.Body}"""
+            for (f, m) in bad do
+                err.WriteLine $"WARN {f}: {m} (ignored)"
+            out.WriteLine $"{shown.Length} entries"
+            0
+        | "show" :: rest ->
+            let opts, pos = parseOpts [ "--target" ] [] rest
+            match pos with
+            | [ i ] ->
+                let root = projectRoot defaultTarget opts
+                let e = findEntry root i
+                let all, _ = loadAll root
+                out.WriteLine(describe e (Map.tryFind (id e) (supersededBy all) |> Option.defaultValue ""))
+                out.WriteLine(provenance e)
+                if field "supersedes" e <> "" then out.WriteLine $"""supersedes={field "supersedes" e}"""
+                out.WriteLine e.Body
+                0
+            | _ -> raise (Usage "usage: agentic-tool memory show <id> [--target DIR]")
+        | "delete" :: rest ->
+            let opts, pos = parseOpts [ "--target" ] [] rest
+            match pos with
+            | [ i ] ->
+                let root = projectRoot defaultTarget opts
+                findEntry root i |> ignore
+                PathSafety.deleteFile (entryPath root i)
+                syncMarks root
+                out.WriteLine $"deleted {i}"
+                0
+            | _ -> raise (Usage "usage: agentic-tool memory delete <id> [--target DIR]")
+        | "reindex" :: rest ->
+            let opts, _ = parseOpts [ "--target" ] [] rest
+            let n, bad = reindex (projectRoot defaultTarget opts)
+            out.WriteLine($"indexed {n} entries" + (if bad > 0 then $", skipped {bad} unreadable" else ""))
+            0
+        | _ -> raise (Usage "usage: agentic-tool memory add|list|show|edit|delete|reindex|import ...")
+    with Usage m ->
+        err.WriteLine $"ERROR {m}"
+        1
+
+/// `recall <query> [--scope S] [--type T] [--limit N] [--all] [--target DIR]`.
+let runRecall (defaultTarget: string) (out: TextWriter) (err: TextWriter) (args: string list) : int =
+    try
+        let opts, pos = parseOpts [ "--scope"; "--type"; "--limit"; "--target" ] [ "--all" ] args
+        let query = String.concat " " pos
+        if query.Trim() = "" then raise (Usage "usage: agentic-tool recall <query> [--scope S] [--type T] [--limit N] [--all] [--target DIR]")
+        let check name allowed =
+            match Map.tryFind name opts with
+            | Some v when not (List.contains v allowed) -> raise (Usage $"""{name} '{v}' is not valid (use: {String.concat " | " allowed})""")
+            | v -> v
+        let sc = check "--scope" scopes
+        let ty = check "--type" types
+        let limit =
+            match Map.tryFind "--limit" opts with
+            | None -> 5
+            | Some v -> match Int32.TryParse v with | true, n when n > 0 -> n | _ -> raise (Usage "--limit must be a positive number")
+        let root = projectRoot defaultTarget opts
+        let hits = recall root query sc ty (Map.containsKey "--all" opts) limit
+        for h in hits do
+            out.WriteLine(describe h.Doc.Entry h.Doc.SupersededBy)
+            out.WriteLine $"  {provenance h.Doc.Entry}"
+            out.WriteLine $"  {h.Doc.Entry.Body.Replace('\n', ' ')}"
+        out.WriteLine $"{hits.Length} hits"
+        0
+    with Usage m ->
+        err.WriteLine $"ERROR {m}"
+        1
