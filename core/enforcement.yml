@@ -349,6 +349,14 @@ rules:
     enforced_by:
       - "agentic-tool step done (invalid_memory reasons refuse the handoff; entries are written only on acceptance, keyed by run key and item index)"
       - "agentic-tool memory add --session-handoff"
+  - id: recall-before-asking
+    rule: "The orchestrator recalls before asking the human, does not re-ask what an in-scope preference or decision answers, and cites the entry it relies on"
+    source: "spec 016 FR-007, SC-002"
+    enforcement: partial
+    gap: "the rule itself is an instruction (module text): no hook or command can see a question put to the human; the tool only records `recall_asked` (hash of the question, hit or miss, entry ids) when `recall --before-ask` runs, so a question asked without recall leaves no trace, and the repeat of a question is not counted (spec 016 Q-P13 is open)"
+    enforced_by:
+      - "agentic-tool recall --before-ask (writes recall_asked to the session events.jsonl)"
+      - "core/skills/memory-recall/SKILL.md (instruction; module bound to requirements, design, planning, owner)"
   - id: secret-allowlist-human-only
     rule: "Only the human allowlists a secret finding: every check uses the allowlist snapshot (.gitleaks.toml, .gitleaksignore, orchestration.secrets) in the per-user state that the human accepted with agentic-tool secrets accept, never the project files; .gitleaks.toml and .gitleaksignore are protected areas, orchestration.secrets in the manifest is the human's, and a gitleaks:allow comment counts only when the human wrote it"
     source: "spec 019 FR-018..FR-020, FR-023..FR-025"

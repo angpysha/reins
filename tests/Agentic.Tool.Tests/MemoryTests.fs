@@ -590,3 +590,130 @@ let ``outside git there is no check flag`` () =
     let _, o, _ = recall r [ "eviction" ]
     Assert.Contains("[entry] ", o)
     Assert.DoesNotContain("check", o)
+
+// ---------------------------------------------------------------------------
+// Increment D (spec 016 T027-T031): recall in the loop
+// ---------------------------------------------------------------------------
+
+open System.Text.Json.Nodes
+
+let private cardOf (task: string) =
+    JsonNode.Parse($"{{\"step_id\":\"requirements\",\"role\":\"requirements\",\"task\":\"{task}\",\"inputs\":[\"spec.md\"]}}").AsObject()
+
+let private found (root: string) (card: JsonObject) =
+    Memory.recallSources root None (Some "s1") false (Some [ "entry" ]) (Steps.memoryBriefQuery card) None None false 5
+
+let private baseBrief = "# Step requirements\n- card line\n\nHandoff schema: {}\n"
+
+[<Fact>]
+let ``T027 a fixture preference is listed in the brief by path with provenance and check`` () =
+    let r = tmp ()
+    let i = add r [ "--type"; "preference"; "--body"; "Prefer SQLite storage for the cache."; "--run"; "run-7" ]
+    let f = found r (cardOf "choose cache storage")
+    let block = Steps.memoryBlock f 1000
+    Assert.Contains($"entry:{i}", block)
+    Assert.Contains($".agents/memory/entries/{i}.md", block)
+    for k in [ "author="; "origin="; "date="; "run=run-7"; "check=ok" ] do Assert.Contains(k, block)
+    Assert.DoesNotContain("SQLite", block) // by path, not pasted
+    let brief = Steps.withMemoryBlock baseBrief block
+    Assert.True(brief.IndexOf("entry:") < brief.IndexOf("Handoff schema:"))
+
+[<Fact>]
+let ``T028 a changed cited file shows in the check state of the entry line`` () =
+    let r = tmp ()
+    add r [ "--type"; "fact"; "--body"; "Cache lives in src/Cache.fs." ] |> ignore
+    let f = found r (cardOf "cache") |> List.map (fun x -> { x with Check = [ "src/Cache.fs" ] })
+    Assert.Contains("check=changed: src/Cache.fs", Steps.memoryBlock f 1000)
+
+[<Fact>]
+let ``T027 a brief at its budget drops entries lowest ranked first and keeps the card`` () =
+    let r = tmp ()
+    let ids = [ for n in 1..4 -> add r [ "--type"; "decision"; "--body"; $"Cache storage choice number {n} uses SQLite." ] ]
+    let f = found r (cardOf "cache storage choice")
+    Assert.Equal(4, f.Length)
+    let tok (t: string) = Budget.estTokens (Text.Encoding.UTF8.GetByteCount t)
+    let full = Steps.memoryBlock f 100000
+    let small = Steps.memoryBlock f (tok full - 45)
+    Assert.True(tok small <= tok full - 45)
+    Assert.Contains(Memory.citation (Memory.id f.Head.Indexed.Value.Entry), small)
+    Assert.Contains("more not listed", small)
+    let last = Memory.citation (Memory.id (List.last f).Indexed.Value.Entry)
+    Assert.DoesNotContain(last, small)
+    // the card is untouched and the block's tokens are part of the brief's tokens
+    let brief = Steps.withMemoryBlock baseBrief small
+    Assert.StartsWith("# Step requirements\n- card line\n", brief)
+    Assert.EndsWith("Handoff schema: {}\n", brief)
+    Assert.Equal(tok baseBrief + tok small, tok brief)
+    // no room at all: nothing is added, the brief is the card
+    Assert.Equal(baseBrief, Steps.withMemoryBlock baseBrief (Steps.memoryBlock f 0))
+    ignore ids
+
+[<Fact>]
+let ``T027 the brief says in one short line when there are no entries and creates nothing`` () =
+    let r = tmp ()
+    Assert.False(Memory.hasEntries r)
+    let block = Steps.memoryBlock [] 1000
+    Assert.Equal(Steps.memoryNoneLine + "\n", block)
+    Assert.True(Budget.estTokens (Text.Encoding.UTF8.GetByteCount block) <= 20)
+    Assert.False(Directory.Exists(Path.Combine(r, ".agents", "memory")))
+    // only accepted, in-scope entries are listed: a proposed one and another session's one are not
+    add r [ "--type"; "preference"; "--state"; "proposed"; "--body"; "Prefer quokka caching." ] |> ignore
+    add r [ "--type"; "preference"; "--scope"; "session"; "--scope-ref"; "other"; "--body"; "Prefer quokka caching." ] |> ignore
+    Assert.Empty(found r (cardOf "quokka caching"))
+
+[<Fact>]
+let ``T029 recall before-ask records recall_asked with the hash hit or miss and the ids, never the text`` () =
+    let r = tmp ()
+    let i = add r [ "--type"; "decision"; "--body"; "We deploy with Docker compose." ]
+    let events () =
+        let es, _ = Journal.readAll (Runs.eventsPath (Runs.sessionDir r "s1"))
+        es |> List.filter (fun e -> e.Type = "recall_asked")
+    let q = "How do we  deploy with Docker?"
+    let c, o, _ = recall r [ "--before-ask"; q; "--session"; "s1" ]
+    Assert.Equal(0, c)
+    Assert.Contains(i, o)
+    let c2, _, _ = recall r [ "--before-ask"; "zebra unicycle"; "--session"; "s1" ]
+    Assert.Equal(0, c2)
+    match events () with
+    | [ hit; miss ] ->
+        Assert.Equal(Memory.questionHash q, hit.Payload["question_hash"].GetValue<string>())
+        Assert.Equal(64, hit.Payload["question_hash"].GetValue<string>().Length)
+        Assert.True(hit.Payload["hit"].GetValue<bool>())
+        Assert.Equal<string list>([ i ], [ for n in hit.Payload["entry_ids"].AsArray() -> n.GetValue<string>() ])
+        Assert.False(miss.Payload["hit"].GetValue<bool>())
+        Assert.Empty(miss.Payload["entry_ids"].AsArray())
+    | other -> failwithf "expected two events, got %d" other.Length
+    let raw = File.ReadAllText(Runs.eventsPath (Runs.sessionDir r "s1"))
+    Assert.DoesNotContain("Docker", raw)
+    Assert.DoesNotContain("zebra", raw)
+    // a plain recall writes no event; --before-ask without --session is refused
+    recall r [ "docker" ] |> ignore
+    Assert.Equal(2, events().Length)
+    let c3, _, e3 = recall r [ "--before-ask"; "x" ]
+    Assert.Equal(1, c3)
+    Assert.Contains("--session", e3)
+
+let private catalogRoot () =
+    let rec up (d: string) = if File.Exists(Path.Combine(d, "core", "roles.yml")) then d else up (Path.GetDirectoryName d)
+    up AppContext.BaseDirectory
+
+[<Fact>]
+let ``T030 the memory-recall module is bound to the roles that ask the human`` () =
+    let root = catalogRoot ()
+    let entries, errors = SkillMeta.load root None [] Roles.vocabulary
+    Assert.Empty(errors |> List.filter (fun e -> e.Contains "memory-recall"))
+    let m = entries |> List.find (fun e -> e.Name = "memory-recall")
+    Assert.Equal<string list>([ "design"; "owner"; "planning"; "requirements" ], m.AppliesTo |> List.sort)
+    let coordinator = File.ReadAllText(Path.Combine(root, "core", "agents", "coordinator.md"))
+    Assert.Contains("memory-recall", coordinator)
+
+[<Fact>]
+let ``T031 the FR-007 row is partial with its gap and a verify point that exists`` () =
+    let root = catalogRoot ()
+    match Verify.loadRules root with
+    | Some(Ok rules) ->
+        let r = rules |> List.find (fun r -> r.Id = "recall-before-asking")
+        Assert.Equal(Some "partial", r.Enforcement)
+        Assert.Contains("no hook or command can see a question", r.Gap.Value)
+        Assert.Contains(r.EnforcedBy, fun p -> p.Contains "recall --before-ask")
+    | other -> failwithf "rules did not load: %A" other

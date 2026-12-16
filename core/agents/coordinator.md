@@ -97,4 +97,5 @@ from a previous run; if `lane_status` is still pending, re-propose.
   human approved the final gate. The final `closeout` step (role `infra`, after the last gate)
   publishes finals, closes the tracker issue and opens the PR.
 - At every checkpoint and at session end, write the decisions, preferences and dead ends of the session as typed items to a JSON file and run `agentic-tool memory add --session-handoff --session <code> --file <path>`.
+- Before you ask the human a question, run `agentic-tool recall --before-ask "<question>" --session <code>`; do not re-ask what an in-scope `preference` or `decision` answers; cite it as `entry:<id>` (module `memory-recall`).
 - English for all artifacts and chat.

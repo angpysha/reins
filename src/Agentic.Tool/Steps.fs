@@ -2360,6 +2360,54 @@ let private lastRefusal (sdir: string) (key: string) : string list =
     |> Option.map (fun e -> jstrList e.Payload "reasons")
     |> Option.defaultValue []
 
+/// Spec 016 FR-006 (T027): the one line a brief carries when no in-scope entry is listed. Short and fixed.
+let memoryNoneLine = "- Memory: no in-scope entries (agentic-tool recall <query>)."
+
+/// T027: the recall query for a card, from its task text and step, with no model call.
+let memoryBriefQuery (card: JsonObject) : string =
+    [ "task"; "step_id"; "role"; "command"; "task_id" ]
+    |> List.choose (jstr card)
+    |> fun parts -> String.Join(" ", parts @ jstrList card "inputs" @ jstrList card "declared_files")
+
+/// T027/T028: the memory part of a brief. `found` is ranked best first; entries are listed by path with provenance and
+/// `check`, never pasted. `room` is what is left of `brief_tokens` after the card: entries that do not fit are dropped,
+/// lowest ranked first, and the card is never touched. Empty string when not even the short line fits.
+let memoryBlock (found: Memory.Found list) (room: int) : string =
+    let tokens (t: string) = Budget.estTokens (Encoding.UTF8.GetByteCount t)
+    let lines = found |> List.map Memory.briefEntryLine |> List.filter (fun l -> l <> "")
+    if lines.IsEmpty then (if tokens (memoryNoneLine + "\n") <= room then memoryNoneLine + "\n" else "")
+    else
+        let header = "- Memory (cite as entry:<id>; read the file, do not copy it):"
+        let rec take (acc: string list) (used: int) (rest: string list) =
+            match rest with
+            | l :: tl when used + tokens (l + "\n") <= room -> take (l :: acc) (used + tokens (l + "\n")) tl
+            | _ -> List.rev acc, rest.Length
+        let kept, dropped = take [] (tokens (header + "\n")) lines
+        let more = if dropped > 0 then [ $"  ({dropped} more not listed: brief budget)" ] else []
+        let all = if kept.IsEmpty then [] else header :: kept
+        match all with
+        | [] -> if tokens (memoryNoneLine + "\n") <= room then memoryNoneLine + "\n" else ""
+        | _ ->
+            let withMore = all @ more
+            let text = String.Join("\n", withMore) + "\n"
+            if tokens text <= room then text else String.Join("\n", all) + "\n"
+
+/// T027: the recall for a card, entries only, in the rules of `recall` (project always, feature entries of the current
+/// feature, session entries of this session; accepted and not superseded). Nothing is read when the store is empty.
+let private memoryFound (project: string) (session: string) (card: JsonObject) : Memory.Found list =
+    try
+        if not (Memory.hasEntries project) then []
+        else Memory.recallSources project None (Some session) false (Some [ "entry" ]) (memoryBriefQuery card) None None false 5
+    with _ -> []
+
+/// Insert the memory block before the handoff schema line, so the schema stays last.
+let withMemoryBlock (brief: string) (block: string) : string =
+    if block = "" then brief
+    else
+        match brief.IndexOf("\nHandoff schema:", StringComparison.Ordinal) with
+        | -1 -> brief + block
+        | i -> brief.Substring(0, i + 1) + block + brief.Substring(i + 1)
+
 /// FR-045: the refusal text when a rendered brief is over the lane's `brief_tokens`, else None.
 let briefRefusal (key: string) (estTokens: int) (limit: int) : string option =
     if estTokens > limit then
@@ -2508,9 +2556,12 @@ let private prepareAgent
                 placed.Index
                 (existsRel ".agents/instructions/INDEX.md")
                 refused
-        let briefTokens = Budget.estTokens (Encoding.UTF8.GetByteCount(brief))
         let briefLimit =
             laneBudgets ctx.Project ctx.WorkflowId |> Option.bind (fun b -> b.BriefTokens) |> Option.defaultValue Budget.defaultBriefTokens
+        // FR-006: entries fit into what the card leaves of the budget; the card is never dropped for them.
+        let cardTokens = Budget.estTokens (Encoding.UTF8.GetByteCount(brief))
+        let brief = withMemoryBlock brief (memoryBlock (memoryFound ctx.Project ctx.Session card) (briefLimit - cardTokens))
+        let briefTokens = Budget.estTokens (Encoding.UTF8.GetByteCount(brief))
         match briefRefusal key briefTokens briefLimit with
         | Some msg ->
             // FR-045: no brief over its budget is issued; no run is opened; the event is written once.

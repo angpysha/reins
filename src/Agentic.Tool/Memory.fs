@@ -526,6 +526,44 @@ let private provenance (e: Entry) =
     |> List.choose (fun (l, k) -> match field k e with "" -> None | v -> Some $"{l}={v}")
     |> String.concat " "
 
+/// FR-006/FR-007 (T028): the stable citation of an entry, and its file path as docs name it.
+let citation (entryId: string) : string = $"entry:{entryId}"
+let entryDocPath (entryId: string) : string = $".agents/memory/entries/{entryId}.md"
+
+/// Whether the store holds at least one entry file. Cheap: no index is read or built (a brief for a project without memory
+/// must not create `.agents/memory/`).
+let hasEntries (root: string) : bool =
+    let dir = entriesDir root
+    Directory.Exists dir && (Directory.EnumerateFiles(dir, "*.md") |> Seq.isEmpty |> not)
+
+/// T028 (SC-003): one line for an entry in a brief: citation, path, then author, origin, date, run or commit, and the
+/// `check` state (`ok`, or the cited files that changed since its commit). It never carries the body.
+let briefEntryLine (f: Found) : string =
+    match f.Indexed with
+    | None -> ""
+    | Some d ->
+        let e = d.Entry
+        let val' k = match field k e with "" -> "-" | v -> v
+        let where = match field "run" e, field "commit" e with | "", "" -> "run=-" | "", c -> $"commit={c}" | r, _ -> $"run={r}"
+        let check = if f.Check.IsEmpty then "ok" else "changed: " + String.concat ", " f.Check
+        $"""- {citation (id e)} {entryDocPath (id e)} ({field "type" e}, {field "scope" e}) author={val' "author"} origin={val' "origin"} date={val' "date"} {where} check={check}"""
+
+/// T029: SHA-256 (hex) of the question with its whitespace collapsed; the text itself is never stored.
+let questionHash (question: string) : string =
+    let norm = Regex.Replace(question.Trim(), @"\s+", " ")
+    Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes norm)).ToLowerInvariant()
+
+/// T029: the `recall_asked` event. Q-P13 (how a repeated question is counted) is open: this only records the question hash,
+/// hit or miss, and the entry ids the answer cited. No repeat is detected here.
+let recallAskedEvent (now: DateTime) (question: string) (hit: bool) (entryIds: string list) : Journal.JournalEvent =
+    let p = JsonObject()
+    p["question_hash"] <- JsonValue.Create(questionHash question)
+    p["hit"] <- JsonValue.Create(hit)
+    let ids = JsonArray()
+    for i in entryIds do ids.Add(JsonValue.Create(i))
+    p["entry_ids"] <- ids
+    { At = Runs.utcStamp now; Type = "recall_asked"; Agent = None; Payload = p }
+
 let private projectRoot (defaultTarget: string) (opts: Map<string, string>) =
     let r = opts |> Map.tryFind "--target" |> Option.defaultValue defaultTarget |> Path.GetFullPath
     if not (Directory.Exists r) then raise (Usage $"target directory not found: {r}")
@@ -674,9 +712,12 @@ let runMemory (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: Te
 /// the file now; an entry hit is the entry line, plus `check: files` when a cited file changed since its commit.
 let runRecall (defaultTarget: string) (out: TextWriter) (err: TextWriter) (args: string list) : int =
     try
-        let opts, pos = parseOpts [ "--scope"; "--type"; "--limit"; "--target"; "--feature"; "--session"; "--source" ] [ "--all"; "--all-scopes" ] args
-        let query = String.concat " " pos
-        if query.Trim() = "" then raise (Usage "usage: agentic-tool recall <query> [--source S] [--scope S] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]")
+        let opts, pos = parseOpts [ "--scope"; "--type"; "--limit"; "--target"; "--feature"; "--session"; "--source"; "--before-ask" ] [ "--all"; "--all-scopes" ] args
+        let beforeAsk = Map.tryFind "--before-ask" opts
+        if beforeAsk.IsSome && (Map.tryFind "--session" opts |> Option.defaultValue "").Trim() = "" then
+            raise (Usage "recall --before-ask needs --session REF (the event goes to that session's events.jsonl)")
+        let query = match beforeAsk with Some q -> (q :: pos) |> String.concat " " | None -> String.concat " " pos
+        if query.Trim() = "" then raise (Usage "usage: agentic-tool recall <query> | --before-ask <question> [--source S] [--scope S] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]")
         let check name allowed =
             match Map.tryFind name opts with
             | Some v when not (List.contains v allowed) -> raise (Usage $"""{name} '{v}' is not valid (use: {String.concat " | " allowed})""")
@@ -706,6 +747,13 @@ let runRecall (defaultTarget: string) (out: TextWriter) (err: TextWriter) (args:
                     out.WriteLine $"  {oneLine flat}"
                 | _ -> ()
         out.WriteLine $"{hits.Length} hits"
+        // T029 (FR-007): the question was asked after this recall; record that in the session's journal.
+        match beforeAsk with
+        | Some q ->
+            let session = Map.find "--session" opts |> fun v -> v.Trim()
+            let ids = hits |> List.choose (fun h -> h.Indexed |> Option.map (fun d -> id d.Entry))
+            Journal.append (Runs.eventsPath (Runs.sessionDir root session)) (recallAskedEvent DateTime.UtcNow q (not hits.IsEmpty) ids)
+        | None -> ()
         0
     with Usage m ->
         err.WriteLine $"ERROR {m}"

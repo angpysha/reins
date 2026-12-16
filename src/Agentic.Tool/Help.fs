@@ -391,7 +391,7 @@ let commands: CommandHelp list =
 
       { Name = "recall"
         Summary = "Full-text recall over the memory entries and the documents (spec, plan, tasks, glossary, ADR) of this project (spec 016); no model is called."
-        Usage = [ "agentic-tool recall <query> [--source S] [--scope project|feature|session] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]" ]
+        Usage = [ "agentic-tool recall <query> | --before-ask <question> [--source S] [--scope project|feature|session] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]" ]
         Options =
           [ "--source S", "only hits of that source: spec | plan | tasks | glossary | adr | run_handoff | session_handoff | entry (the two handoff sources are defined but not indexed yet)"
             "--scope, --type", "only entries of that scope or type (type: decision | fact | dead_end | preference | open_question); a document has neither, so these drop document hits"
@@ -399,6 +399,7 @@ let commands: CommandHelp list =
             "ties", "equal scores order by authority: spec, plan, ADR, glossary, then tasks, then entries, then handoffs"
             "check", "an entry with --commit shows `check: files` when a file its body cites (a path like src/Foo.fs) differs between that commit and the working tree; read-only git, never in a directory that is not a git repository"
             "--limit N", "number of hits (default 5)"
+            "--before-ask Q", "Q is the question about to be put to the human (it is also the query); needs --session REF; appends `recall_asked` to that session's events.jsonl with a hash of Q (never the text), hit (any result) or miss, and the entry ids. It records only; a repeated question is not detected (spec 016 Q-P13 is open)"
             "scope rules", "project entries are always eligible; a feature entry only when its scope_ref is the current feature (--feature, else the last segment of feature_directory in <target>/.specify/feature.json); a session entry only when --session is given and equals its scope_ref"
             "--feature REF, --session REF", "the current feature and session for the scope rules above"
             "--all-scopes", "skip the scope rules and return entries of every scope (for a human who wants everything)"
