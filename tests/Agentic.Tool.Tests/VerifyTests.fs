@@ -758,3 +758,36 @@ let ``V18 warns on a stale pin status or a source behind upstream and never need
         let behind = Verify.v18Findings catalog target now18
         Assert.Contains(behind, fun f -> f.Severity = Verify.Warn && f.Message.Contains("skills update up"))
         Assert.Empty(failsOf behind))
+
+// T021: tools check inside verify
+
+let private toolReq (id: string) (need: Tools.Need) (platforms: string list) : Tools.ToolReq =
+    { Id = id; Kind = "cli"; Layer = None; DefaultNeed = need; Rules = []; AppliesIf = None
+      Platforms = platforms; Version = None; VersionRange = None; Probe = None; ProbeByHost = []; Fix = []
+      Source = "core/tools.yml" }
+
+let private reqsOf (tools: Tools.ToolReq list) : Tools.Requirements =
+    { Tools = tools; SupportedPlatforms = [ "windows-x64"; "linux-x64"; "macos-arm64" ]; FreshnessMinutes = 60; Errors = [] }
+
+[<Fact>]
+let ``T021 a required tool with no build for a supported OS fails the tools check`` () =
+    let fs = Verify.toolsStaticFindings (reqsOf [ toolReq "mac-only" Tools.Required [ "macos-arm64" ] ])
+    Assert.Single(fs) |> ignore
+    Assert.Equal(Verify.Fail, fs.Head.Severity)
+    Assert.Equal("tools", fs.Head.Check)
+    Assert.Contains("mac-only", fs.Head.Message)
+    Assert.Contains("windows-x64", fs.Head.Message)
+    Assert.Contains("linux-x64", fs.Head.Message)
+
+[<Fact>]
+let ``T021 an optional tool with a partial build, and a full-build required tool, pass`` () =
+    let fs = Verify.toolsStaticFindings (reqsOf [ toolReq "opt" Tools.Optional [ "macos-arm64" ]; toolReq "all" Tools.Required [ "windows-x64"; "linux-x64"; "macos-arm64" ] ])
+    Assert.Single(fs) |> ignore
+    Assert.Equal(Verify.Pass, fs.Head.Severity)
+
+[<Fact>]
+let ``T021 the shipped core/tools.yml has no required tool without a build for a supported OS`` () =
+    let rec up (d: string) = if File.Exists(Path.Combine(d, "core", "tools.yml")) then d else up (Path.GetDirectoryName d)
+    let root = up AppContext.BaseDirectory
+    let fs = Verify.toolsStaticFindings (Tools.load root [] (Path.GetTempPath()))
+    Assert.DoesNotContain(fs, fun f -> f.Severity = Verify.Fail)
