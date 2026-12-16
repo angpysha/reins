@@ -8,16 +8,16 @@ Active feature pointer: `.specify/feature.json` → `013-speckit-design-context`
 | 002 | `002-pipeline-sdlc` | As-is 10-phase SDLC | As-is capture |
 | 003 | `003-agentic-tool` | As-is + code install/apply/sync/verify | As-is capture |
 | 004 | `004-lanes-checkpoints` | As-is lanes + checkpoints | As-is capture |
-| 005 | `005-stable-flow-observability` | **Core**: stable stack skills, sessions↔Spec Kit, lane human-confirm, preflight | Draft — prioritize |
+| 005 | `005-stable-flow-observability` | **Core**: stable stack skills, sessions↔Spec Kit, lane human-confirm, preflight | Implemented |
 | 006 | `006-observability-hooks-epic` | **Deferred**: tokens + **hooks for separate agents** (enriches UI later) | Deferred |
-| 007 | `007-basic-session-ui` | **Separate**: basic local UI (sessions, checkpoints, agent data) | Draft — separate |
+| 007 | `007-basic-session-ui` | **Separate**: basic local UI (sessions, checkpoints, agent data) | Implemented |
 | 008 | `008-install-wizard` | **Separate**: wizard to install/verify full toolchain + packs | Draft — separate |
-| 009 | `009-pipeline-flow-refresh` | Lane workflows, dashboard, Spec Kit readiness | In progress |
-| 010 | `010-speckit-branch-format` | Branch-format preset/skill + `packages.yml` / `agentic-tool speckit-packages` | Implementing |
-| 011 | `011-speckit-tasks-beads` | Beads-first tasks presets (`br` graph, render, grill, implement sync) | Implementing |
-| 012 | `012-preserve-user-overlays` | Preserve user skills/agents/hooks across tool update | Implementing |
-| 013 | `013-speckit-design-context` | Spec Kit extension: architecture scan, ADRs/RFCs, readonly critique hooks | Implementing |
-| 014 | `014-dynamic-agent-dispatch` | Discovered lanes, role registry, engine-driven step cards, isolated agent briefs | Draft |
+| 009 | `009-pipeline-flow-refresh` | Lane workflows, dashboard, Spec Kit readiness | Implemented |
+| 010 | `010-speckit-branch-format` | Branch-format preset/skill + `packages.yml` / `agentic-tool speckit-packages` | Implemented |
+| 011 | `011-speckit-tasks-beads` | Beads-first tasks presets (`br` graph, render, grill, implement sync) | Implemented |
+| 012 | `012-preserve-user-overlays` | Preserve user skills/agents/hooks across tool update | Implemented |
+| 013 | `013-speckit-design-context` | Spec Kit extension: architecture scan, ADRs/RFCs, readonly critique hooks | Implemented |
+| 014 | `014-dynamic-agent-dispatch` | Discovered lanes, role registry, engine-driven step cards, isolated agent briefs | Implementing — 6 open (Windows and live runs) |
 | 015 | _(no directory yet)_ `lean-spec-kit` | Smaller Spec Kit artifacts (volume, per 014 FR-050) | Planned |
 | 016 | `016-session-memory` | Typed memory from session/run handoffs and from existing Claude Code / GitHub Copilot chats (import, human-accepted); recall before asking the human | Draft |
 | 017 | `017-local-review` | Local PR-style agent–human review in its own session; verdict gates the lane | Draft |

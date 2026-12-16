@@ -89,7 +89,7 @@ Resume session 20260610-offline-cache
 Or run:
 
 ```powershell
-pwsh .cursor/skills/checkpoint/scripts/checkpoint.ps1 resume 20260610-offline-cache
+pwsh .agents/skills/checkpoint/scripts/checkpoint.ps1 resume 20260610-offline-cache
 ```
 
 ---
@@ -247,7 +247,7 @@ commands; the coordinator writes Spec Kit bind fields into `state.json` at sessi
 Set once per shell session:
 
 ```powershell
-$CP = '.cursor/skills/checkpoint/scripts/checkpoint.ps1'
+$CP = '.agents/skills/checkpoint/scripts/checkpoint.ps1'
 # or after minimal install: $CP = '.agents/scripts/checkpoint.ps1'
 $Session = '20260610-offline-cache'
 ```
@@ -284,7 +284,7 @@ pwsh $CP ls $Session
 pwsh $CP read $Session tasks/task-142/code-plan.md --max-chars 3000
 
 # Pipe build output (helper script)
-dotnet test 2>&1 | pwsh .cursor/skills/checkpoint/scripts/save-artifact.ps1 -Session $Session -ArtifactRel gates/test.log -Mode --stdin
+dotnet test 2>&1 | pwsh .agents/skills/checkpoint/scripts/save-artifact.ps1 -Session $Session -ArtifactRel gates/test.log -Mode --stdin
 ```
 
 ### Resume in a new chat

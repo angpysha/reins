@@ -6,5 +6,5 @@ applies_to: [implement]
 
 # Code standards
 
-Follow the active code-style rule (pack in `pipeline.manifest.json` and `.cursor/rules/`).
+Follow the active code-style rule (pack in `pipeline.manifest.json` and `.agents/rules/`).
 Match existing patterns; minimal diff; comments in English.
