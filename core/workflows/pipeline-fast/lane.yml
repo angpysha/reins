@@ -10,4 +10,4 @@ budgets:
   orchestrator_tokens: 50000
   brief_tokens: 1300
   handoff_tokens: 1000
-  artifact_lines: { spec: 100, plan: 150, tasks: 120, code: 300 }
+  artifact_lines: { spec: 100, plan: 150, tasks: 120, code: 300, dossier: 200 }

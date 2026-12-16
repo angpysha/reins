@@ -24,7 +24,7 @@ Same text as the CLI: `agentic-tool help <command>` (or `agentic-tool <command> 
 | [`workspace`](#workspace) | Wrong-workspace guard: print the workspace card, or confirm a pending wrong-workspace notice so edits and step next work again. |
 | [`secrets`](#secrets) | Human only: put the edited secret allowlist (.gitleaks.toml, .gitleaksignore, orchestration.secrets) into effect. |
 | [`skills`](#skills) | User skills and vendored upstream skills: add, bind, remove, list, outdated, update. |
-| [`owner`](#owner) | Feature owner: check the feature dossier (dossier.md) against the ids the tool reads from spec.md and tasks.md (spec 017 FR-014, FR-016). |
+| [`owner`](#owner) | Feature owner: check the feature dossier (dossier.md) against the ids the tool reads from spec.md, tasks.md and memory (spec 017 FR-013, FR-014, FR-016, FR-024). |
 | [`memory`](#memory) | Session memory: entries (add, list, show, edit, delete, reindex) and a read-only chat import dry run. |
 | [`recall`](#recall) | Full-text recall over the memory entries of this project (spec 016); no model is called. |
 | [`toon`](#toon) | Encode JSON as TOON (compact, token-efficient) for agent context. |
@@ -841,7 +841,7 @@ agentic-tool skills update mattpocock-skills --accept <commit>
 
 ## owner
 
-Feature owner: check the feature dossier (dossier.md) against the ids the tool reads from spec.md and tasks.md (spec 017 FR-014, FR-016).
+Feature owner: check the feature dossier (dossier.md) against the ids the tool reads from spec.md, tasks.md and memory (spec 017 FR-013, FR-014, FR-016, FR-024).
 
 ```text
 agentic-tool owner check [--feature DIR] [--target DIR] [--write-hashes]
@@ -851,9 +851,11 @@ agentic-tool owner check [--feature DIR] [--target DIR] [--write-hashes]
 |--------|---------|
 | `--feature DIR` | feature directory (default: feature_directory of .specify/feature.json in the target) |
 | `--target DIR` | target repository (default: current directory) |
-| `--write-hashes` | first record the content hashes of spec.md, plan.md and tasks.md in the ## Sources section of dossier.md (the only thing this command writes), then check |
-| `expected ids` | every FR-###, SC-###, acceptance scenario (AS-<story>.<n>) of spec.md and every T### of tasks.md when it exists; each must be covered in the dossier or listed there as unknown |
-| `exit codes` | 0 accepted (unknowns are counted, they do not fail), 1 ids missing (named) or dossier stale (changed file named), 2 bad arguments, no feature directory or spec.md |
+| `--write-hashes` | first record the content hashes of spec.md, plan.md and tasks.md, and a short hash per id of spec.md and tasks.md, in the ## Sources section of dossier.md (the only thing this command writes), then check |
+| `expected ids` | every FR-###, SC-###, acceptance scenario (AS-<story>.<n>) of spec.md, every T### of tasks.md when it exists, and every accepted, not superseded decision, preference and open_question memory entry of project scope or of this feature; each must be covered in the dossier (memory entries with their meaning in words) or listed there as unknown. Prior-work hits are not checked yet (a notice is printed) |
+| `sections` | Request, Goal and scope and Coverage must be present and not empty (refused, section named) |
+| `budget` | the dossier line limit is artifact_lines.dossier of the lane (default 200, ## Sources not counted); over it is flagged, not refused |
+| `exit codes` | 0 accepted (unknowns are counted, they do not fail), 1 ids or sections missing (named) or dossier stale (changed file and ids named), 2 bad arguments, no feature directory or spec.md |
 
 **Examples**
 

@@ -54,9 +54,9 @@ machine pre-check (§5). See `core/skills/spec-kit/SKILL.md`. If Spec Kit is una
 |------|----------|-------------|---------------|-----------|--------------------|--------------------------------|------------|---------------------|
 | **spike** | `pipeline-spike` | Explore an approach; no shipped code | no | 10 | 3 (1) | 1 (0) | requirements | tokens orchestrator 12000, brief 800, handoff 600; lines spec 80 |
 | **micro** | `pipeline-micro` | One-file or trivial chore; no API, data, infra or auth change | yes | 20 | 7 (3) | 2 (0) | requirements, implement, infra | tokens orchestrator 20000, brief 1000, handoff 800; lines code 150, spec 60 |
-| **short** | `pipeline-short` | Small change, unit-testable only; no API, data, infra or auth change | yes | 30 | 20 (10) | 5 (1) | requirements, design, planning, implement, test, review, infra | tokens orchestrator 40000, brief 1200, handoff 1000; lines code 300, plan 150, spec 100, tasks 100 |
-| **fast** | `pipeline-fast` | Bug with a clear repro; no contract or data change | yes | 40 | 22 (11) | 6 (1) | requirements, design, planning, implement, test, review, infra | tokens orchestrator 50000, brief 1300, handoff 1000; lines code 300, plan 150, spec 100, tasks 120 |
-| **full** | `pipeline-full` | Feature, contract, data, infra or auth change | yes | 50 | 27 (14) | 7 (2) | requirements, design, planning, implement, test, review, security, docs, infra | tokens orchestrator 90000, brief 1500, handoff 1200; lines code 400, plan 200, spec 120, tasks 150 |
+| **short** | `pipeline-short` | Small change, unit-testable only; no API, data, infra or auth change | yes | 30 | 20 (10) | 5 (1) | requirements, design, planning, implement, test, review, infra | tokens orchestrator 40000, brief 1200, handoff 1000; lines code 300, dossier 200, plan 150, spec 100, tasks 100 |
+| **fast** | `pipeline-fast` | Bug with a clear repro; no contract or data change | yes | 40 | 22 (11) | 6 (1) | requirements, design, planning, implement, test, review, infra | tokens orchestrator 50000, brief 1300, handoff 1000; lines code 300, dossier 200, plan 150, spec 100, tasks 120 |
+| **full** | `pipeline-full` | Feature, contract, data, infra or auth change | yes | 50 | 27 (14) | 7 (2) | requirements, design, planning, implement, test, review, security, docs, infra | tokens orchestrator 90000, brief 1500, handoff 1200; lines code 400, dossier 200, plan 200, spec 120, tasks 150 |
 <!-- generated:lane-catalog:end -->
 
 The coordinator **proposes** the **cheapest lane that is still safe** (lowest cost rank whose

@@ -45,6 +45,8 @@ let private completeDossier =
         [ "# Dossier"
           "## Request"
           "- the human asked for x"
+          "## Goal and scope"
+          "- x works; y is out of scope"
           "## Coverage"
           "- FR-001: does x"
           "- FR-002a: does y"
@@ -165,7 +167,7 @@ let ``a plan or tasks file created after the dossier makes it stale`` () =
 [<Fact>]
 let ``a spec without acceptance scenarios and a feature without tasks work`` () =
     let spec = "# Spec\n\n## Requirements\n\n- **FR-001**: x.\n\n## Success criteria\n\n- **SC-001**: y.\n"
-    let dossier = "# Dossier\n\n## Coverage\n\n- FR-001: x\n- SC-001: y\n"
+    let dossier = "# Dossier\n\n## Request\n\nx\n\n## Goal and scope\n\ny\n\n## Coverage\n\n- FR-001: x\n- SC-001: y\n"
     feature (Some spec) None (Some dossier) (fun dir ->
         accepted dir
         let code, out, _ = run dir []
@@ -220,6 +222,262 @@ let ``bad arguments exit 2`` () =
         Assert.Contains("usage", err)
         let code2, _, _ = run dir [ "--write-hashes" ]
         Assert.Equal(2, code2))
+
+// Spec 017 T003: sections and line budget
+
+let private dossierWith (sections: (string * string list) list) (coverage: string list) =
+    String.Join(
+        "\n",
+        [ for name, body in sections do
+              yield $"## {name}"
+              yield! body
+          yield "## Coverage"
+          yield! coverage
+          yield "" ]
+    )
+
+let private coverageLines = (completeDossier.Split('\n') |> Array.filter (fun l -> l.StartsWith "- " && l.Contains ":") |> List.ofArray)
+
+[<Fact>]
+let ``a dossier parses into its sections`` () =
+    let text =
+        "# D\n## Request\n- r\n## Goal and scope\n- g\n## Coverage\n- FR-001: x\n## Decisions and preferences\n## Prior work\n## Open questions\n## Risks\n- k\n## Sources\n- spec.md: sha256:00\n"
+    let secs = Dossier.sections (text.Split('\n'))
+    Assert.Equal<string list>(
+        [ "Request"; "Goal and scope"; "Coverage"; "Decisions and preferences"; "Prior work"; "Open questions"; "Risks"; "Sources" ],
+        secs |> List.map fst
+    )
+    Assert.Equal<string list>([ "- r" ], secs.Head |> snd |> Array.filter (fun l -> l <> "") |> List.ofArray)
+    Assert.Empty(Dossier.sectionProblems (text.Split('\n')))
+
+[<Theory>]
+[<InlineData("Request")>]
+[<InlineData("Goal and scope")>]
+[<InlineData("Coverage")>]
+let ``a missing or empty required section is refused and named`` (name: string) =
+    let others = [ "Request", [ "- r" ]; "Goal and scope", [ "- g" ] ] |> List.filter (fun (n, _) -> n <> name)
+    let cov = if name = "Coverage" then [] else coverageLines
+    let mk body = dossierWith (others @ (if name = "Coverage" then [] else []) @ body) cov
+    // missing: the heading is absent
+    let missing = if name = "Coverage" then String.Join("\n", [ "## Request"; "- r"; "## Goal and scope"; "- g"; "" ]) else mk []
+    feature (Some specText) (Some tasksText) (Some missing) (fun dir ->
+        let code, out, _ = run dir []
+        Assert.Equal(1, code)
+        Assert.Contains($"section: '{name}' is missing or empty", out)
+        Assert.Contains("result: refused", out))
+    // empty: the heading is there with nothing under it
+    let empty =
+        if name = "Coverage" then String.Join("\n", [ "## Request"; "- r"; "## Goal and scope"; "- g"; "## Coverage"; "" ])
+        else mk [ name, [ "" ] ]
+    feature (Some specText) (Some tasksText) (Some empty) (fun dir ->
+        let code, out, _ = run dir []
+        Assert.Equal(1, code)
+        Assert.Contains($"section: '{name}' is missing or empty", out))
+
+[<Fact>]
+let ``the other sections may be empty`` () =
+    feature (Some specText) (Some tasksText) (Some(completeDossier + "## Decisions and preferences\n## Risks\n")) (fun dir ->
+        accepted dir
+        let code, out, _ = run dir []
+        Assert.Equal(0, code)
+        Assert.DoesNotContain("section:", out))
+
+let private lane (dir: string) (limit: int option) =
+    let pkg = Path.Combine(dir, ".specify", "workflows", "pipeline-x")
+    Directory.CreateDirectory pkg |> ignore
+    let al = match limit with Some n -> $"  artifact_lines: {{ spec: 100, dossier: {n} }}\n" | None -> "  artifact_lines: { spec: 100 }\n"
+    File.WriteAllText(
+        Path.Combine(pkg, "lane.yml"),
+        "lane: x\nworkflow: pipeline-x\nwhen: \"w\"\ncost_rank: 30\nrisks_if_wrong: \"r\"\ndelivers_code: true\norder: 30\nbudgets:\n" + al
+    )
+    File.WriteAllText(Path.Combine(pkg, "workflow.yml"), "workflow:\n  id: pipeline-x\nsteps: []\n")
+
+[<Fact>]
+let ``a dossier over the lane budget is flagged but not refused, and Sources does not count`` () =
+    feature (Some specText) (Some tasksText) (Some completeDossier) (fun dir ->
+        lane dir (Some 12)
+        accepted dir
+        let lines = File.ReadAllText(Path.Combine(dir, "dossier.md")).Split('\n')
+        // the file with its Sources section is longer than the dossier proper
+        Assert.True(lines.Length > Dossier.dossierLineCount lines)
+        let code, out, _ = run dir []
+        Assert.Equal(0, code)
+        Assert.Contains("over the limit of 12", out)
+        Assert.Contains("result: accepted", out)
+        lane dir (Some 500)
+        let _, out2, _ = run dir []
+        Assert.DoesNotContain("over the limit", out2)
+        Assert.Contains("of 500 lines", out2))
+
+[<Fact>]
+let ``without a lane budget the dossier limit is 200`` () =
+    feature (Some specText) (Some tasksText) (Some completeDossier) (fun dir ->
+        let _, out, _ = run dir []
+        Assert.Contains("of 200 lines", out)
+        lane dir None
+        let _, out2, _ = run dir []
+        Assert.Contains("of 200 lines", out2)
+        Assert.Equal(200, Dossier.dossierLimit dir))
+
+// Spec 017 T004: memory entries are expected
+
+let private entry (id: string) (typ: string) (scope: string) (scopeRef: string) (state: string) (supersedes: string) : Memory.Entry =
+    let fields =
+        [ "id", id; "type", typ; "scope", scope; "scope_ref", scopeRef; "state", state; "origin", "human"; "author", "human"
+          "date", "2026-12-16"; "supersedes", supersedes ]
+        |> List.filter (fun (_, v) -> v <> "")
+        |> Map.ofList
+    { Fields = fields; Body = "the project uses x" }
+
+let private withMemory (dir: string) (entries: Memory.Entry list) =
+    let d = Memory.entriesDir dir
+    Directory.CreateDirectory d |> ignore
+    for e in entries do
+        File.WriteAllText(Path.Combine(d, Memory.id e + ".md"), Memory.render e)
+
+[<Fact>]
+let ``an accepted project decision is expected and its omission is refused by id`` () =
+    feature (Some specText) (Some tasksText) (Some completeDossier) (fun dir ->
+        withMemory dir [ entry "dec-x" "decision" "project" "" "accepted" "" ]
+        accepted dir
+        let code, out, _ = run dir []
+        Assert.Equal(1, code)
+        Assert.Contains("memory entries expected: 1", out)
+        Assert.Contains("missing: 1 id(s): dec-x", out)
+        // a line that only repeats the id does not carry the meaning
+        let path = Path.Combine(dir, "dossier.md")
+        File.WriteAllText(path, File.ReadAllText(path).Replace("- T003: third", "- T003: third\n- dec-x: dec-x"))
+        let _, out2, _ = run dir []
+        Assert.Contains("missing: 1 id(s): dec-x", out2)
+        // a line with the meaning in words covers it (the Coverage section is not last, so insert before Sources)
+        let text = File.ReadAllText(Path.Combine(dir, "dossier.md"))
+        File.WriteAllText(Path.Combine(dir, "dossier.md"), text.Replace("- T003: third", "- T003: third\n- dec-x: the project uses x"))
+        accepted dir
+        let code3, out3, _ = run dir []
+        Assert.Equal(0, code3)
+        Assert.Contains("result: accepted", out3))
+
+[<Fact>]
+let ``preference and open_question entries are expected, and so is a feature entry of this feature`` () =
+    feature (Some specText) None (Some completeDossier) (fun dir ->
+        let name = Path.GetFileName dir
+        withMemory
+            dir
+            [ entry "pref-a" "preference" "project" "" "accepted" ""
+              entry "q-a" "open_question" "project" "" "accepted" ""
+              entry "dec-f" "decision" "feature" name "accepted" "" ]
+        let _, out, _ = run dir []
+        Assert.Contains("memory entries expected: 3", out)
+        Assert.Contains("missing: ", out)
+        Assert.Contains("dec-f", out)
+        Assert.Contains("pref-a", out)
+        Assert.Contains("q-a", out))
+
+[<Fact>]
+let ``proposed, rejected, superseded, fact, session and other-feature entries are not expected`` () =
+    feature (Some specText) None (Some completeDossier) (fun dir ->
+        withMemory
+            dir
+            [ entry "e-proposed" "decision" "project" "" "proposed" ""
+              entry "e-rejected" "decision" "project" "" "rejected" ""
+              entry "e-old" "decision" "project" "" "accepted" ""
+              entry "e-new" "decision" "project" "" "accepted" "e-old"
+              entry "e-fact" "fact" "project" "" "accepted" ""
+              entry "e-session" "decision" "session" "s1" "accepted" ""
+              entry "e-other" "decision" "feature" "999-other" "accepted" "" ]
+        let _, out, _ = run dir []
+        // only e-new is expected
+        Assert.Contains("memory entries expected: 1", out)
+        Assert.Contains("e-new", out)
+        for id in [ "e-proposed"; "e-rejected"; "e-old"; "e-fact"; "e-session"; "e-other" ] do
+            Assert.DoesNotContain(id, out))
+
+[<Fact>]
+let ``with no memory directory the check works as before and the prior-work notice is printed`` () =
+    feature (Some specText) (Some tasksText) (Some completeDossier) (fun dir ->
+        accepted dir
+        let code, out, _ = run dir []
+        Assert.Equal(0, code)
+        Assert.Contains("memory entries expected: 0", out)
+        Assert.Contains("notice: prior-work hits are not checked yet", out)
+        Assert.Contains("expected: 9 (requirements 2, criteria 1, scenarios 3, tasks 3)", out))
+
+// Spec 017 T006: per-id staleness
+
+[<Fact>]
+let ``editing one requirement names only that id`` () =
+    feature (Some specText) (Some tasksText) (Some completeDossier) (fun dir ->
+        accepted dir
+        File.WriteAllText(Path.Combine(dir, "spec.md"), specText.Replace("MUST do y.", "MUST do y differently."))
+        let code, out, _ = run dir []
+        Assert.Equal(1, code)
+        Assert.Contains("stale: spec.md (content changed) [changed: FR-002a];", out)
+        Assert.DoesNotContain("new:", out)
+        Assert.DoesNotContain("removed:", out)
+        Assert.DoesNotContain("stale: tasks.md", out)
+        Assert.Contains("result: stale", out))
+
+[<Fact>]
+let ``adding a requirement names it as new`` () =
+    feature (Some specText) (Some tasksText) (Some(completeDossier + "- FR-003: new one\n")) (fun dir ->
+        accepted dir
+        File.WriteAllText(Path.Combine(dir, "spec.md"), specText.Replace("## Success criteria", "- **FR-003**: added.\n\n## Success criteria"))
+        let code, out, _ = run dir []
+        Assert.Equal(1, code)
+        Assert.Contains("stale: spec.md (content changed) [new: FR-003];", out)
+        Assert.DoesNotContain("[changed:", out))
+
+[<Fact>]
+let ``removing a requirement names it as removed`` () =
+    feature (Some specText) (Some tasksText) (Some completeDossier) (fun dir ->
+        accepted dir
+        File.WriteAllText(Path.Combine(dir, "spec.md"), specText.Replace("- **SC-001**: x works.\n", ""))
+        let code, out, _ = run dir []
+        Assert.Equal(1, code)
+        Assert.Contains("stale: spec.md (content changed) [removed: SC-001];", out))
+
+[<Fact>]
+let ``a changed task line names that task id`` () =
+    feature (Some specText) (Some tasksText) (Some completeDossier) (fun dir ->
+        accepted dir
+        File.WriteAllText(Path.Combine(dir, "tasks.md"), tasksText.Replace("second", "2nd"))
+        let _, out, _ = run dir []
+        Assert.Contains("stale: tasks.md (content changed) [changed: T002];", out)
+        Assert.DoesNotContain("stale: spec.md", out))
+
+[<Fact>]
+let ``write-hashes records short hashes per id and the check is stable`` () =
+    feature (Some specText) (Some tasksText) (Some completeDossier) (fun dir ->
+        accepted dir
+        let text = File.ReadAllText(Path.Combine(dir, "dossier.md"))
+        Assert.Matches(@"- spec\.md: sha256:[0-9a-f]{64}\n(  - [A-Z0-9.-]+: [0-9a-f]{8}\n)*  - FR-001: [0-9a-f]{8}\n", text)
+        Assert.Matches(@"- tasks\.md: sha256:[0-9a-f]{64}\n  - T001: [0-9a-f]{8}\n", text)
+        // the id lines in Sources are not coverage: an id with no coverage line stays missing
+        let without = text.Replace("- FR-001: does x\n", "")
+        File.WriteAllText(Path.Combine(dir, "dossier.md"), without)
+        let _, out, _ = run dir []
+        Assert.Contains("missing: 1 id(s): FR-001", out))
+
+[<Fact>]
+let ``an old-format Sources section still parses and is stale at file level`` () =
+    feature (Some specText) (Some tasksText) (Some completeDossier) (fun dir ->
+        let sp = Path.Combine(dir, "spec.md")
+        let tp = Path.Combine(dir, "tasks.md")
+        let old =
+            completeDossier + $"## Sources\n\n- spec.md: sha256:{Dossier.hashOf sp}\n- tasks.md: sha256:{Dossier.hashOf tp}\n"
+        File.WriteAllText(Path.Combine(dir, "dossier.md"), old)
+        let lines = old.Split('\n')
+        Assert.Equal(2, (Dossier.recordedHashes lines).Count)
+        let code, out, _ = run dir []
+        // plan.md does not exist, so nothing else is stale
+        Assert.Equal(0, code)
+        File.WriteAllText(sp, specText.Replace("MUST do y.", "MUST do z."))
+        let code2, out2, _ = run dir []
+        Assert.Equal(1, code2)
+        Assert.Contains("stale: spec.md (content changed);", out2)
+        Assert.DoesNotContain("[changed:", out2)
+        ignore out)
+
 
 // FR-023
 

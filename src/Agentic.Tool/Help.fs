@@ -321,14 +321,16 @@ let commands: CommandHelp list =
             "The same from a script (commit from the printed diff)", "agentic-tool skills update mattpocock-skills --accept <commit>" ] }
 
       { Name = "owner"
-        Summary = "Feature owner: check the feature dossier (dossier.md) against the ids the tool reads from spec.md and tasks.md (spec 017 FR-014, FR-016)."
+        Summary = "Feature owner: check the feature dossier (dossier.md) against the ids the tool reads from spec.md, tasks.md and memory (spec 017 FR-013, FR-014, FR-016, FR-024)."
         Usage = [ "agentic-tool owner check [--feature DIR] [--target DIR] [--write-hashes]" ]
         Options =
           [ "--feature DIR", "feature directory (default: feature_directory of .specify/feature.json in the target)"
             targetOpt
-            "--write-hashes", "first record the content hashes of spec.md, plan.md and tasks.md in the ## Sources section of dossier.md (the only thing this command writes), then check"
-            "expected ids", "every FR-###, SC-###, acceptance scenario (AS-<story>.<n>) of spec.md and every T### of tasks.md when it exists; each must be covered in the dossier or listed there as unknown"
-            "exit codes", "0 accepted (unknowns are counted, they do not fail), 1 ids missing (named) or dossier stale (changed file named), 2 bad arguments, no feature directory or spec.md" ]
+            "--write-hashes", "first record the content hashes of spec.md, plan.md and tasks.md, and a short hash per id of spec.md and tasks.md, in the ## Sources section of dossier.md (the only thing this command writes), then check"
+            "expected ids", "every FR-###, SC-###, acceptance scenario (AS-<story>.<n>) of spec.md, every T### of tasks.md when it exists, and every accepted, not superseded decision, preference and open_question memory entry of project scope or of this feature; each must be covered in the dossier (memory entries with their meaning in words) or listed there as unknown. Prior-work hits are not checked yet (a notice is printed)"
+            "sections", "Request, Goal and scope and Coverage must be present and not empty (refused, section named)"
+            "budget", "the dossier line limit is artifact_lines.dossier of the lane (default 200, ## Sources not counted); over it is flagged, not refused"
+            "exit codes", "0 accepted (unknowns are counted, they do not fail), 1 ids or sections missing (named) or dossier stale (changed file and ids named), 2 bad arguments, no feature directory or spec.md" ]
         Examples =
           [ "Check the current feature", "agentic-tool owner check"
             "Record the hashes once the dossier is complete", "agentic-tool owner check --write-hashes"
