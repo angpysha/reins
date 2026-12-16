@@ -16,6 +16,7 @@ type ItemKind =
     | Criterion
     | Scenario
     | Task
+    | MemoryEntry
 
 type Expected = { Id: string; Kind: ItemKind }
 
@@ -35,17 +36,28 @@ let private numberedRe = Regex(@"^\s{0,3}(\d+)\.\s", RegexOptions.Compiled)
 let private labelRe = Regex(@"^\*\*[^*]+\*\*\s*:?\s*$", RegexOptions.Compiled)
 let private taskRe = Regex(@"^\s*[-*]\s+(?:\[[ xX]\]\s+)?(T\d+)\b", RegexOptions.Compiled)
 
+/// The text of the item that starts on line `lineNo` (1-based): that line and the indented lines after it that continue it,
+/// whitespace collapsed. A blank line, a heading or the next list or numbered item ends it.
+let private itemText (lines: string[]) (lineNo: int) : string =
+    let continues (l: string) =
+        l.Trim() <> "" && Char.IsWhiteSpace l[0] && not (reqRe.IsMatch l || taskRe.IsMatch l || numberedRe.IsMatch l || headingRe.IsMatch l)
+    let tail = lines |> Array.skip lineNo |> Array.takeWhile continues
+    Regex.Replace(String.Join(" ", Array.append [| lines[lineNo - 1] |] tail), @"\s+", " ").Trim()
+
 /// Requirement (`FR-###`), success criterion (`SC-###`) and acceptance scenario ids of a spec, in file order.
 /// A requirement or criterion is a list item that starts with its bold id (`- **FR-001**`); a mention in prose does not count.
 /// A scenario is a numbered item under `**Acceptance Scenarios**` inside a `User Story N` section; its id is `AS-<story>.<n>`
 /// (story 1, item 2 is `AS-1.2`). A spec without such a list yields no scenario.
-let specIds (spec: string) : Expected list =
-    let found = ResizeArray<Expected>()
+let specItems (spec: string) : (Expected * string) list =
+    let found = ResizeArray<Expected * string>()
     let seen = Collections.Generic.HashSet<string>()
-    let add id kind = if seen.Add id then found.Add { Id = id; Kind = kind }
+    let all = spec.Replace("\r\n", "\n").Split('\n')
+    let lineNo = ref 0
+    let add id kind = if seen.Add id then found.Add(({ Id = id; Kind = kind }, itemText all lineNo.Value))
     let mutable story: string option = None
     let mutable inScenarios = false
-    for line in spec.Replace("\r\n", "\n").Split('\n') do
+    for line in all do
+        lineNo.Value <- lineNo.Value + 1
         let sm = storyRe.Match line
         if sm.Success then
             story <- Some sm.Groups[1].Value
@@ -68,23 +80,49 @@ let specIds (spec: string) : Expected list =
                 if nm.Success then add $"AS-{story.Value}.{nm.Groups[1].Value}" Scenario
     List.ofSeq found
 
-/// Task ids (`T###`) of a tasks.md: list items, with or without a checkbox.
-let taskIds (tasks: string) : Expected list =
-    tasks.Replace("\r\n", "\n").Split('\n')
-    |> Array.choose (fun l -> let m = taskRe.Match l in if m.Success then Some m.Groups[1].Value else None)
-    |> Array.distinct
-    |> Array.map (fun id -> { Id = id; Kind = Task })
-    |> List.ofArray
+let specIds (spec: string) : Expected list = specItems spec |> List.map fst
 
-/// Expected list of a feature directory (FR-014). `spec.md` is required; `tasks.md` only once it exists.
-let expectedOf (featureDir: string) : Result<Expected list, string> =
+/// Task ids (`T###`) of a tasks.md with the text of each task line, in file order: list items, with or without a checkbox.
+let taskItems (tasks: string) : (Expected * string) list =
+    let all = tasks.Replace("\r\n", "\n").Split('\n')
+    let seen = Collections.Generic.HashSet<string>()
+    [ for i in 0 .. all.Length - 1 do
+          let m = taskRe.Match all[i]
+          if m.Success && seen.Add m.Groups[1].Value then
+              yield { Id = m.Groups[1].Value; Kind = Task }, itemText all (i + 1) ]
+
+let taskIds (tasks: string) : Expected list = taskItems tasks |> List.map fst
+
+/// Expected list of the files of a feature directory (FR-014). `spec.md` is required; `tasks.md` only once it exists.
+/// Each id comes with the text of its item, for the per-id hashes (FR-016).
+let itemsOf (featureDir: string) : Result<(Expected * string) list, string> =
     let spec = Path.Combine(featureDir, "spec.md")
     if not (File.Exists spec) then
         Error $"no spec.md in {featureDir}"
     else
         let tasks = Path.Combine(featureDir, "tasks.md")
-        let t = if File.Exists tasks then taskIds (File.ReadAllText tasks) else []
-        Ok(specIds (File.ReadAllText spec) @ t)
+        let t = if File.Exists tasks then taskItems (File.ReadAllText tasks) else []
+        Ok(specItems (File.ReadAllText spec) @ t)
+
+let expectedOf (featureDir: string) : Result<Expected list, string> =
+    itemsOf featureDir |> Result.map (List.map fst)
+
+/// Memory entries the dossier must cover (spec 017 T004): accepted `decision`, `preference` and `open_question` entries that
+/// no accepted entry supersedes, with scope `project`, or scope `feature` and `scope_ref` equal to the feature directory
+/// name. Session-scope entries never count. Entries are read through `Memory.loadAll`; no memory directory gives none.
+let memoryExpected (root: string) (featureName: string) : Expected list =
+    let entries, _ = Memory.loadAll root
+    let superseded = Memory.supersededBy entries
+    entries
+    |> List.filter (fun e ->
+        List.contains (Memory.field "type" e) [ "decision"; "preference"; "open_question" ]
+        && Memory.field "state" e = "accepted"
+        && not (superseded.ContainsKey(Memory.id e))
+        && (match Memory.field "scope" e with
+            | "project" -> true
+            | "feature" -> Memory.field "scope_ref" e = featureName
+            | _ -> false))
+    |> List.map (fun e -> { Id = Memory.id e; Kind = MemoryEntry })
 
 /// Content hash recorded in the dossier: SHA-256 of the file with CRLF read as LF, so Windows and macOS agree.
 let hashOf (path: string) : string =
@@ -97,33 +135,64 @@ let currentHashes (featureDir: string) : (string * string option) list =
         let p = Path.Combine(featureDir, f)
         f, (if File.Exists p then Some(hashOf p) else None))
 
+/// Short content hash of one item's text (first 8 hex digits of its SHA-256).
+let idHash (text: string) : string =
+    Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes text)).ToLowerInvariant().Substring(0, 8)
+
+/// Per-id hashes of the current files, per file: the ids of `spec.md` and `tasks.md` with the hash of the text of each.
+/// `plan.md` stays file-level.
+let currentIdHashes (featureDir: string) : (string * (string * string) list) list =
+    match itemsOf featureDir with
+    | Error _ -> []
+    | Ok items ->
+        [ "spec.md", items |> List.filter (fun (e, _) -> e.Kind <> Task) |> List.map (fun (e, t) -> e.Id, idHash t)
+          "tasks.md", items |> List.filter (fun (e, _) -> e.Kind = Task) |> List.map (fun (e, t) -> e.Id, idHash t) ]
+
 let private itemRe (id: string) =
     Regex($@"^\s*[-*]\s+\**{Regex.Escape id}\**\s*[:—–-]\s*(.*)$", RegexOptions.Compiled)
 
 /// How the dossier treats one id. A line `- <id>: unknown` (optionally followed by `: reason` or ` - reason`) lists it as
-/// unknown; any other non-empty text after the id covers it; an empty line or no line leaves it missing.
+/// unknown; any other non-empty text after the id covers it; an empty line, a text that is only the id again, or no line leaves
+/// it missing (a memory entry is machine-local, so its line must say what it means, not only name it).
 let coverageOf (dossierLines: string[]) (id: string) : Coverage =
     let re = itemRe id
     let texts = dossierLines |> Array.choose (fun l -> let m = re.Match l in if m.Success then Some(m.Groups[1].Value.Trim()) else None)
     let isUnknown (t: string) = Regex.IsMatch(t, @"^unknown\b", RegexOptions.IgnoreCase)
-    let nonEmpty = texts |> Array.filter (fun t -> t <> "")
+    let justTheId (t: string) = String.Equals(t.Trim('*', '`', ' '), id, StringComparison.OrdinalIgnoreCase)
+    let nonEmpty = texts |> Array.filter (fun t -> t <> "" && not (justTheId t))
     if nonEmpty.Length = 0 then Missing
     elif nonEmpty |> Array.exists (isUnknown >> not) then Covered
     else Unknown
 
 let private sourcesHeader = "## Sources"
 let private hashLineRe = Regex(@"^\s*[-*]\s+(spec\.md|plan\.md|tasks\.md)\s*:\s*sha256:([0-9a-fA-F]+)\s*$", RegexOptions.Compiled)
+let private idHashLineRe = Regex(@"^\s+[-*]\s+([A-Za-z0-9][A-Za-z0-9.-]*)\s*:\s*([0-9a-fA-F]{8})\s*$", RegexOptions.Compiled)
 
-/// Hashes the dossier records, from its `## Sources` section only.
-let recordedHashes (dossierLines: string[]) : Map<string, string> =
+/// Hashes the dossier records, from its `## Sources` section only: per file, and per id under the file's line.
+let recordedAll (dossierLines: string[]) : Map<string, string> * Map<string, Map<string, string>> =
     let mutable inSources = false
-    let mutable acc = Map.empty
+    let mutable current: string option = None
+    let mutable files = Map.empty
+    let mutable ids: Map<string, Map<string, string>> = Map.empty
     for l in dossierLines do
-        if l.StartsWith "## " then inSources <- l.TrimEnd() = sourcesHeader
+        if l.StartsWith "## " then
+            inSources <- l.TrimEnd() = sourcesHeader
+            current <- None
         elif inSources then
             let m = hashLineRe.Match l
-            if m.Success then acc <- acc.Add(m.Groups[1].Value, m.Groups[2].Value.ToLowerInvariant())
-    acc
+            if m.Success then
+                files <- files.Add(m.Groups[1].Value, m.Groups[2].Value.ToLowerInvariant())
+                current <- Some m.Groups[1].Value
+            else
+                let im = idHashLineRe.Match l
+                match current with
+                | Some f when im.Success ->
+                    let prev = ids.TryFind f |> Option.defaultValue Map.empty
+                    ids <- ids.Add(f, prev.Add(im.Groups[1].Value, im.Groups[2].Value.ToLowerInvariant()))
+                | _ -> ()
+    files, ids
+
+let recordedHashes (dossierLines: string[]) : Map<string, string> = fst (recordedAll dossierLines)
 
 /// Files whose current content differs from the recorded hash (FR-016). A file with no recorded hash that now exists
 /// (tasks.md written after the dossier), a recorded file that is gone, and a dossier with no hash for spec.md all count.
@@ -135,45 +204,164 @@ let changedSources (recorded: Map<string, string>) (current: (string * string op
         | None, Some _ -> yield f, (if recorded.IsEmpty then "no hash recorded in the dossier" else "not recorded in the dossier")
         | _ -> () ]
 
+/// Which ids of one file changed since the dossier recorded them.
+type IdChanges = { Changed: string list; New: string list; Removed: string list }
+
+/// Compare recorded and current per-id hashes. `None` when the dossier recorded no ids for the file (a dossier written before
+/// per-id hashes): the report then stays at file level.
+let idChanges (recorded: Map<string, string>) (current: (string * string) list) : IdChanges option =
+    if recorded.IsEmpty then
+        None
+    else
+        let cur = Map.ofList current
+        Some
+            { Changed = [ for id, h in current do match recorded.TryFind id with Some r when r <> h -> yield id | _ -> () ]
+              New = [ for id, _ in current do if not (recorded.ContainsKey id) then yield id ]
+              Removed = [ for KeyValue(id, _) in recorded do if not (cur.ContainsKey id) then yield id ] |> List.sort }
+
+/// A stale source: the file, why, and, when the dossier recorded per-id hashes, which ids changed, are new or were removed.
+type StaleSource = { File: string; Why: string; Ids: IdChanges option }
+
+/// The level-2 sections of a dossier, in order: heading text (trimmed) and the lines below it up to the next level-2 heading.
+let sections (dossierLines: string[]) : (string * string[]) list =
+    let result = ResizeArray<string * ResizeArray<string>>()
+    for l in dossierLines do
+        if l.StartsWith "## " then result.Add((l.Substring(3).Trim(), ResizeArray<string>()))
+        elif result.Count > 0 then (snd result[result.Count - 1]).Add l
+    [ for n, b in result -> n, b.ToArray() ]
+
+/// Sections the dossier must have, non-empty (FR-013); the others may be empty.
+let requiredSections = [ "Request"; "Goal and scope"; "Coverage" ]
+
+/// Required sections that are missing or have no non-blank line.
+let sectionProblems (dossierLines: string[]) : string list =
+    let secs = sections dossierLines
+    requiredSections
+    |> List.filter (fun r ->
+        not (
+            secs
+            |> List.exists (fun (n, body) ->
+                String.Equals(n, r, StringComparison.OrdinalIgnoreCase) && body |> Array.exists (fun l -> l.Trim() <> ""))
+        ))
+
+/// Dossier lines outside `## Sources`, which hold hashes and not coverage.
+let private withoutSources (lines: string[]) : string[] =
+    let mutable inSources = false
+    [| for l in lines do
+           if l.StartsWith "## " then inSources <- l.TrimEnd() = sourcesHeader
+           if not inSources then yield l |]
+
+/// Line budget of the dossier (FR-024): the lines of the file outside `## Sources`.
+let dossierLineCount (dossierLines: string[]) : int =
+    let body = withoutSources dossierLines
+    if body.Length > 0 && body[body.Length - 1] = "" then body.Length - 1 else body.Length
+
+/// The limit used when no lane budget can be resolved.
+let defaultDossierLines = 200
+
+/// `dossier` line limit from the lane packages installed under `.specify/workflows` of the project: the value the lanes that
+/// declare it agree on. None declared, or lanes that disagree, give `defaultDossierLines`.
+let dossierLimit (project: string) : int =
+    let dir = Path.Combine(project, ".specify", "workflows")
+    let limits =
+        if not (Directory.Exists dir) then
+            []
+        else
+            [ for d in Directory.GetDirectories dir do
+                  let errors = ResizeArray<string>()
+                  match Lanes.parsePackage Lanes.Project project d errors with
+                  | Some lane ->
+                      match lane.Budgets |> Option.bind (fun b -> b.ArtifactLines |> List.tryFind (fun (k, _) -> k = "dossier")) with
+                      | Some(_, n) -> yield n
+                      | None -> ()
+                  | None -> () ]
+            |> List.distinct
+    match limits with
+    | [ n ] -> n
+    | _ -> defaultDossierLines
+
 type Result' =
     { Expected: Expected list
+      Memory: Expected list
       Missing: string list
       Unknowns: string list
-      Stale: (string * string) list
+      Stale: StaleSource list
+      SectionProblems: string list
+      Lines: int
+      LineLimit: int
       DossierFound: bool }
 
-let evaluate (featureDir: string) : Result<Result', string> =
+/// `root` is the project root the memory entries and lane packages are read from; the feature name for `feature`-scope
+/// entries is the name of the feature directory.
+let evaluateIn (root: string) (featureDir: string) : Result<Result', string> =
     match expectedOf featureDir with
     | Error e -> Error e
     | Ok expected ->
+        let memory = memoryExpected root (Path.GetFileName(featureDir.TrimEnd('/', '\\')))
+        let all = expected @ memory
         let dossier = Path.Combine(featureDir, "dossier.md")
+        let limit = dossierLimit root
         if not (File.Exists dossier) then
-            Ok { Expected = expected; Missing = expected |> List.map (fun e -> e.Id); Unknowns = []; Stale = []; DossierFound = false }
-        else
-            let lines = File.ReadAllText(dossier).Replace("\r\n", "\n").Split('\n')
-            let cov = expected |> List.map (fun e -> e.Id, coverageOf lines e.Id)
             Ok
                 { Expected = expected
+                  Memory = memory
+                  Missing = all |> List.map (fun e -> e.Id)
+                  Unknowns = []
+                  Stale = []
+                  SectionProblems = []
+                  Lines = 0
+                  LineLimit = limit
+                  DossierFound = false }
+        else
+            let lines = File.ReadAllText(dossier).Replace("\r\n", "\n").Split('\n')
+            let body = withoutSources lines
+            let cov = all |> List.map (fun e -> e.Id, coverageOf body e.Id)
+            let files, ids = recordedAll lines
+            let curIds = currentIdHashes featureDir |> Map.ofList
+            let stale =
+                changedSources files (currentHashes featureDir)
+                |> List.map (fun (f, why) ->
+                    let detail =
+                        match why, curIds.TryFind f with
+                        | "content changed", Some cur -> idChanges (ids.TryFind f |> Option.defaultValue Map.empty) cur
+                        | _ -> None
+                    { File = f; Why = why; Ids = detail })
+            Ok
+                { Expected = expected
+                  Memory = memory
                   Missing = cov |> List.filter (fun (_, c) -> c = Missing) |> List.map fst
                   Unknowns = cov |> List.filter (fun (_, c) -> c = Unknown) |> List.map fst
-                  Stale = changedSources (recordedHashes lines) (currentHashes featureDir)
+                  Stale = stale
+                  SectionProblems = sectionProblems lines
+                  Lines = dossierLineCount lines
+                  LineLimit = limit
                   DossierFound = true }
 
-/// The `## Sources` section for the current hashes (files that do not exist are not listed).
-let sourcesSection (hashes: (string * string option) list) : string list =
+let evaluate (featureDir: string) : Result<Result', string> = evaluateIn featureDir featureDir
+
+/// The `## Sources` section for the current hashes (files that do not exist are not listed). Under the line of `spec.md` and
+/// `tasks.md`, one indented line per expected id with the short hash of its text; `plan.md` has a file-level hash only.
+let sourcesSection (hashes: (string * string option) list) (idHashes: (string * (string * string) list) list) : string list =
     [ yield sourcesHeader
       yield ""
       for f, h in hashes do
           match h with
-          | Some h -> yield $"- {f}: sha256:{h}"
+          | Some h ->
+              yield $"- {f}: sha256:{h}"
+              for id, ih in idHashes |> List.filter (fun (n, _) -> n = f) |> List.collect snd do
+                  yield $"  - {id}: {ih}"
           | None -> ()
       yield "" ]
 
 /// Replace (or append) the `## Sources` section, leaving the rest of the dossier byte for byte as it was.
-let withSources (dossierText: string) (hashes: (string * string option) list) : string =
+let withSources
+    (dossierText: string)
+    (hashes: (string * string option) list)
+    (idHashes: (string * (string * string) list) list)
+    : string =
     let lines = dossierText.Replace("\r\n", "\n").Split('\n') |> List.ofArray
     let idx = lines |> List.tryFindIndex (fun l -> l.TrimEnd() = sourcesHeader)
-    let section = sourcesSection hashes
+    let section = sourcesSection hashes idHashes
     let result =
         match idx with
         | Some i ->
@@ -232,7 +420,7 @@ let runWith (out: TextWriter) (err: TextWriter) (cwd: string) (argv: string list
                 elif not (File.Exists(Path.Combine(dir, "spec.md"))) then
                     Error $"--write-hashes: no spec.md in {dir}"
                 else
-                    PathSafety.SafeFile.WriteAllText(dossier, withSources (File.ReadAllText dossier) (currentHashes dir))
+                    PathSafety.SafeFile.WriteAllText(dossier, withSources (File.ReadAllText dossier) (currentHashes dir) (currentIdHashes dir))
                     out.WriteLine "hashes recorded in the ## Sources section of dossier.md"
                     Ok()
             match recorded with
@@ -240,7 +428,7 @@ let runWith (out: TextWriter) (err: TextWriter) (cwd: string) (argv: string list
                 err.WriteLine $"owner check: {e}"
                 2
             | Ok() ->
-                match evaluate dir with
+                match evaluateIn target dir with
                 | Error e ->
                     err.WriteLine $"owner check: {e}"
                     2
@@ -249,18 +437,34 @@ let runWith (out: TextWriter) (err: TextWriter) (cwd: string) (argv: string list
                     out.WriteLine $"owner check: {dir}"
                     out.WriteLine
                         $"expected: {r.Expected.Length} (requirements {count Requirement}, criteria {count Criterion}, scenarios {count Scenario}, tasks {count Task})"
+                    out.WriteLine $"memory entries expected: {r.Memory.Length}"
+                    out.WriteLine "notice: prior-work hits are not checked yet (spec 016 increment E is not built)"
                     if not r.DossierFound then out.WriteLine "dossier.md: not found"
+                    for sec in r.SectionProblems do
+                        out.WriteLine $"section: '{sec}' is missing or empty in dossier.md"
+                    if r.DossierFound then
+                        if r.Lines > r.LineLimit then
+                            out.WriteLine $"budget: dossier.md has {r.Lines} lines (without ## Sources), over the limit of {r.LineLimit} (artifact_lines.dossier); shorten it"
+                        else
+                            out.WriteLine $"budget: dossier.md {r.Lines} of {r.LineLimit} lines"
                     let unknownIds = if r.Unknowns.IsEmpty then "" else " (" + csv r.Unknowns + ")"
                     out.WriteLine $"unknown: {r.Unknowns.Length}{unknownIds}"
-                    for f, why in r.Stale do
-                        out.WriteLine $"stale: {f} ({why}); rebuild the dossier for it, then run: agentic-tool owner check --write-hashes"
+                    for st in r.Stale do
+                        let detail =
+                            match st.Ids with
+                            | Some c ->
+                                let part label ids = if List.isEmpty ids then [] else [ $" [{label}: {csv ids}]" ]
+                                let parts = part "changed" c.Changed @ part "new" c.New @ part "removed" c.Removed
+                                if parts.IsEmpty then " [no expected id changed]" else String.Join("", parts)
+                            | None -> ""
+                        out.WriteLine $"stale: {st.File} ({st.Why}){detail}; rebuild the dossier for it, then run: agentic-tool owner check --write-hashes"
                     if not r.Missing.IsEmpty then out.WriteLine $"missing: {r.Missing.Length} id(s): {csv r.Missing}"
-                    match r.Missing, r.Stale with
-                    | [], [] ->
+                    match r.Missing, r.SectionProblems, r.Stale with
+                    | [], [], [] ->
                         out.WriteLine "result: accepted"
                         0
-                    | m, s ->
-                        out.WriteLine(if not m.IsEmpty then "result: refused" else "result: stale")
+                    | m, sp, _ ->
+                        out.WriteLine(if not m.IsEmpty || not sp.IsEmpty then "result: refused" else "result: stale")
                         1
 
 let runCli (argv: string list) : int =

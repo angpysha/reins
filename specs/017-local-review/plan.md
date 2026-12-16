@@ -59,7 +59,7 @@ Dependency order: **A** (on `main`, partly) and **B** are independent and can ru
 - **Scope**: FR-010 (the `owner` role in the registry), FR-013, FR-014, FR-016, FR-023, FR-024; SC-004, SC-005 (staleness half).
 - **Files**: `core/roles.yml`, `core/agents/feature-owner.md`, `src/Agentic.Tool/Dossier.fs`, `src/Agentic.Tool/Roles.fs`, `src/Agentic.Tool/Program.fs` (`owner check`), `src/Agentic.Tool/Help.fs`, `docs/reference/cli.md`, `tests/Agentic.Tool.Tests/DossierTests.fs`, `specs/017-local-review/contracts/dossier.md` (format contract). The `feature-owner` exclusivity rule (FR-023) is `ownerExclusivityErrors` in `Roles.fs`; `Verify.fs` reports it through the registry check and is not edited.
 - **Validation**: `agentic-tool owner check` on a fixture feature: a dossier that omits a requirement, success criterion or acceptance scenario id is refused and names it (SC-004); an item may be `unknown`; a changed `spec.md` makes the dossier `stale` (SC-005); `verify` fails if a second agent declares `owner` or if `feature-owner` declares another role.
-- **Depends on 016**: the expected list includes in-scope entries from `recall` and the prior-work hits shown (016 A, E). 016 A is on `main`, but the check still ignores those two classes and does not yet print a notice (Q-R3; 016 D, E not started).
+- **Depends on 016**: the expected list includes in-scope entries from `recall` and the prior-work hits shown (016 A, E). 016 A is on `main`, the check now expects accepted, not superseded `decision`, `preference` and `open_question` entries (all project scope, feature scope with this feature's directory name; Q-R3 decided); prior-work hits are skipped with a printed notice until 016 E.
 
 ### B. Review package, state and findings
 
@@ -94,7 +94,7 @@ Dependency order: **A** (on `main`, partly) and **B** are independent and can ru
 - **Files**: `core/workflows/pipeline-{short,fast,full}/lane.yml` and `pipeline-{spike,micro}/lane.yml` (`feature_owner`), `Lanes.fs`, `Verify.fs`, the five `workflow.yml` files (an owner agent step before the spec, plan, tasks and final gates of lanes that have them), `Steps.fs` (assignment at lane confirm, dossier path in every owner brief, assessment validation, declared files for FR-020), `HandoffRules.fs`, `core/skills/owner-dossier/SKILL.md` (exists with the dossier format only; this increment adds the unknown-resolution part), `Dossier.fs` (unknowns, "accepted as unknown"), tests.
 - **Behaviour**: `feature_owner: true` in `lane.yml` makes the owner mandatory; the tool records the assignment before the first step and puts `dossier.md` in every owner brief. The owner must pass `owner check` before an assessment is accepted; an open `unknown` blocks it unless the human marked it accepted with a reason; an assessment based on a stale dossier is refused. The assessment lists every acceptance scenario `met|not met|not verifiable yet` with evidence and scope drift both ways, and at the final gate reads the reviewer's verdict. The owner's declared files are `dossier.md` and its own assessment; any other change is refused.
 - **Validation**: `verify` fails when `short`, `fast` or `full` has `feature_owner: false` or `spike`/`micro` has `true` (FR-022); an assessment before a passing check is refused; an owner run that edits `spec.md` is refused (FR-020); a fixture feature whose implementation omits one acceptance scenario gets `not met` before the final gate (SC-007).
-- **Open**: Q-R3, Q-R6, Q-R10, Q-R11.
+- **Open**: Q-R11. **Decided 2026-12-16**: Q-R3, Q-R6, Q-R10 (below).
 
 ### F. Independence and gates
 
@@ -118,7 +118,7 @@ Dependency order: **A** (on `main`, partly) and **B** are independent and can ru
 |----|---------|-------|
 | 014 FR-054 review gate on a verdict file | D | rule shipped as text; no lane has the gate yet (only `converge` agent steps use role `review`) |
 | 014 FR-052 evidence block, map slice | B package | not shipped (014 E); the package omits them and says so |
-| 014 FR-045 budgets | A dossier size | `artifact_lines` has no `dossier` kind: Q-R10 |
+| 014 FR-045 budgets | A dossier size | `dossier: 200` in `artifact_lines` of the lanes with an owner: Q-R10 decided |
 | 014 FR-088 tiers | A `owner` tier `strong` | shipped (`core/roles.yml`) |
 | 014 gates and attestation | D, F | shipped (D); a gate has no "reason" field: Q-R9 |
 | 016 A (entries, `recall`) | A (expected list), C (rejections), F (`decision`) | on `main` (`Memory.fs`); `owner check` does not call `recall` yet |
@@ -151,13 +151,16 @@ Exposed by this plan:
 - **Q-R1** How is the separate reviewer session started? `agentic-tool` does not launch host sessions. Options for the human: `review open` prints a card for the human to open a new chat; the orchestrator dispatches an isolated run (014) with the package as the only input; or both. Waits: T010, T012.
 - **Q-R2** Which lanes get the review gate of FR-054? Today `review` is only the `converge` agent step, and gates are `review-spec`, `review-plan`, `review-tasks`, `review-final` and so on. Waits: T020.
 - **Q-R3** FR-012 assigns the owner at lane confirm, before the first step, but the dossier of FR-013 needs the spec, which does not exist yet, and FR-014 needs task ids, which come later. Does the dossier grow in stages (request first, then spec ids after the spec step, task ids after tasks)? Waits: T004, T024.
+  **Decided 2026-12-16**: the list grows in stages; the tool computes it from the files that exist (`spec.md` required, `tasks.md` once it exists) plus the in-scope memory entries, and per-id hashes in `## Sources` show which ids changed when a file does.
 - **Q-R4** Which entry `type` and `state` does a rejected finding get in 016? The human wrote the reason, so `accepted` is natural; the type could be `decision` or `dead_end`. Waits: T016.
 - **Q-R5** Where do fix tasks go when the tracker is not `br` (014 FR-031: beads or none; AzDO and GitHub deferred)? Waits: T015.
 - **Q-R6** The dossier is committed (FR-024); the entries it cites live in `.agents/memory/` and are not (016 FR-034). Another machine cannot resolve those ids and `recall` returns a different set there, so the expected list differs. Does the dossier embed the entry text? Waits: T003, T004.
+  **Decided 2026-12-16**: the dossier does not embed entry text, but the dossier line for an entry id carries its meaning in words (`- <entry id>: <one line>`), because entries are machine-local; a line that only repeats the id counts as missing.
 - **Q-R7** How is "the run that produced" an artifact known for human-written or pre-pipeline artifacts? This plan treats them as having no producing run. Waits: T031.
 - **Q-R8** How strict is reviewer isolation (FR-003, FR-010) given that a separate session can read the whole repository? This plan makes it `partial`. Waits: T012.
 - **Q-R9** `approve` over a `not met` needs a human reason (FR-018). Gates take `approve|reject` today with no reason field; where does the reason enter (a gate input, a separate verb)? Waits: T032. Related to 016 Q-P11.
 - **Q-R10** What is the line limit of a dossier (a `dossier` kind in `artifact_lines`, 014 FR-045)? No value is given. Waits: T003.
+  **Decided 2026-12-16**: 200 lines, as `dossier: 200` in `artifact_lines` of the `pipeline-short`, `-fast` and `-full` lanes (not spike, not micro); `## Sources` does not count; 200 is used when no lane budget resolves; over budget is flagged, not refused, like other artifacts.
 - **Q-R11** FR-017 names four gates (spec, plan, tasks, final). Lanes have more (`review-clarify`, `review-converge`, `review-security`, `review-impl`). Does the owner assess only the four? Waits: T025.
 - **Q-R12** Exact paths of the verdict file and the owner assessments inside the run records. FR-024 fixes only "with the run records, next to the verdict file". Waits: T008, T019, T026.
 - **Q-R13** The cap on `minor` findings (FR-004) has no value. Waits: T011.

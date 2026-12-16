@@ -130,3 +130,30 @@ let ``registry lists skills and modules, is diff-stable and reports a skill with
     finally
         Directory.Delete(catalog, true)
         Directory.Delete(target, true)
+
+// Spec 017 T001: the owner role carries its tier into the generated registry, and the manifest can override it.
+let private ownerRegistryTier (manifest: string option) : string =
+    let catalog = temp ()
+    let target = temp ()
+    try
+        File.WriteAllText(Roles.rolesPath catalog, rolesYml)
+        writeText
+            (Path.Combine(catalog, "core", "agents", "feature-owner.md"))
+            "---\nname: feature-owner\ndescription: Owner.\nroles: [owner]\n---\n# Feature Owner\n"
+        manifest |> Option.iter (fun m -> File.WriteAllText(Path.Combine(target, "pipeline.manifest.json"), m))
+        Roles.writeRegistry catalog target [] None [] |> ignore
+        let text = File.ReadAllText(Lanes.registryPath target)
+        let doc = System.Text.Json.Nodes.JsonNode.Parse(text).AsObject()
+        let role = doc["roles"]["owner"]
+        role["tier"].GetValue<string>()
+    finally
+        Directory.Delete(catalog, true)
+        Directory.Delete(target, true)
+
+[<Fact>]
+let ``registry shows roles owner tier strong on a fixture`` () =
+    Assert.Equal("strong", ownerRegistryTier None)
+
+[<Fact>]
+let ``manifest override of the owner tier changes it in the registry`` () =
+    Assert.Equal("simple", ownerRegistryTier (Some """{ "orchestration": { "tiers": { "owner": "simple" } } }"""))
