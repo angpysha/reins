@@ -1564,6 +1564,12 @@ let v18Findings (catalog: string) (target: string) (now: DateTimeOffset) : Findi
 // Run
 // ---------------------------------------------------------------------------
 
+/// T021: data findings of the tools check: a tool that can be `required` with no build for a supported OS FAILs.
+let toolsStaticFindings (reqs: Tools.Requirements) : Finding list =
+    match Tools.staticErrors reqs with
+    | [] -> [ finding "tools" Pass $"{reqs.Tools.Length} tool requirement(s); every tool that can be required has a build for {csv reqs.SupportedPlatforms}" ]
+    | errs -> errs |> List.map (finding "tools" Fail)
+
 let printFinding (f: Finding) =
     let tag =
         match f.Severity with
@@ -1697,9 +1703,7 @@ let run (target: string) : int =
         add (finding "tools" Warn "skipped: core/tools.yml not in catalog (catalog predates 014)")
     else
         let reqs = Tools.load catalog packs target
-        match Tools.staticErrors reqs with
-        | [] -> add (finding "tools" Pass $"{reqs.Tools.Length} tool requirement(s); every tool that can be required has a build for {csv reqs.SupportedPlatforms}")
-        | errs -> for e in errs do add (finding "tools" Fail e)
+        for f in toolsStaticFindings reqs do add f
         // A health check: every probe runs (the probe-result cache is refreshed, never served).
         let report = Tools.runWith Tools.Refresh catalog packs target Tools.emptyContext
         Tools.writeStatus target report
