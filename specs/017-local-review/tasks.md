@@ -133,4 +133,4 @@ flowchart LR
 | FR-015 | T026, T027 | SC-006 | T034 |
 | | | SC-007 | T030 |
 
-Ids with no task: none. Partly covered, and why: FR-003 and FR-010 isolation is `partial` (T012, Q-R8); FR-005 UI half waits on Q1 (T018); FR-006 on a tracker other than `br` waits on Q-R5; FR-002's evidence and map parts exist only after 014 E ships. The two owner-related spec questions Q3, Q4, Q5 are closed by FR-022, FR-024, FR-023 and have no task of their own.
+Ids with no task: none. Partly covered, and why: FR-003 and FR-010 isolation is `partial` (T012, Q-R8); FR-005 UI half waits on Q1 (T018); FR-006 on a tracker other than `br` waits on Q-R5; FR-002's evidence and map parts exist only after 014 E ships. Spec questions Q3, Q4 and Q5 are closed by FR-022, FR-024 and FR-023 and have no task of their own.
