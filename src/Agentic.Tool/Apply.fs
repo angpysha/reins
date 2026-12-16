@@ -1222,6 +1222,9 @@ let ensureIgnored (target: string) (wanted: string list) : string list =
             [ $"""OK .gitignore: added {String.Join(", ", add)} (engine run state and local host settings are never committed)""" ]
     with ex -> [ $"WARN .gitignore not updated: {ex.Message}" ]
 
+/// U6 + spec 016 FR-034: what `apply` and `update` keep out of git.
+let ignoreEntries = [ ".specify/workflows/runs/"; ".claude/settings.local.json"; ".agents/memory/" ]
+
 /// `runApply` for `update`: `previousHome` is the project's `pipeline.home` before update re-homed it (E3).
 let runApplyWith
     (previousHome: string option)
@@ -1251,7 +1254,7 @@ let runApplyWith
     RunGuard.ensureMarker target DateTime.UtcNow |> ignore
     extractAssets target pipelineHome previousHome recommendationPath force overlayFlags hostArg
     // U6: engine run state and Claude Code's local settings are never committed (and `git clean -fd` keeps them).
-    for line in ensureIgnored target [ ".specify/workflows/runs/"; ".claude/settings.local.json" ] do printfn "%s" line
+    for line in ensureIgnored target ignoreEntries do printfn "%s" line
     // Spec 019: the git pre-commit secret scan, for every host (a user's hook is chained, never overwritten; a hook
     // manager or core.hooksPath is left alone with a WARN and the line to add).
     for line in Secrets.installPreCommit target do

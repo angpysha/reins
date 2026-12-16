@@ -24,14 +24,34 @@ let private knownKeys =
     [ "id"; "type"; "scope"; "scope_ref"; "state"; "origin"; "author"; "date"; "session"; "run"; "commit"
       "chat_host"; "chat_session"; "chat_turn"; "supersedes"; "superseded_by" ]
 
-let maxBody = 1000
+let maxBody = 400
+let maxSentences = 2
 
 type Entry = { Fields: Map<string, string>; Body: string }
 
 let field (key: string) (e: Entry) : string = e.Fields |> Map.tryFind key |> Option.defaultValue ""
 let id (e: Entry) = field "id" e
 
-let memoryDir (root: string) = Path.Combine(root, ".agents", "memory")
+/// FR-034 / Q-P5 (decided 2026-12-16): the one place that says where the memory lives. In a linked git worktree it is the
+/// MAIN checkout's `.agents/memory/` (found through the worktree's `commondir`, git's common directory), so every worktree
+/// of a project shares one memory; in a normal checkout, a submodule or a non-git directory it is `<root>/.agents/memory/`.
+let memoryOwner (root: string) : string =
+    try
+        let dotGit = Path.Combine(root, ".git")
+        if not (File.Exists dotGit) then root
+        else
+            let first = File.ReadAllLines dotGit |> Array.tryHead |> Option.defaultValue ""
+            if not (first.StartsWith "gitdir:") then root
+            else
+                let gitDir = Path.GetFullPath(Path.Combine(root, first.Substring(7).Trim()))
+                let cd = Path.Combine(gitDir, "commondir")
+                if not (File.Exists cd) then root // a submodule: its git dir is its own
+                else
+                    let common = Path.GetFullPath(Path.Combine(gitDir, (File.ReadAllText cd).Trim())).TrimEnd(Path.DirectorySeparatorChar)
+                    if Path.GetFileName common = ".git" then Path.GetDirectoryName common else root
+    with _ -> root
+
+let memoryDir (root: string) = Path.Combine(memoryOwner root, ".agents", "memory")
 let entriesDir (root: string) = Path.Combine(memoryDir root, "entries")
 let indexDir (root: string) = Path.Combine(memoryDir root, "index")
 let indexFile (root: string) = Path.Combine(indexDir root, "index.json")
@@ -76,6 +96,14 @@ let private oneOf (name: string) (allowed: string list) (v: string) =
     if List.contains v allowed then None
     else Some $"""{name} '{v}' is not valid (use: {String.concat " | " allowed})"""
 
+let private sentenceEnd = Regex(@"[.!?][""')\]]*\s+(?=[\p{Lu}\p{Nd}])", RegexOptions.CultureInvariant)
+
+/// Sentences of a body. A sentence ends at `.`, `!` or `?` followed by whitespace and an uppercase letter or a digit, or at
+/// the end of the text; dots in paths, file names, versions and abbreviations (`.agents/memory`, `v1.2`, `e.g. x`) do not count.
+let sentenceCount (body: string) : int =
+    let t = body.Trim()
+    if t = "" then 0 else 1 + sentenceEnd.Matches(t).Count
+
 /// Every rule of the Entry table, except the secret check (separate so its message never carries text).
 let validate (e: Entry) : string list =
     let f k = field k e
@@ -94,7 +122,8 @@ let validate (e: Entry) : string list =
        else None)
       (if f "supersedes" <> "" && f "supersedes" = f "id" then Some "an entry cannot supersede itself" else None)
       (if e.Body.Trim() = "" then Some "body is empty"
-       elif e.Body.Length > maxBody then Some $"body is longer than {maxBody} characters (keep it to one or two sentences)"
+       elif e.Body.Trim().Length > maxBody then Some $"body is longer than {maxBody} characters (keep it to one or two sentences)"
+       elif sentenceCount e.Body > maxSentences then Some $"body has {sentenceCount e.Body} sentences (keep it to one or two)"
        else None)
       (if e.Fields |> Map.exists (fun _ v -> v.Contains '\n' || v.Contains '\r') then Some "a field value has a line break" else None) ]
     |> List.choose (function Some m -> Some m | None -> None)
@@ -236,7 +265,7 @@ let loadIndex (root: string) : Doc list =
 type Hit = { Doc: Doc; Score: float }
 
 /// FR-005. BM25-like: sum over query terms of idf * tf/(tf + 1.2 * len/avgLen). Ties break on id, so the order is stable.
-let recall (root: string) (query: string) (scope: string option) (typ: string option) (all: bool) (limit: int) : Hit list =
+let private recallWith (scopeOk: Entry -> bool) (root: string) (query: string) (scope: string option) (typ: string option) (all: bool) (limit: int) : Hit list =
     let docs = loadIndex root
     let terms = tokenize query |> List.distinct
     let n = float docs.Length
@@ -245,6 +274,7 @@ let recall (root: string) (query: string) (scope: string option) (typ: string op
     let eligible d =
         (all || (field "state" d.Entry = "accepted" && d.SupersededBy = ""))
         && (scope.IsNone || Some(field "scope" d.Entry) = scope)
+        && scopeOk d.Entry
         && (typ.IsNone || Some(field "type" d.Entry) = typ)
     docs
     |> List.filter eligible
@@ -264,6 +294,35 @@ let recall (root: string) (query: string) (scope: string option) (typ: string op
         | 0 -> String.CompareOrdinal(id a.Doc.Entry, id b.Doc.Entry)
         | c -> c)
     |> List.truncate limit
+
+/// No scope resolution: every scope is eligible (what `--all-scopes` asks for).
+let recall (root: string) (query: string) (scope: string option) (typ: string option) (all: bool) (limit: int) : Hit list =
+    recallWith (fun _ -> true) root query scope typ all limit
+
+/// Q-P3 (decided 2026-12-16): `project` entries are always eligible; a `feature` entry only when its `scope_ref` is the
+/// current feature (`feature`, else the last segment of `feature_directory` in `<target>/.specify/feature.json`); a
+/// `session` entry only when `session` is given and equals its `scope_ref`.
+let currentFeature (target: string) (feature: string option) : string option =
+    match feature with
+    | Some f when f.Trim() <> "" -> Some(f.Trim())
+    | _ ->
+        try
+            let p = Path.Combine(target, ".specify", "feature.json")
+            if not (File.Exists p) then None
+            else
+                let d = (JsonNode.Parse(File.ReadAllText p)).["feature_directory"].GetValue<string>()
+                d.Split([| '/'; '\\' |], StringSplitOptions.RemoveEmptyEntries) |> Array.tryLast
+        with _ -> None
+
+let scopeEligible (feature: string option) (session: string option) (e: Entry) : bool =
+    match field "scope" e with
+    | "feature" -> feature.IsSome && field "scope_ref" e = feature.Value
+    | "session" -> session.IsSome && field "scope_ref" e = session.Value
+    | _ -> true
+
+/// FR-005 with scope resolution (T011).
+let recallResolved (root: string) (feature: string option) (session: string option) (query: string) (scope: string option) (typ: string option) (all: bool) (limit: int) : Hit list =
+    recallWith (scopeEligible (currentFeature root feature) session) root query scope typ all limit
 
 // ---------------------------------------------------------------------------
 // CLI
@@ -410,16 +469,25 @@ let runMemory (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: Te
                 0
             | _ -> raise (Usage "usage: agentic-tool memory show <id> [--target DIR]")
         | "delete" :: rest ->
-            let opts, pos = parseOpts [ "--target" ] [] rest
+            let opts, pos = parseOpts [ "--target" ] [ "--force" ] rest
             match pos with
             | [ i ] ->
                 let root = projectRoot defaultTarget opts
                 findEntry root i |> ignore
+                // FR-008: an entry another entry supersedes is not deleted by accident; --force also cleans the pointer.
+                let all, _ = loadAll root
+                let pointing = all |> List.filter (fun o -> id o <> i && field "supersedes" o = i)
+                if not pointing.IsEmpty then
+                    let names = pointing |> List.map id |> String.concat ", "
+                    if not (Map.containsKey "--force" opts) then
+                        raise (Usage $"{i} is superseded by {names} (its supersedes points here); delete {names} first, or use --force to delete {i} and drop that reference")
+                    for o in pointing do
+                        PathSafety.writeAllText (entryPath root (id o)) (render { o with Fields = Map.remove "supersedes" o.Fields })
                 PathSafety.deleteFile (entryPath root i)
                 syncMarks root
                 out.WriteLine $"deleted {i}"
                 0
-            | _ -> raise (Usage "usage: agentic-tool memory delete <id> [--target DIR]")
+            | _ -> raise (Usage "usage: agentic-tool memory delete <id> [--force] [--target DIR]")
         | "reindex" :: rest ->
             let opts, _ = parseOpts [ "--target" ] [] rest
             let n, bad = reindex (projectRoot defaultTarget opts)
@@ -430,12 +498,12 @@ let runMemory (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: Te
         err.WriteLine $"ERROR {m}"
         1
 
-/// `recall <query> [--scope S] [--type T] [--limit N] [--all] [--target DIR]`.
+/// `recall <query> [--scope S] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]`.
 let runRecall (defaultTarget: string) (out: TextWriter) (err: TextWriter) (args: string list) : int =
     try
-        let opts, pos = parseOpts [ "--scope"; "--type"; "--limit"; "--target" ] [ "--all" ] args
+        let opts, pos = parseOpts [ "--scope"; "--type"; "--limit"; "--target"; "--feature"; "--session" ] [ "--all"; "--all-scopes" ] args
         let query = String.concat " " pos
-        if query.Trim() = "" then raise (Usage "usage: agentic-tool recall <query> [--scope S] [--type T] [--limit N] [--all] [--target DIR]")
+        if query.Trim() = "" then raise (Usage "usage: agentic-tool recall <query> [--scope S] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]")
         let check name allowed =
             match Map.tryFind name opts with
             | Some v when not (List.contains v allowed) -> raise (Usage $"""{name} '{v}' is not valid (use: {String.concat " | " allowed})""")
@@ -447,7 +515,9 @@ let runRecall (defaultTarget: string) (out: TextWriter) (err: TextWriter) (args:
             | None -> 5
             | Some v -> match Int32.TryParse v with | true, n when n > 0 -> n | _ -> raise (Usage "--limit must be a positive number")
         let root = projectRoot defaultTarget opts
-        let hits = recall root query sc ty (Map.containsKey "--all" opts) limit
+        let hits =
+            if Map.containsKey "--all-scopes" opts then recall root query sc ty (Map.containsKey "--all" opts) limit
+            else recallResolved root (Map.tryFind "--feature" opts) (Map.tryFind "--session" opts) query sc ty (Map.containsKey "--all" opts) limit
         for h in hits do
             out.WriteLine(describe h.Doc.Entry h.Doc.SupersededBy)
             out.WriteLine $"  {provenance h.Doc.Entry}"

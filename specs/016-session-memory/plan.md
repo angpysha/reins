@@ -74,7 +74,7 @@ Dependency order: **A0 → A → B → C → D → E**, with **F** after A (and 
 - **Scope**: FR-001, FR-002 (full-text default; no embeddings), FR-005, FR-008, FR-010, FR-011, FR-034; SC-001 for entries.
 - **Files**: `Memory.fs`; `Program.fs` (`memory add|list|show|edit|delete|reindex`, `recall`), `Help.fs`, `Apply.fs` (add `.agents/memory/` to the `.gitignore` entries next to `missingIgnores`, L1198), `docs/reference/cli.md`, tests. Built as one module, `Memory.fs`, with tests in `MemoryTests.fs`; `Apply.fs` is not touched (the directory carries its own `.gitignore`).
 - **Validation**: add entries of each type; `list`, `show`, `edit`, `delete`; add a body with a fake secret → rejected, nothing written; supersede → the old entry is kept and marked; delete `index/`, `memory reindex`, same `recall` output (SC-001); `git status` shows nothing under `.agents/memory/` after `apply` on a fixture.
-- **Open for this increment**: who may call `edit`, `delete` and (in F) `accept`: Q-P2. Scope resolution for `recall`: Q-P3. Which checkout owns `.agents/memory/` under git worktrees: Q-P5.
+- **Open for this increment**: who may call `edit`, `delete` and (in F) `accept`: Q-P2. Scope resolution for `recall`: Q-P3 (decided 2026-12-16). Which checkout owns `.agents/memory/` under git worktrees: Q-P5 (decided 2026-12-16).
 
 ### B. Capture from handoffs
 
@@ -167,9 +167,9 @@ Exposed by this plan (each marks the tasks that wait on it):
 
 - **Q-P1** How is the extraction run of FR-026 dispatched? 014 runs are cards of a lane engine run (`step next` on a session); an import has no lane. Options for the human: a one-step lane package, a card printed by `memory import` that the orchestrator dispatches and closes with its own `memory import --collect`, or a host headless call. Waits: T044.
 - **Q-P2** Which verbs are human-only (`edit`, `delete`, `accept`, `reject`)? The repo already has `secrets accept` as a human-only verb; whether memory follows it is a decision. Waits: T009, T042.
-- **Q-P3** How is `scope` (`project|feature|session`) resolved for `recall` and for FR-007: from the open session, the feature directory, or the branch? Waits: T011, T027.
+- **Q-P3** How is `scope` (`project|feature|session`) resolved for `recall` and for FR-007: from the open session, the feature directory, or the branch? **Decided 2026-12-16**: `project` entries are always eligible; a `feature` entry only when `scope_ref` equals the current feature (`--feature`, else the last segment of `feature_directory` in `.specify/feature.json`, else none); a `session` entry only when `--session` equals its `scope_ref`; `--all-scopes` bypasses. Waits: T027.
 - **Q-P4** Where do import cursors and redacted chunks live: per-user state (this plan) or `.agents/memory/`? FR-034 says entries and the index live under `.agents/memory/`; it says nothing about cursors. Waits: T039.
-- **Q-P5** Which checkout holds `.agents/memory/` when sessions run in git worktrees? Waits: T006, T008.
+- **Q-P5** Which checkout holds `.agents/memory/` when sessions run in git worktrees? **Decided 2026-12-16**: in a linked git worktree the memory is the main checkout's `.agents/memory/` (through git's common directory), shared by all worktrees; elsewhere `<target>/.agents/memory/`.
 - **Q-P6** FR-003 says run handoffs add entries automatically and FR-004 says typed fields, not prose. Today's handoff has `summary` (prose) and `outputs`. Does the plan add an explicit optional `memory[]` field written by the agent (this plan), or a model extraction at `step done`? Waits: T013, T015.
 - **Q-P7** FR-013 "the text stays in the file": may the derived index hold the tokens or snippets of a section? A full-text index cannot work without them; this plan assumes yes, since the index is derived and deletable. Waits: T020.
 - **Q-P8** What does "hits disagree" mean for the conflict marking of FR-015 and FR-029? No rule is given; a model judgement at recall time conflicts with "no model" (FR-002). Waits: T023, T043.

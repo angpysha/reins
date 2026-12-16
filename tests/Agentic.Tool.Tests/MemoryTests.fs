@@ -112,13 +112,13 @@ let ``recall honours filters and returns only accepted entries`` () =
     let f = add r [ "--type"; "fact"; "--scope"; "session"; "--scope-ref"; "s-1"; "--body"; "Cache lives in redis." ]
     let p = add r [ "--type"; "fact"; "--state"; "proposed"; "--origin"; "chat_import"; "--chat-host"; "claude"; "--chat-session"; "c1"; "--chat-turn"; "2026-01-01T00:00:00Z"; "--body"; "Cache is proposed only." ]
     let x = add r [ "--type"; "fact"; "--state"; "rejected"; "--body"; "Cache was rejected." ]
-    let _, o, _ = recall r [ "cache" ]
+    let _, o, _ = recall r [ "cache"; "--session"; "s-1" ]
     Assert.Contains(d, o)
     Assert.Contains(f, o)
     Assert.DoesNotContain(p, o)
     Assert.DoesNotContain(x, o)
     Assert.Contains("author=human", o)
-    let _, o2, _ = recall r [ "cache"; "--scope"; "session" ]
+    let _, o2, _ = recall r [ "cache"; "--scope"; "session"; "--session"; "s-1" ]
     Assert.Contains(f, o2)
     Assert.DoesNotContain(d, o2)
     let _, o3, _ = recall r [ "cache"; "--type"; "decision" ]
@@ -181,3 +181,196 @@ let ``bad ids cannot escape the entries folder`` () =
     Assert.Equal(1, c)
     let c2, _, _ = mem r [ "delete"; "..\\x" ]
     Assert.Equal(1, c2)
+
+// ---------------------------------------------------------------------------
+// T006: body limit and full round trip
+// ---------------------------------------------------------------------------
+
+let private addRaw (r: string) (body: string) = mem r [ "add"; "--type"; "fact"; "--body"; body ]
+
+[<Fact>]
+let ``body of two sentences is accepted and three are refused`` () =
+    let r = tmp ()
+    Assert.Equal(0, (let c, _, _ = addRaw r "We use PostgreSQL. It runs on port 5432." in c))
+    Assert.Equal(0, (let c, _, _ = addRaw r "Is it fast? Yes it is!" in c))
+    let c, _, e = addRaw r "One thing. Two things. Three things."
+    Assert.Equal(1, c)
+    Assert.Contains("sentences", e)
+    Assert.Equal(3, Memory.sentenceCount "One thing. Two things! 3 things?")
+
+[<Fact>]
+let ``body full of dotted paths and versions counts as one sentence`` () =
+    let r = tmp ()
+    let body = "Entries live in .agents/memory/entries/m-1.md and v1.2 of src/Agentic.Tool/Memory.fs reads them, e.g. x.y and a.b.c."
+    Assert.Equal(1, Memory.sentenceCount body)
+    Assert.Equal(0, (let c, _, _ = addRaw r body in c))
+
+[<Fact>]
+let ``body over 400 characters is refused`` () =
+    let r = tmp ()
+    let c, _, e = addRaw r (String.replicate 41 "abcdefghi ")
+    Assert.Equal(1, c)
+    Assert.Contains("400", e)
+    Assert.Equal(0, (let c, _, _ = addRaw r (String.replicate 39 "abcdefghi " + "end") in c))
+
+[<Fact>]
+let ``round trip keeps every field including provenance origin and chat reference`` () =
+    let r = tmp ()
+    let old = add r [ "--type"; "fact"; "--body"; "Old fact." ]
+    let args =
+        [ "--type"; "decision"; "--scope"; "feature"; "--scope-ref"; "016-x"; "--state"; "proposed"; "--origin"; "chat_import"
+          "--author"; "agent"; "--date"; "2026-12-01"; "--session"; "s-9"; "--run"; "run-3"; "--commit"; "abc1234"
+          "--chat-host"; "claude"; "--chat-session"; "c-77"; "--chat-turn"; "2026-12-01T10:00:00Z"; "--supersedes"; old
+          "--body"; "Use REST. Keep it simple." ]
+    let i = add r args
+    let entries, bad = Memory.loadAll r
+    Assert.Empty bad
+    let e = entries |> List.find (fun e -> Memory.id e = i)
+    for (k, v) in
+        [ "type", "decision"; "scope", "feature"; "scope_ref", "016-x"; "state", "proposed"; "origin", "chat_import"; "author", "agent"
+          "date", "2026-12-01"; "session", "s-9"; "run", "run-3"; "commit", "abc1234"; "chat_host", "claude"; "chat_session", "c-77"
+          "chat_turn", "2026-12-01T10:00:00Z"; "supersedes", old ] do
+        Assert.Equal(v, Memory.field k e)
+    Assert.Equal("Use REST. Keep it simple.", e.Body)
+    let _, s, _ = mem r [ "show"; i ]
+    for t in [ "origin=chat_import"; "author=agent"; "session=s-9"; "run=run-3"; "commit=abc1234"; "chat_host=claude"; "chat_session=c-77"; "chat_turn=2026-12-01T10:00:00Z"; $"supersedes={old}"; "Keep it simple." ] do
+        Assert.Contains(t, s)
+
+// ---------------------------------------------------------------------------
+// T008: git-ignore and location
+// ---------------------------------------------------------------------------
+
+let private runGit (cwd: string) (args: string list) =
+    let r = Tools.runArgv "git" args cwd 30000
+    Assert.True((r.ExitCode = Some 0), "git " + String.concat " " args + " failed: " + r.Output)
+    r
+
+let private gitRepo () =
+    let r = tmp ()
+    runGit r [ "init"; "-q" ] |> ignore
+    runGit r [ "config"; "user.email"; "t@example.com" ] |> ignore
+    runGit r [ "config"; "user.name"; "t" ] |> ignore
+    File.WriteAllText(Path.Combine(r, "a.txt"), "a")
+    runGit r [ "add"; "-A" ] |> ignore
+    runGit r [ "commit"; "-q"; "-m"; "init" ] |> ignore
+    r
+
+[<Fact>]
+let ``git status shows nothing under agents memory after entries are written`` () =
+    let r = gitRepo ()
+    add r [ "--type"; "fact"; "--body"; "Stored locally." ] |> ignore
+    recall r [ "stored" ] |> ignore
+    Assert.True(Directory.Exists(Path.Combine(r, ".agents", "memory", "entries")))
+    let st = runGit r [ "status"; "--porcelain"; "--untracked-files=all" ]
+    Assert.DoesNotContain(".agents", st.Output)
+
+[<Fact>]
+let ``entries are shared between the main checkout and a linked worktree`` () =
+    let main = gitRepo ()
+    let wt = Path.Combine(tmp (), "wt")
+    runGit main [ "worktree"; "add"; "-q"; "-b"; "side"; wt ] |> ignore
+    Assert.True(File.Exists(Path.Combine(wt, ".git")))
+    let fromWt = add wt [ "--type"; "fact"; "--body"; "Added from the worktree." ]
+    let fromMain = add main [ "--type"; "fact"; "--body"; "Added from the main checkout." ]
+    Assert.False(Directory.Exists(Path.Combine(wt, ".agents")))
+    let _, lm, _ = mem main [ "list" ]
+    Assert.Contains(fromWt, lm)
+    let _, lw, _ = mem wt [ "list" ]
+    Assert.Contains(fromMain, lw)
+    let _, rw, _ = recall wt [ "main"; "checkout" ]
+    Assert.Contains(fromMain, rw)
+    let st = runGit main [ "status"; "--porcelain"; "--untracked-files=all" ]
+    Assert.DoesNotContain(".agents", st.Output)
+
+[<Fact>]
+let ``apply ignore list holds agents memory and ensureIgnored writes it`` () =
+    Assert.Contains(".agents/memory/", Apply.ignoreEntries)
+    let r = gitRepo ()
+    let lines = Apply.ensureIgnored r Apply.ignoreEntries
+    Assert.NotEmpty lines
+    Assert.Contains(".agents/memory/", File.ReadAllText(Path.Combine(r, ".gitignore")))
+    Assert.DoesNotContain(".agents/memory/", Apply.missingIgnores (File.ReadAllText(Path.Combine(r, ".gitignore"))) Apply.ignoreEntries)
+
+// ---------------------------------------------------------------------------
+// T009: delete of a superseded entry
+// ---------------------------------------------------------------------------
+
+let private supersedePair () =
+    let r = tmp ()
+    let a = add r [ "--type"; "decision"; "--body"; "Use REST for the api." ]
+    let b = add r [ "--type"; "decision"; "--body"; "Use gRPC for the api."; "--supersedes"; a ]
+    r, a, b
+
+[<Fact>]
+let ``delete of an entry another entry supersedes is refused and names it`` () =
+    let r, a, b = supersedePair ()
+    let c, _, e = mem r [ "delete"; a ]
+    Assert.Equal(1, c)
+    Assert.Contains(b, e)
+    Assert.True(File.Exists(Path.Combine(r, ".agents", "memory", "entries", a + ".md")))
+
+[<Fact>]
+let ``delete with force removes the entry and the dangling supersedes reference`` () =
+    let r, a, b = supersedePair ()
+    let c, _, _ = mem r [ "delete"; a; "--force" ]
+    Assert.Equal(0, c)
+    Assert.False(File.Exists(Path.Combine(r, ".agents", "memory", "entries", a + ".md")))
+    let text = File.ReadAllText(Path.Combine(r, ".agents", "memory", "entries", b + ".md"))
+    Assert.DoesNotContain("supersedes", text)
+    let entries, bad = Memory.loadAll r
+    Assert.Empty bad
+    Assert.Equal(1, entries.Length)
+
+[<Fact>]
+let ``deleting the superseding entry is allowed and clears the mark`` () =
+    let r, a, b = supersedePair ()
+    Assert.Contains("superseded_by", File.ReadAllText(Path.Combine(r, ".agents", "memory", "entries", a + ".md")))
+    let c, _, _ = mem r [ "delete"; b ]
+    Assert.Equal(0, c)
+    Assert.DoesNotContain("superseded_by", File.ReadAllText(Path.Combine(r, ".agents", "memory", "entries", a + ".md")))
+
+// ---------------------------------------------------------------------------
+// T011: scope resolution
+// ---------------------------------------------------------------------------
+
+[<Fact>]
+let ``session scope entry is returned only for its own session`` () =
+    let r = tmp ()
+    let s = add r [ "--type"; "fact"; "--scope"; "session"; "--scope-ref"; "s-1"; "--body"; "Zebra note." ]
+    let p = add r [ "--type"; "fact"; "--body"; "Zebra project note." ]
+    let _, none, _ = recall r [ "zebra" ]
+    Assert.DoesNotContain(s, none)
+    Assert.Contains(p, none)
+    let _, other, _ = recall r [ "zebra"; "--session"; "s-2" ]
+    Assert.DoesNotContain(s, other)
+    let _, own, _ = recall r [ "zebra"; "--session"; "s-1" ]
+    Assert.Contains(s, own)
+
+[<Fact>]
+let ``feature scope entry is returned only for its feature`` () =
+    let r = tmp ()
+    let f = add r [ "--type"; "fact"; "--scope"; "feature"; "--scope-ref"; "016-session-memory"; "--body"; "Yak note." ]
+    let _, none, _ = recall r [ "yak" ]
+    Assert.DoesNotContain(f, none)
+    let _, other, _ = recall r [ "yak"; "--feature"; "017-local-review" ]
+    Assert.DoesNotContain(f, other)
+    let _, own, _ = recall r [ "yak"; "--feature"; "016-session-memory" ]
+    Assert.Contains(f, own)
+    // the current feature comes from .specify/feature.json when --feature is not given
+    Directory.CreateDirectory(Path.Combine(r, ".specify")) |> ignore
+    File.WriteAllText(Path.Combine(r, ".specify", "feature.json"), """{ "feature_directory": "specs/016-session-memory" }""")
+    let _, fromFile, _ = recall r [ "yak" ]
+    Assert.Contains(f, fromFile)
+    File.WriteAllText(Path.Combine(r, ".specify", "feature.json"), """{ "feature_directory": "specs/017-local-review" }""")
+    let _, wrong, _ = recall r [ "yak" ]
+    Assert.DoesNotContain(f, wrong)
+
+[<Fact>]
+let ``all-scopes returns entries of every scope`` () =
+    let r = tmp ()
+    let s = add r [ "--type"; "fact"; "--scope"; "session"; "--scope-ref"; "s-1"; "--body"; "Owl note." ]
+    let f = add r [ "--type"; "fact"; "--scope"; "feature"; "--scope-ref"; "016-x"; "--body"; "Owl feature note." ]
+    let p = add r [ "--type"; "fact"; "--body"; "Owl project note." ]
+    let _, o, _ = recall r [ "owl"; "--all-scopes" ]
+    for i in [ s; f; p ] do
+        Assert.Contains(i, o)

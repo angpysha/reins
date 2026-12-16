@@ -339,13 +339,17 @@ let commands: CommandHelp list =
         Usage =
           [ "agentic-tool memory add --type T --body TEXT [--scope S] [--scope-ref R] [--state S] [--origin O] [--author A] [--supersedes ID] [--session X] [--run X] [--commit X] [--target DIR]"
             "agentic-tool memory list [--scope S] [--type T] [--state S] [--target DIR]"
-            "agentic-tool memory show|delete <id> [--target DIR]"
+            "agentic-tool memory show <id> [--target DIR]"
+            "agentic-tool memory delete <id> [--force] [--target DIR]"
             "agentic-tool memory edit <id> [--body TEXT] [--type T] [--scope S] [--scope-ref R] [--state S] [...]"
             "agentic-tool memory reindex [--target DIR]"
             "agentic-tool memory import --dry-run [--host claude|copilot] [--target DIR]" ]
         Options =
           [ "entries", "one file per entry in .agents/memory/entries/<id>.md (front matter + body); the tool keeps .agents/memory git-ignored. type: decision | fact | dead_end | preference | open_question; scope: project | feature | session (feature and session need --scope-ref); state: accepted | proposed | rejected; origin: handoff | human | chat_import"
             "secrets", "an add or edit whose fields or body match a secret rule is refused; the rule id is named, the text is never shown"
+            "body", "one or two sentences, at most 400 characters; a sentence ends at . ! or ? followed by a space and a capital letter or digit, so dots in paths, file names and versions do not count"
+            "location", "in a linked git worktree the memory is the main checkout's .agents/memory/, shared by all worktrees of the project; otherwise <target>/.agents/memory/. apply and update add .agents/memory/ to .gitignore"
+            "delete", "an entry that another entry names in its supersedes is refused (the message names the other entry); --force deletes it and removes that reference. Deleting the superseding entry is allowed and clears the superseded mark"
             "--supersedes ID", "keeps the old entry and marks it superseded_by; superseded entries are not recalled"
             "import --dry-run", "list the chat transcripts of this project per host with human and agent turn counts, skipped records and format mismatches, then a total; no model is called and no host file is changed. Without --dry-run: exit 1 (not implemented yet)"
             "--host H", "claude (~/.claude/projects) | copilot (Copilot CLI ~/.copilot/session-state and VS Code chat sessions); default: both"
@@ -358,10 +362,13 @@ let commands: CommandHelp list =
 
       { Name = "recall"
         Summary = "Full-text recall over the memory entries of this project (spec 016); no model is called."
-        Usage = [ "agentic-tool recall <query> [--scope project|feature|session] [--type T] [--limit N] [--all] [--target DIR]" ]
+        Usage = [ "agentic-tool recall <query> [--scope project|feature|session] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]" ]
         Options =
           [ "--scope, --type", "only entries of that scope or type (type: decision | fact | dead_end | preference | open_question)"
             "--limit N", "number of hits (default 5)"
+            "scope rules", "project entries are always eligible; a feature entry only when its scope_ref is the current feature (--feature, else the last segment of feature_directory in <target>/.specify/feature.json); a session entry only when --session is given and equals its scope_ref"
+            "--feature REF, --session REF", "the current feature and session for the scope rules above"
+            "--all-scopes", "skip the scope rules and return entries of every scope (for a human who wants everything)"
             "--all", "also return proposed, rejected and superseded entries (default: accepted, not superseded)"
             targetOpt
             "output", "per hit: id, type, scope, state, provenance, body"
