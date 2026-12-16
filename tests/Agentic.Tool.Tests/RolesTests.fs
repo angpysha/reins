@@ -19,6 +19,7 @@ let private rolesYml =
           "  security: strong"
           "  infra: simple"
           "  docs: simple"
+          "  owner: strong"
           "escalate_after: 2"
           "strong_attempts: 1"
           "stale_after_min: 30"

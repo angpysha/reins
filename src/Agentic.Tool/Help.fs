@@ -320,6 +320,20 @@ let commands: CommandHelp list =
             "Review and take a newer upstream version", "agentic-tool skills update mattpocock-skills"
             "The same from a script (commit from the printed diff)", "agentic-tool skills update mattpocock-skills --accept <commit>" ] }
 
+      { Name = "owner"
+        Summary = "Feature owner: check the feature dossier (dossier.md) against the ids the tool reads from spec.md and tasks.md (spec 017 FR-014, FR-016)."
+        Usage = [ "agentic-tool owner check [--feature DIR] [--target DIR] [--write-hashes]" ]
+        Options =
+          [ "--feature DIR", "feature directory (default: feature_directory of .specify/feature.json in the target)"
+            targetOpt
+            "--write-hashes", "first record the content hashes of spec.md, plan.md and tasks.md in the ## Sources section of dossier.md (the only thing this command writes), then check"
+            "expected ids", "every FR-###, SC-###, acceptance scenario (AS-<story>.<n>) of spec.md and every T### of tasks.md when it exists; each must be covered in the dossier or listed there as unknown"
+            "exit codes", "0 accepted (unknowns are counted, they do not fail), 1 ids missing (named) or dossier stale (changed file named), 2 bad arguments, no feature directory or spec.md" ]
+        Examples =
+          [ "Check the current feature", "agentic-tool owner check"
+            "Record the hashes once the dossier is complete", "agentic-tool owner check --write-hashes"
+            "Another feature", "agentic-tool owner check --feature specs/017-local-review" ] }
+
       { Name = "memory"
         Summary = "Session memory: entries (add, list, show, edit, delete, reindex) and a read-only chat import dry run."
         Usage =

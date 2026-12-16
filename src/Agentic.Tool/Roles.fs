@@ -23,7 +23,7 @@ open Agentic.Tool.Lanes
 
 /// Role vocabulary (data-model.md "Role"). Fixed enum; not a lane list.
 let vocabulary =
-    [ "requirements"; "design"; "planning"; "implement"; "review"; "test"; "security"; "infra"; "docs" ]
+    [ "requirements"; "design"; "planning"; "implement"; "review"; "test"; "security"; "infra"; "docs"; "owner" ]
 
 type Agent =
     { Name: string
@@ -166,6 +166,21 @@ let discoverAgents
         | None -> []
     core @ pack @ projectAgents, errors |> Seq.toList
 
+/// The agent that alone fulfils the `owner` role (spec 017 FR-023).
+let ownerRole = "owner"
+let ownerAgent = "feature-owner"
+
+/// FR-023: no agent other than `feature-owner` declares `owner`, and `feature-owner` declares no other role.
+/// Error prefix `owner_role:` (verify files it under the generic registry check).
+let ownerExclusivityErrors (agents: Agent list) : string list =
+    [ for a in agents do
+        let roles = defaultArg a.Roles []
+        if a.Name <> ownerAgent && List.contains ownerRole roles then
+            yield $"owner_role: agent '{a.Name}' ({layerName a.Layer}) declares 'owner'; only '{ownerAgent}' may fulfil the owner role (spec 017 FR-023)"
+        if a.Name = ownerAgent then
+            for r in roles |> List.filter (fun r -> r <> ownerRole) do
+                yield $"owner_role: agent '{ownerAgent}' ({layerName a.Layer}) declares '{r}'; it may declare only 'owner' (spec 017 FR-023)" ]
+
 /// Resolve role → agent (project > pack > core). Lanes supply the step roles checked for coverage.
 let resolve (agents: Agent list) (lanes: Lane list) : Resolution =
     let errors = ResizeArray<string>()
@@ -173,6 +188,7 @@ let resolve (agents: Agent list) (lanes: Lane list) : Resolution =
         for r in defaultArg a.Roles [] do
             if not (List.contains r vocabulary) then
                 errors.Add($"unknown_role: agent '{a.Name}' ({layerName a.Layer}) declares '{r}' (vocabulary: {csv vocabulary})")
+    errors.AddRange(ownerExclusivityErrors agents)
     let roles =
         vocabulary
         |> List.choose (fun role ->

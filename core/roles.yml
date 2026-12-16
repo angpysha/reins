@@ -14,6 +14,7 @@ tiers:
   security: strong
   infra: simple
   docs: simple
+  owner: strong
 
 # Refusals at `simple` before the step moves to `strong` (per step key, never per run or session).
 escalate_after: 2

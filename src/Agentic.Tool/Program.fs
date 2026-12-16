@@ -676,6 +676,8 @@ let private mainWith (argv: string array) : int =
             let root = Runs.projectRootFrom (Directory.GetCurrentDirectory()) |> Option.defaultValue (Directory.GetCurrentDirectory())
             Memory.runRecall root Console.Out Console.Error rest
         | "memory" :: _ -> fail "usage: agentic-tool memory add|list|show|edit|delete|reindex|import (see: agentic-tool help memory)"
+        | "owner" :: rest ->
+            Dossier.runCli rest
         | "toon" :: "encode" :: rest ->
             ToonEncode.runEncode rest
         | "version" :: _ ->

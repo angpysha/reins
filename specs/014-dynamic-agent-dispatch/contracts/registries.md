@@ -105,6 +105,7 @@ One shared check (`Verify.laneProblems`, IO wrapper `Verify.installedLaneCheck`)
 | security | security-reviewer | `security` (full; inside `security-check`, followed by gate `review-security`) |
 | infra | devops | `closeout` (every code lane, after the last gate; module `closeout-pr`) |
 | docs | tech-writer | `docs` (full) |
+| owner | feature-owner (spec 017 FR-010, FR-023) | none yet (assessments at gates, a later slice) |
 
 `coordinator` and `stack-selector` declare `roles: []`.
 

@@ -837,6 +837,31 @@ The same from a script (commit from the printed diff):
 agentic-tool skills update mattpocock-skills --accept <commit>
 ```
 
+## owner
+
+Feature owner knowledge check (spec 017): compare the feature dossier with the ids the tool reads from the spec and the tasks.
+
+```text
+agentic-tool owner check [--feature DIR] [--target DIR] [--write-hashes]
+```
+
+| Option | Meaning |
+|--------|---------|
+| `--feature DIR` | feature directory (default: `feature_directory` of `.specify/feature.json` in the target) |
+| `--target DIR` | target repository (default: current directory) |
+| `--write-hashes` | first record the content hashes of `spec.md`, `plan.md` and `tasks.md` in the `## Sources` section of `dossier.md`; nothing else is written |
+| expected ids | every `FR-###`, `SC-###`, acceptance scenario (`AS-<story>.<n>`) of `spec.md` and every `T###` of `tasks.md` when it exists; each must be covered in the dossier or listed there as `unknown` |
+| `exit codes` | 0 accepted (unknowns are counted and do not fail), 1 ids missing (named) or dossier stale (changed file named), 2 bad arguments, no feature directory or no `spec.md` |
+
+Dossier format: `specs/017-local-review/contracts/dossier.md`.
+
+**Examples**
+
+```bash
+agentic-tool owner check
+agentic-tool owner check --feature specs/017-local-review --write-hashes
+```
+
 ## memory
 
 Session memory: entries (add, list, show, edit, delete, reindex) and a read-only chat import dry run.

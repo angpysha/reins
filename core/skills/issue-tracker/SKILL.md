@@ -1,7 +1,7 @@
 ---
 name: issue-tracker
 description: Beads tracker rule (br only, never bd, triage via bv). Load before running any tracker command.
-applies_to: [requirements, design, planning, implement, review, test, security, infra, docs]
+applies_to: [requirements, design, planning, implement, review, test, security, infra, docs, owner]
 ---
 
 # Issue tracker (`br` only — hard lock)
