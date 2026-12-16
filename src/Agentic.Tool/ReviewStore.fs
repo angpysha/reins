@@ -1,0 +1,320 @@
+module Agentic.Tool.ReviewStore
+
+// Review state (spec 017 FR-001, FR-004, SC-001; tasks T008, T011).
+// One folder per session: `<session>/review/round-<n>/` with `round.json` (review id, round, base, head, task,
+// minor cap, package path, findings, and the places reserved for triage, threads and verdict that later
+// increments fill), `package.md` and `diff.patch`. Written only by `agentic-tool review ...`.
+// A finding is stored only when its location is in the diff of the round and its evidence is not empty.
+
+open System
+open System.IO
+open System.Text.Json.Nodes
+
+/// Default cap on `minor` findings per round (Q-R13, decided 2026-12-16); `review open --minor-cap N` changes it.
+let defaultMinorCap = 10
+
+let severities = [ "blocker"; "major"; "minor"; "question" ]
+
+type Finding =
+    { Id: string
+      File: string
+      Line: int
+      Severity: string
+      Claim: string
+      Evidence: string
+      Suggest: string
+      At: string }
+
+type Round =
+    { ReviewId: string
+      Round: int
+      Base: string
+      Head: string
+      Task: string option
+      MinorCap: int
+      Package: string
+      Findings: Finding list
+      /// Reserved for later increments: kept as they are on read and written back.
+      Triage: JsonNode option
+      Threads: JsonNode option
+      Verdict: JsonNode option }
+
+let private checkSession (session: string) =
+    if String.IsNullOrWhiteSpace session || session.Contains('/') || session.Contains('\\') || session.Contains("..") then
+        raise (ArgumentException($"invalid session '{session}'"))
+
+let reviewDir (project: string) (session: string) : string =
+    checkSession session
+    Path.Combine(Runs.sessionDir project session, "review")
+
+let roundDir (project: string) (session: string) (round: int) : string =
+    Path.Combine(reviewDir project session, $"round-{round}")
+
+let roundPath (project: string) (session: string) (round: int) : string = Path.Combine(roundDir project session round, "round.json")
+let packagePath (project: string) (session: string) (round: int) : string = Path.Combine(roundDir project session round, "package.md")
+let diffPath (project: string) (session: string) (round: int) : string = Path.Combine(roundDir project session round, "diff.patch")
+
+/// Round numbers present on disk, ascending.
+let rounds (project: string) (session: string) : int list =
+    let dir = reviewDir project session
+    if not (Directory.Exists dir) then
+        []
+    else
+        Directory.GetDirectories dir
+        |> Array.choose (fun d ->
+            let n = Path.GetFileName d
+            if n.StartsWith("round-", StringComparison.Ordinal) then
+                match Int32.TryParse(n.Substring 6) with
+                | true, v when File.Exists(Path.Combine(d, "round.json")) -> Some v
+                | _ -> None
+            else
+                None)
+        |> Array.sort
+        |> List.ofArray
+
+// ---------------------------------------------------------------------------
+// JSON
+// ---------------------------------------------------------------------------
+
+let private str (o: JsonObject) (name: string) : string =
+    match o[name] with
+    | :? JsonValue as v ->
+        match v.TryGetValue<string>() with
+        | true, s -> s
+        | _ -> ""
+    | _ -> ""
+
+let private int' (o: JsonObject) (name: string) : int =
+    match o[name] with
+    | :? JsonValue as v ->
+        match v.TryGetValue<int>() with
+        | true, n -> n
+        | _ -> 0
+    | _ -> 0
+
+let private findingToJson (f: Finding) : JsonNode =
+    let o = JsonObject()
+    o["id"] <- JsonValue.Create f.Id
+    o["file"] <- JsonValue.Create f.File
+    o["line"] <- JsonValue.Create f.Line
+    o["severity"] <- JsonValue.Create f.Severity
+    o["claim"] <- JsonValue.Create f.Claim
+    o["evidence"] <- JsonValue.Create f.Evidence
+    o["suggested_change"] <- JsonValue.Create f.Suggest
+    o["at"] <- JsonValue.Create f.At
+    o :> JsonNode
+
+let private findingOfJson (o: JsonObject) : Finding =
+    { Id = str o "id"
+      File = str o "file"
+      Line = int' o "line"
+      Severity = str o "severity"
+      Claim = str o "claim"
+      Evidence = str o "evidence"
+      Suggest = str o "suggested_change"
+      At = str o "at" }
+
+let private clone (n: JsonNode option) : JsonNode | null =
+    match n with
+    | Some x -> x.DeepClone()
+    | None -> null
+
+let toJson (r: Round) : JsonObject =
+    let o = JsonObject()
+    o["review_id"] <- JsonValue.Create r.ReviewId
+    o["round"] <- JsonValue.Create r.Round
+    o["base"] <- JsonValue.Create r.Base
+    o["head"] <- JsonValue.Create r.Head
+    o["task"] <- (match r.Task with Some t -> JsonValue.Create t :> JsonNode | None -> null)
+    o["minor_cap"] <- JsonValue.Create r.MinorCap
+    o["package"] <- JsonValue.Create r.Package
+    let fs = JsonArray()
+    for f in r.Findings do
+        fs.Add(findingToJson f)
+    o["findings"] <- fs
+    o["triage"] <- clone r.Triage
+    o["threads"] <- (match r.Threads with Some t -> t.DeepClone() | None -> JsonArray() :> JsonNode)
+    o["verdict"] <- clone r.Verdict
+    o
+
+let ofJson (o: JsonObject) : Result<Round, string> =
+    if str o "review_id" = "" || int' o "round" < 1 then
+        Error "round.json lacks review_id or round"
+    else
+        let keep (name: string) =
+            match o[name] with
+            | null -> None
+            | n -> Some(n.DeepClone())
+        let findings =
+            match o["findings"] with
+            | :? JsonArray as a -> a |> Seq.choose (fun n -> match n with :? JsonObject as f -> Some(findingOfJson f) | _ -> None) |> List.ofSeq
+            | _ -> []
+        Ok
+            { ReviewId = str o "review_id"
+              Round = int' o "round"
+              Base = str o "base"
+              Head = str o "head"
+              Task = (match str o "task" with "" -> None | t -> Some t)
+              MinorCap = (let c = int' o "minor_cap" in if c > 0 then c else defaultMinorCap)
+              Package = str o "package"
+              Findings = findings
+              Triage = keep "triage"
+              Threads = keep "threads"
+              Verdict = keep "verdict" }
+
+let writeRound (project: string) (session: string) (r: Round) : unit =
+    let dir = roundDir project session r.Round
+    PathSafety.SafeDir.CreateDirectory dir |> ignore
+    let path = roundPath project session r.Round
+    let tmp = path + ".tmp"
+    PathSafety.SafeFile.WriteAllText(tmp, (toJson r).ToJsonString(PipelineHome.jsonOptions) + "\n")
+    PathSafety.SafeFile.Move(tmp, path, true)
+
+let readRound (project: string) (session: string) (round: int) : Result<Round, string> =
+    let path = roundPath project session round
+    if not (File.Exists path) then
+        Error $"no review round {round} for session '{session}' (run: agentic-tool review open {session})"
+    else
+        try
+            match JsonNode.Parse(File.ReadAllText path) with
+            | :? JsonObject as o -> ofJson o
+            | _ -> Error $"{path} is not a JSON object"
+        with ex -> Error $"{path} does not parse: {ex.Message}"
+
+let latestRound (project: string) (session: string) : Result<Round, string> =
+    match rounds project session |> List.tryLast with
+    | Some n -> readRound project session n
+    | None -> Error $"no review for session '{session}' (run: agentic-tool review open {session})"
+
+/// The review id of a session's earlier rounds, or a new one. The round after the last one.
+let nextRoundIdentity (project: string) (session: string) : string * int =
+    match rounds project session |> List.tryLast with
+    | Some n ->
+        match readRound project session n with
+        | Ok r -> r.ReviewId, n + 1
+        | Error _ -> $"rev-{Guid.NewGuid():N}".Substring(0, 12), n + 1
+    | None -> $"rev-{Guid.NewGuid():N}".Substring(0, 12), 1
+
+// ---------------------------------------------------------------------------
+// Diff locations
+// ---------------------------------------------------------------------------
+
+let private normPath (p: string) : string =
+    let p = p.Trim().Replace('\\', '/')
+    if p.StartsWith("./", StringComparison.Ordinal) then p.Substring 2 else p
+
+/// Lines a finding may point at, per file: the new-side lines of every hunk (added and context lines), and the
+/// old-side lines of a deleted file. Read from a unified diff.
+let diffLocations (diff: string) : Map<string, Set<int>> =
+    let hunk = Text.RegularExpressions.Regex(@"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+    let mutable map: Map<string, Set<int>> = Map.empty
+    let mutable oldFile = ""
+    let mutable file: string option = None
+    let mutable deleted = false
+    let mutable oldLine = 0
+    let mutable newLine = 0
+    let mutable inHunk = false
+    let add (f: string) (n: int) =
+        map <- map |> Map.add f (defaultArg (Map.tryFind f map) Set.empty |> Set.add n)
+    let stripPrefix (p: string) =
+        if p.StartsWith("a/", StringComparison.Ordinal) || p.StartsWith("b/", StringComparison.Ordinal) then p.Substring 2 else p
+    for raw in diff.Replace("\r\n", "\n").Split('\n') do
+        if raw.StartsWith("diff --git ", StringComparison.Ordinal) then
+            inHunk <- false
+            file <- None
+            deleted <- false
+        elif not inHunk && raw.StartsWith("--- ", StringComparison.Ordinal) then
+            oldFile <- raw.Substring 4 |> fun s -> s.Split('\t').[0] |> stripPrefix
+        elif not inHunk && raw.StartsWith("+++ ", StringComparison.Ordinal) then
+            let p = raw.Substring 4 |> fun s -> s.Split('\t').[0]
+            if p = "/dev/null" then
+                deleted <- true
+                file <- Some(normPath oldFile)
+            else
+                file <- Some(normPath (stripPrefix p))
+        else
+            let m = hunk.Match raw
+            if m.Success then
+                inHunk <- true
+                oldLine <- int m.Groups[1].Value
+                newLine <- int m.Groups[2].Value
+            elif inHunk && file.IsSome then
+                let f = file.Value
+                if raw.StartsWith("+", StringComparison.Ordinal) then
+                    if not deleted then add f newLine
+                    newLine <- newLine + 1
+                elif raw.StartsWith("-", StringComparison.Ordinal) then
+                    if deleted then add f oldLine
+                    oldLine <- oldLine + 1
+                elif raw.StartsWith(" ", StringComparison.Ordinal) then
+                    if not deleted then add f newLine
+                    oldLine <- oldLine + 1
+                    newLine <- newLine + 1
+    map
+
+// ---------------------------------------------------------------------------
+// Findings
+// ---------------------------------------------------------------------------
+
+type FindingInput =
+    { Location: string
+      Severity: string
+      Claim: string
+      Evidence: string
+      Suggest: string }
+
+/// `file:line` split at the last colon.
+let parseLocation (s: string) : (string * int) option =
+    let s = (if isNull s then "" else s).Trim()
+    let i = s.LastIndexOf ':'
+    if i <= 0 then
+        None
+    else
+        match Int32.TryParse(s.Substring(i + 1)) with
+        | true, n when n > 0 -> Some(normPath (s.Substring(0, i)), n)
+        | _ -> None
+
+/// Every reason a finding is refused, in a fixed order (empty list: valid). Pure.
+let validate (locations: Map<string, Set<int>>) (minorCap: int) (existing: Finding list) (input: FindingInput) : string list =
+    let blank (s: string) = String.IsNullOrWhiteSpace s
+    let reasons = ResizeArray<string>()
+    match (if blank input.Location then None else parseLocation input.Location) with
+    | None -> reasons.Add "no_location: a finding needs file:line (for example src/a.fs:12)"
+    | Some(f, n) ->
+        match Map.tryFind f locations with
+        | None -> reasons.Add $"location_not_in_diff: {f} is not in the diff of this round"
+        | Some lines when not (lines.Contains n) -> reasons.Add $"location_not_in_diff: line {n} of {f} is not in the diff of this round"
+        | Some _ -> ()
+    if blank input.Severity || not (List.contains (input.Severity.Trim()) severities) then
+        reasons.Add("unknown_severity: '" + input.Severity + "' (use blocker | major | minor | question)")
+    if blank input.Claim then reasons.Add "no_claim: a finding needs a claim"
+    if blank input.Evidence then reasons.Add "no_evidence: a finding needs evidence (what you read or ran that shows the claim)"
+    if blank input.Suggest then reasons.Add "no_suggested_change: a finding needs a suggested change"
+    if input.Severity.Trim() = "minor" then
+        let minors = existing |> List.filter (fun f -> f.Severity = "minor") |> List.length
+        if minors >= minorCap then
+            reasons.Add $"minor_cap_reached: {minors} minor findings already stored, the cap is {minorCap}; merge or drop minor points"
+    List.ofSeq reasons
+
+/// Validate and store one finding in a round. Nothing is stored when it is refused.
+let addFinding (project: string) (session: string) (round: int) (now: DateTime) (input: FindingInput) : Result<Finding, string list> =
+    match readRound project session round with
+    | Error e -> Error [ e ]
+    | Ok r ->
+        let dp = diffPath project session round
+        let locations = if File.Exists dp then diffLocations (File.ReadAllText dp) else Map.empty
+        match validate locations r.MinorCap r.Findings input with
+        | [] ->
+            let file, line = (parseLocation input.Location).Value
+            let f =
+                { Id = "F" + (r.Findings.Length + 1).ToString("000")
+                  File = file
+                  Line = line
+                  Severity = input.Severity.Trim()
+                  Claim = input.Claim.Trim()
+                  Evidence = input.Evidence.Trim()
+                  Suggest = input.Suggest.Trim()
+                  At = Runs.utcStamp now }
+            writeRound project session { r with Findings = r.Findings @ [ f ] }
+            Ok f
+        | reasons -> Error reasons

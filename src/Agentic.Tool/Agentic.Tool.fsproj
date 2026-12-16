@@ -74,6 +74,9 @@
     <Compile Include="ChatTranscripts.fs" />
     <Compile Include="Memory.fs" />
     <Compile Include="Dossier.fs" />
+    <Compile Include="ReviewStore.fs" />
+    <Compile Include="ReviewPackage.fs" />
+    <Compile Include="ReviewCli.fs" />
     <Compile Include="Help.fs" />
     <Compile Include="Program.fs" />
     <None Include="../../README.md" Pack="true" PackagePath="\" Link="README.md" />
