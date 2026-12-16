@@ -2408,6 +2408,11 @@ let withMemoryBlock (brief: string) (block: string) : string =
         | -1 -> brief + block
         | i -> brief.Substring(0, i + 1) + block + brief.Substring(i + 1)
 
+/// FR-006: the brief with its memory block, within what the card leaves of `briefLimit`; the card text is never touched.
+let briefWithMemory (project: string) (session: string) (card: JsonObject) (brief: string) (briefLimit: int) : string =
+    let cardTokens = Budget.estTokens (Encoding.UTF8.GetByteCount(brief))
+    withMemoryBlock brief (memoryBlock (memoryFound project session card) (briefLimit - cardTokens))
+
 /// FR-045: the refusal text when a rendered brief is over the lane's `brief_tokens`, else None.
 let briefRefusal (key: string) (estTokens: int) (limit: int) : string option =
     if estTokens > limit then
@@ -2559,8 +2564,7 @@ let private prepareAgent
         let briefLimit =
             laneBudgets ctx.Project ctx.WorkflowId |> Option.bind (fun b -> b.BriefTokens) |> Option.defaultValue Budget.defaultBriefTokens
         // FR-006: entries fit into what the card leaves of the budget; the card is never dropped for them.
-        let cardTokens = Budget.estTokens (Encoding.UTF8.GetByteCount(brief))
-        let brief = withMemoryBlock brief (memoryBlock (memoryFound ctx.Project ctx.Session card) (briefLimit - cardTokens))
+        let brief = briefWithMemory ctx.Project ctx.Session card brief briefLimit
         let briefTokens = Budget.estTokens (Encoding.UTF8.GetByteCount(brief))
         match briefRefusal key briefTokens briefLimit with
         | Some msg ->

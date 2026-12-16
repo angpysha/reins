@@ -661,6 +661,55 @@ let ``T027 the brief says in one short line when there are no entries and create
     add r [ "--type"; "preference"; "--scope"; "session"; "--scope-ref"; "other"; "--body"; "Prefer quokka caching." ] |> ignore
     Assert.Empty(found r (cardOf "quokka caching"))
 
+let private estTok (t: string) = Budget.estTokens (Text.Encoding.UTF8.GetByteCount t)
+
+[<Fact>]
+let ``T027 briefWithMemory lists an accepted project preference as entry id with provenance and check`` () =
+    let r = tmp ()
+    let i = add r [ "--type"; "preference"; "--body"; "Prefer SQLite storage for the cache."; "--run"; "run-7" ]
+    let out = Steps.briefWithMemory r "s1" (cardOf "choose cache storage") baseBrief 100000
+    Assert.Contains($"entry:{i}", out)
+    for k in [ "author="; "origin="; "date="; "run=run-7"; "check=ok" ] do Assert.Contains(k, out)
+    Assert.True(out.IndexOf("entry:") < out.IndexOf("Handoff schema:"))
+    Assert.StartsWith("# Step requirements\n- card line\n", out)
+
+[<Fact>]
+let ``T027 briefWithMemory lists session entries of the current session and not of another`` () =
+    let r = tmp ()
+    let mine = add r [ "--type"; "fact"; "--scope"; "session"; "--scope-ref"; "s1"; "--body"; "Quokka caching runs per session." ]
+    let other = add r [ "--type"; "fact"; "--scope"; "session"; "--scope-ref"; "s2"; "--body"; "Quokka caching runs elsewhere." ]
+    let out = Steps.briefWithMemory r "s1" (cardOf "quokka caching") baseBrief 100000
+    Assert.Contains($"entry:{mine}", out)
+    Assert.DoesNotContain($"entry:{other}", out)
+
+[<Fact>]
+let ``T027 briefWithMemory near the limit drops entries, keeps the card and stays within the limit`` () =
+    let r = tmp ()
+    for n in 1..4 do add r [ "--type"; "decision"; "--body"; $"Cache storage choice number {n} uses SQLite." ] |> ignore
+    let card = cardOf "cache storage choice"
+    let full = Steps.briefWithMemory r "s1" card baseBrief 100000
+    let limit = estTok full - 45
+    Assert.True(limit > estTok baseBrief)
+    let out = Steps.briefWithMemory r "s1" card baseBrief limit
+    Assert.True(estTok out <= limit)
+    Assert.Contains("more not listed", out)
+    Assert.StartsWith("# Step requirements\n- card line\n", out)
+    Assert.EndsWith("Handoff schema: {}\n", out)
+    Assert.True(out.Length < full.Length)
+
+[<Fact>]
+let ``T027 briefWithMemory leaves a card exactly at its budget unchanged, with or without entries`` () =
+    let r = tmp ()
+    let limit = estTok baseBrief
+    // no store at all
+    Assert.Equal(baseBrief, Steps.briefWithMemory r "s1" (cardOf "cache") baseBrief limit)
+    // entries exist but no room is left
+    add r [ "--type"; "decision"; "--body"; "Cache storage uses SQLite." ] |> ignore
+    Assert.Equal(baseBrief, Steps.briefWithMemory r "s1" (cardOf "cache") baseBrief limit)
+    // entries exist but none match: the "no entries" line must not push a full card over
+    Assert.Equal(baseBrief, Steps.briefWithMemory r "s1" (cardOf "zzzunmatched") baseBrief limit)
+    Assert.Equal(baseBrief, Steps.briefWithMemory r "s1" (cardOf "cache") baseBrief (limit - 3))
+
 [<Fact>]
 let ``T029 recall before-ask records recall_asked with the hash hit or miss and the ids, never the text`` () =
     let r = tmp ()
