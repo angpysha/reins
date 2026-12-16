@@ -374,3 +374,184 @@ let ``all-scopes returns entries of every scope`` () =
     let _, o, _ = recall r [ "owl"; "--all-scopes" ]
     for i in [ s; f; p ] do
         Assert.Contains(i, o)
+
+// ---------------------------------------------------------------------------
+// Increment C: documents as index sources (T019, T020, T022, T023, T025, T026)
+// ---------------------------------------------------------------------------
+
+let private write (root: string) (rel: string) (text: string) =
+    let p = Path.Combine(root, rel)
+    Directory.CreateDirectory(Path.GetDirectoryName p) |> ignore
+    File.WriteAllText(p, text)
+
+let private docsFixture () =
+    let r = tmp ()
+    write r "specs/001-demo/spec.md" "# Demo spec\n\nIntro words.\n\n## Storage\n\nThe zebrafish cache lives in memory only.\n\n## Limits\n\nLimits are generous and unremarkable.\n"
+    write r "specs/001-demo/plan.md" "# Plan\n\n## Approach\n\nBuild the walrus module first.\n"
+    write r "specs/001-demo/tasks.md" "# Tasks\n\n- [ ] T001 Write the narwhal parser\n"
+    write r "docs/adr/0001-db.md" "# Use SQLite\n\n## Decision\n\nWe pick SQLite for the pangolin store.\n"
+    write r "GLOSSARY.md" "# Glossary\n\n## Quokka\n\nA small marsupial used as a term.\n"
+    r
+
+[<Fact>]
+let ``documents give one record per section with source path and heading`` () =
+    let r = docsFixture ()
+    let res = Memory.reindexAll r
+    let recs = Memory.loadIndexAll r |> snd
+    Assert.Equal(res.Sections, recs.Length)
+    Assert.All(recs, fun x -> Assert.False(String.IsNullOrEmpty x.Source); Assert.False(String.IsNullOrEmpty x.Path); Assert.False(String.IsNullOrEmpty x.Heading); Assert.False(String.IsNullOrEmpty x.Hash))
+    let sources = recs |> List.map (fun x -> x.Source) |> List.distinct |> List.sort
+    Assert.Equal<string list>([ "adr"; "glossary"; "plan"; "spec"; "tasks" ], sources)
+    Assert.Contains(recs, fun x -> x.Source = "spec" && x.Path = "specs/001-demo/spec.md" && x.Heading = "Storage")
+    // a project without a glossary just has no glossary records
+    File.Delete(Path.Combine(r, "GLOSSARY.md"))
+    let recs2 = Memory.loadIndexAll r |> snd
+    Assert.DoesNotContain(recs2, fun x -> x.Source = "glossary")
+
+[<Fact>]
+let ``the handoff sources are defined but nothing is indexed for them`` () =
+    Assert.Contains("run_handoff", MemoryDocs.sources)
+    Assert.Contains("session_handoff", MemoryDocs.sources)
+    Assert.Equal(8, MemoryDocs.sources.Length)
+    let r = docsFixture ()
+    let c, o, _ = recall r [ "zebrafish"; "--source"; "run_handoff" ]
+    Assert.Equal(0, c)
+    Assert.Contains("0 hits", o)
+    let c2, _, e2 = recall r [ "zebrafish"; "--source"; "bogus" ]
+    Assert.Equal(1, c2)
+    Assert.Contains("--source", e2)
+
+[<Fact>]
+let ``editing one section re-indexes only that section and a renamed heading drops the old record`` () =
+    let r = docsFixture ()
+    let first = Memory.reindexAll r
+    Assert.Equal(first.Sections, first.Reindexed.Length) // the first build indexes every section
+    let again = Memory.reindexAll r
+    Assert.Empty again.Reindexed
+    let spec = Path.Combine(r, "specs/001-demo/spec.md")
+    File.WriteAllText(spec, File.ReadAllText(spec).Replace("zebrafish cache", "okapi cache"))
+    // recall alone notices the change and re-indexes that one section
+    let _, o, _ = recall r [ "okapi" ]
+    Assert.Contains("[spec] specs/001-demo/spec.md § Storage", o)
+    let after = Memory.reindexAll r
+    Assert.Empty after.Reindexed // recall already did it; nothing else changed
+    File.WriteAllText(spec, File.ReadAllText(spec).Replace("Limits are generous", "Limits are tight"))
+    let r2 = Memory.reindexAll r
+    Assert.Equal<string list>([ "specs/001-demo/spec.md#Limits" ], r2.Reindexed)
+    File.WriteAllText(spec, File.ReadAllText(spec).Replace("## Storage", "## Persistence"))
+    let r3 = Memory.reindexAll r
+    Assert.Equal<string list>([ "specs/001-demo/spec.md#Persistence" ], r3.Reindexed)
+    Assert.Equal(1, r3.Dropped)
+    let recs = Memory.loadIndexAll r |> snd
+    Assert.DoesNotContain(recs, fun x -> x.Heading = "Storage")
+
+[<Fact>]
+let ``every hit shows its source and --source filters`` () =
+    let r = docsFixture ()
+    add r [ "--type"; "decision"; "--body"; "The narwhal and the walrus share a cache." ] |> ignore
+    let _, all, _ = recall r [ "narwhal walrus cache"; "--limit"; "10" ]
+    let heads = all.Split('\n') |> Array.filter (fun l -> l <> "" && not (l.StartsWith " ") && not (l.EndsWith " hits"))
+    Assert.True(heads.Length >= 3)
+    Assert.All(heads, fun l -> Assert.Matches(@"^\[(spec|plan|tasks|glossary|adr|run_handoff|session_handoff|entry)\] ", l))
+    Assert.Contains("[entry] ", all)
+    Assert.Contains("[plan] ", all)
+    Assert.Contains("[tasks] ", all)
+    let _, onlyPlan, _ = recall r [ "narwhal walrus cache"; "--source"; "plan" ]
+    Assert.Contains("[plan] ", onlyPlan)
+    Assert.DoesNotContain("[tasks]", onlyPlan)
+    Assert.DoesNotContain("[entry]", onlyPlan)
+    let _, onlyEntry, _ = recall r [ "narwhal walrus cache"; "--source"; "entry" ]
+    Assert.DoesNotContain("[plan]", onlyEntry)
+    Assert.Contains("[entry] ", onlyEntry)
+    // the text of a hit comes from the file
+    Assert.Contains("Build the walrus module first.", onlyPlan)
+
+[<Fact>]
+let ``authority breaks ties spec plan adr then entries then handoffs`` () =
+    let a = MemoryDocs.authority
+    Assert.True(a "spec" = a "plan" && a "plan" = a "adr")
+    Assert.True(a "adr" < a "entry")
+    Assert.True(a "entry" < a "run_handoff")
+    Assert.True(a "run_handoff" = a "session_handoff")
+    // identical text in an entry and an ADR section: the ADR hit comes first
+    let r = tmp ()
+    write r "docs/adr/0001-x.md" "# Note\n\nGryphon\n"
+    add r [ "--type"; "fact"; "--body"; "Gryphon" ] |> ignore
+    let _, o, _ = recall r [ "gryphon" ]
+    Assert.True(o.IndexOf "[adr]" < o.IndexOf "[entry]", o)
+
+[<Fact>]
+let ``SC-001 deleting the index and rebuilding gives identical recall over entries and documents`` () =
+    let r = docsFixture ()
+    add r [ "--type"; "decision"; "--body"; "We keep the pangolin store in SQLite." ] |> ignore
+    add r [ "--type"; "fact"; "--body"; "The quokka glossary term is small." ] |> ignore
+    let queries = [ [ "pangolin" ]; [ "sqlite store" ]; [ "zebrafish cache" ]; [ "quokka" ]; [ "narwhal parser" ]; [ "walrus"; "--source"; "plan" ]; [ "limits" ] ]
+    let run () = queries |> List.map (fun q -> let _, o, _ = recall r q in o)
+    let before = run ()
+    Assert.Contains(before, fun o -> o.Contains "[entry]")
+    Assert.Contains(before, fun o -> o.Contains "[spec]")
+    Directory.Delete(Path.GetDirectoryName(Memory.indexFile r), true)
+    Assert.Equal<string list>(before, run ())
+    Directory.Delete(Path.GetDirectoryName(Memory.indexFile r), true)
+    Memory.reindexAll r |> ignore
+    Assert.Equal<string list>(before, run ())
+
+[<Fact>]
+let ``the index file holds no section text`` () =
+    let r = docsFixture ()
+    Memory.reindexAll r |> ignore
+    let idx = File.ReadAllText(Memory.indexFile r)
+    Assert.DoesNotContain("The zebrafish cache lives in memory only.", idx)
+    Assert.DoesNotContain("zebrafish cache lives", idx)
+    Assert.DoesNotContain("Build the walrus module first", idx)
+    Assert.DoesNotContain("A small marsupial", idx)
+    // the tokens, the heading and the path are there
+    Assert.Contains("zebrafish", idx)
+    Assert.Contains("specs/001-demo/spec.md", idx)
+    Assert.Contains("Storage", idx)
+
+let private git (dir: string) (args: string list) =
+    let psi = Diagnostics.ProcessStartInfo("git", RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false)
+    for a in [ "-C"; dir; "-c"; "user.name=t"; "-c"; "user.email=t@example.com"; "-c"; "commit.gpgsign=false" ] @ args do
+        psi.ArgumentList.Add a
+    use p = Diagnostics.Process.Start psi
+    let o = p.StandardOutput.ReadToEnd()
+    p.StandardError.ReadToEnd() |> ignore
+    p.WaitForExit()
+    Assert.Equal(0, p.ExitCode)
+    o.Trim()
+
+[<Fact>]
+let ``a cited file changed after the entry commit flags check`` () =
+    let r = tmp ()
+    git r [ "init"; "-q" ] |> ignore
+    write r "src/Cache.fs" "let x = 1\n"
+    write r "src/Other.fs" "let y = 1\n"
+    git r [ "add"; "-A" ] |> ignore
+    git r [ "commit"; "-q"; "-m"; "first" ] |> ignore
+    let sha = git r [ "rev-parse"; "HEAD" ]
+    add r [ "--type"; "fact"; "--commit"; sha; "--body"; "The eviction rule is in src/Cache.fs." ] |> ignore
+    let _, before, _ = recall r [ "eviction" ]
+    Assert.Contains("[entry] ", before)
+    Assert.DoesNotContain("check", before)
+    // an unrelated file changing does not flag it
+    write r "src/Other.fs" "let y = 2\n"
+    git r [ "commit"; "-q"; "-am"; "other" ] |> ignore
+    let _, unrelated, _ = recall r [ "eviction" ]
+    Assert.DoesNotContain("check", unrelated)
+    // touching the cited file does
+    write r "src/Cache.fs" "let x = 2\n"
+    let _, dirty, _ = recall r [ "eviction" ]
+    Assert.Contains("check: src/Cache.fs", dirty)
+    git r [ "commit"; "-q"; "-am"; "cache" ] |> ignore
+    let _, committed, _ = recall r [ "eviction" ]
+    Assert.Contains("check: src/Cache.fs", committed)
+
+[<Fact>]
+let ``outside git there is no check flag`` () =
+    let r = tmp ()
+    write r "src/Cache.fs" "let x = 1\n"
+    add r [ "--type"; "fact"; "--commit"; "abc1234"; "--body"; "The eviction rule is in src/Cache.fs." ] |> ignore
+    let _, o, _ = recall r [ "eviction" ]
+    Assert.Contains("[entry] ", o)
+    Assert.DoesNotContain("check", o)

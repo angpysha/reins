@@ -194,8 +194,7 @@ let private writeEntry (root: string) (e: Entry) =
 // Index (derived)
 // ---------------------------------------------------------------------------
 
-let tokenize (text: string) : string list =
-    Regex.Split(text.ToLowerInvariant(), @"[^\p{L}\p{N}]+") |> Array.filter (fun t -> t.Length > 1) |> Array.toList
+let tokenize (text: string) : string list = MemoryDocs.tokenize text
 
 let private fingerprint (root: string) : string =
     let dir = entriesDir root
@@ -209,8 +208,25 @@ let private fingerprint (root: string) : string =
     sha.TransformFinalBlock([||], 0, 0) |> ignore
     Convert.ToHexString sha.Hash
 
-/// Rebuilds the index from the entry files. Returns (entries indexed, files skipped).
-let reindex (root: string) : int * int =
+let private sectionsNode (recs: MemoryDocs.Record list) : JsonArray =
+    JsonArray(recs |> List.map (fun r -> MemoryDocs.toJson r :> JsonNode) |> List.toArray)
+
+/// The document-section records already in the index file (none when it is missing or unreadable).
+let private readStoredSections (root: string) : MemoryDocs.Record list =
+    try
+        let n = JsonNode.Parse(File.ReadAllText(indexFile root)).AsObject()
+        let s = n["sections"]
+        if isNull s then [] else s.AsArray() |> Seq.map MemoryDocs.ofJson |> Seq.toList
+    with _ -> []
+
+/// What a rebuild did: entries indexed, entry files skipped, document sections in the index, the sections that were
+/// (re-)indexed because they are new or their hash changed (`path#heading`), and stored sections that were dropped.
+type ReindexResult = { Entries: int; Skipped: int; Sections: int; Reindexed: string list; Dropped: int }
+
+/// Rebuilds the index from the entry files and the project's documents. A document section whose hash is unchanged keeps its
+/// record (T022). The index holds the tokens of a section, never its text (Q-P7).
+let reindexAll (root: string) : ReindexResult =
+    let stored = readStoredSections root
     let entries, bad = loadAll root
     let sup = supersededBy entries
     let docs = JsonArray()
@@ -229,71 +245,132 @@ let reindex (root: string) : int * int =
         d["len"] <- JsonValue.Create terms.Length
         d["tf"] <- tf
         docs.Add d
+    let recs, reindexed, dropped = MemoryDocs.sync stored (MemoryDocs.scan root)
     let root' = JsonObject()
     root'["fingerprint"] <- JsonValue.Create(fingerprint root)
     root'["docs"] <- docs
+    root'["sections"] <- sectionsNode recs
     ensureDirs root
     PathSafety.createDir (indexDir root)
     PathSafety.writeAllText (indexFile root) (root'.ToJsonString())
-    entries.Length, bad.Length
+    { Entries = entries.Length; Skipped = bad.Length; Sections = recs.Length; Reindexed = reindexed; Dropped = dropped }
+
+/// Rebuilds the index from the entry files. Returns (entries indexed, files skipped).
+let reindex (root: string) : int * int =
+    let r = reindexAll root
+    r.Entries, r.Skipped
 
 type Doc = { Entry: Entry; SupersededBy: string; Tf: Map<string, int>; Len: int }
 
-/// The index documents; rebuilds first when the index is missing, unreadable or does not match the entry files.
-let loadIndex (root: string) : Doc list =
+/// The index: entry documents and document-section records. Rebuilds first when the index is missing, unreadable or does
+/// not match the entry files; otherwise the sections are checked against the files by hash and only changed ones are
+/// re-indexed (T022).
+let loadIndexAll (root: string) : Doc list * MemoryDocs.Record list =
     let read () =
         try
             let n = JsonNode.Parse(File.ReadAllText(indexFile root)).AsObject()
             if n["fingerprint"].GetValue<string>() <> fingerprint root then None
             else
-                n["docs"].AsArray()
-                |> Seq.map (fun d ->
-                    let fields = d["fields"].AsObject() |> Seq.map (fun kv -> kv.Key, kv.Value.GetValue<string>()) |> Map.ofSeq
-                    { Entry = { Fields = fields |> Map.remove "superseded_by"; Body = d["body"].GetValue<string>() }
-                      SupersededBy = Map.tryFind "superseded_by" fields |> Option.defaultValue ""
-                      Tf = d["tf"].AsObject() |> Seq.map (fun kv -> kv.Key, kv.Value.GetValue<int>()) |> Map.ofSeq
-                      Len = d["len"].GetValue<int>() })
-                |> Seq.toList
-                |> Some
+                let docs =
+                    n["docs"].AsArray()
+                    |> Seq.map (fun d ->
+                        let fields = d["fields"].AsObject() |> Seq.map (fun kv -> kv.Key, kv.Value.GetValue<string>()) |> Map.ofSeq
+                        { Entry = { Fields = fields |> Map.remove "superseded_by"; Body = d["body"].GetValue<string>() }
+                          SupersededBy = Map.tryFind "superseded_by" fields |> Option.defaultValue ""
+                          Tf = d["tf"].AsObject() |> Seq.map (fun kv -> kv.Key, kv.Value.GetValue<int>()) |> Map.ofSeq
+                          Len = d["len"].GetValue<int>() })
+                    |> Seq.toList
+                let stored = readStoredSections root
+                let recs, reindexed, dropped = MemoryDocs.sync stored (MemoryDocs.scan root)
+                if not reindexed.IsEmpty || dropped > 0 then
+                    n["sections"] <- sectionsNode recs
+                    PathSafety.writeAllText (indexFile root) (n.ToJsonString())
+                Some(docs, recs)
         with _ -> None
     match (if File.Exists(indexFile root) then read () else None) with
-    | Some docs -> docs
+    | Some r -> r
     | None ->
-        reindex root |> ignore
-        (read ()) |> Option.defaultValue []
+        reindexAll root |> ignore
+        (read ()) |> Option.defaultValue ([], [])
+
+/// The entry documents of the index.
+let loadIndex (root: string) : Doc list = fst (loadIndexAll root)
 
 type Hit = { Doc: Doc; Score: float }
 
-/// FR-005. BM25-like: sum over query terms of idf * tf/(tf + 1.2 * len/avgLen). Ties break on id, so the order is stable.
-let private recallWith (scopeOk: Entry -> bool) (root: string) (query: string) (scope: string option) (typ: string option) (all: bool) (limit: int) : Hit list =
-    let docs = loadIndex root
+/// One result of `recall`: an entry (`Indexed` is Some) or a document section (`Heading` is its heading). `Check` lists the
+/// cited files of an entry that changed since its commit (FR-009).
+type Found =
+    { Source: string
+      Path: string
+      Heading: string
+      Score: float
+      Indexed: Doc option
+      Check: string list }
+
+/// FR-005. BM25-like: sum over query terms of idf * tf/(tf + 1.2 * len/avgLen), over entries and (when `withDocs`) document
+/// sections as one corpus. Ties break on authority (spec, plan, ADR > entries > handoffs), then on id or path, so the order
+/// is stable. Document sections are always eligible; scope, type and state filters are about entries, so they drop documents.
+let private recallCore (withDocs: bool) (scopeOk: Entry -> bool) (root: string) (query: string) (scope: string option) (typ: string option) (all: bool) (limit: int) (srcs: string list option) : Found list =
+    let docs, secs0 = loadIndexAll root
+    let secs = if withDocs then secs0 else []
     let terms = tokenize query |> List.distinct
-    let n = float docs.Length
-    let avg = if docs.IsEmpty then 1.0 else max 1.0 (docs |> List.averageBy (fun d -> float d.Len))
-    let df t = docs |> List.sumBy (fun d -> if d.Tf.ContainsKey t then 1 else 0) |> float
-    let eligible d =
+    let lens = (docs |> List.map (fun d -> d.Len)) @ (secs |> List.map (fun s -> s.Len))
+    let n = float lens.Length
+    let avg = if lens.IsEmpty then 1.0 else max 1.0 (lens |> List.averageBy float)
+    let tfs = (docs |> List.map (fun d -> d.Tf)) @ (secs |> List.map (fun s -> s.Tf))
+    let df t = tfs |> List.sumBy (fun m -> if m.ContainsKey t then 1 else 0) |> float
+    let dfs = terms |> List.map (fun t -> t, df t)
+    let scoreOf (tfm: Map<string, int>) (len: int) =
+        dfs
+        |> List.sumBy (fun (t, d) ->
+            match Map.tryFind t tfm with
+            | None -> 0.0
+            | Some tf ->
+                let f = float tf
+                Math.Log(1.0 + (n - d + 0.5) / (d + 0.5)) * f / (f + 1.2 * float len / avg))
+    let wanted s = srcs.IsNone || List.contains s srcs.Value
+    let eligible (d: Doc) =
         (all || (field "state" d.Entry = "accepted" && d.SupersededBy = ""))
         && (scope.IsNone || Some(field "scope" d.Entry) = scope)
         && scopeOk d.Entry
         && (typ.IsNone || Some(field "type" d.Entry) = typ)
-    docs
-    |> List.filter eligible
-    |> List.map (fun d ->
-        let s =
-            terms
-            |> List.sumBy (fun t ->
-                match Map.tryFind t d.Tf with
-                | None -> 0.0
-                | Some tf ->
-                    let f = float tf
-                    Math.Log(1.0 + (n - df t + 0.5) / (df t + 0.5)) * f / (f + 1.2 * float d.Len / avg))
-        { Doc = d; Score = Math.Round(s, 6) })
-    |> List.filter (fun h -> h.Score > 0.0)
-    |> List.sortWith (fun a b ->
-        match compare b.Score a.Score with
-        | 0 -> String.CompareOrdinal(id a.Doc.Entry, id b.Doc.Entry)
-        | c -> c)
-    |> List.truncate limit
+    let fromEntries =
+        if not (wanted "entry") then []
+        else
+            docs
+            |> List.filter eligible
+            |> List.map (fun d -> { Source = "entry"; Path = id d.Entry; Heading = ""; Score = Math.Round(scoreOf d.Tf d.Len, 6); Indexed = Some d; Check = [] })
+    let fromDocs =
+        if scope.IsSome || typ.IsSome then []
+        else
+            secs
+            |> List.filter (fun s -> wanted s.Source)
+            |> List.map (fun s -> { Source = s.Source; Path = s.Path; Heading = s.Heading; Score = Math.Round(scoreOf s.Tf s.Len, 6); Indexed = None; Check = [] })
+    let top =
+        fromEntries @ fromDocs
+        |> List.filter (fun h -> h.Score > 0.0)
+        |> List.sortWith (fun a b ->
+            match compare b.Score a.Score with
+            | 0 ->
+                match compare (MemoryDocs.authority a.Source) (MemoryDocs.authority b.Source) with
+                | 0 ->
+                    match String.CompareOrdinal(a.Path, b.Path) with
+                    | 0 -> String.CompareOrdinal(a.Heading, b.Heading)
+                    | c -> c
+                | c -> c
+            | c -> c)
+        |> List.truncate limit
+    let cache = Collections.Generic.Dictionary<string, string list option>()
+    top
+    |> List.map (fun h ->
+        match h.Indexed with
+        | Some d -> { h with Check = MemoryDocs.checkFiles root cache (field "commit" d.Entry) d.Entry.Body }
+        | None -> h)
+
+let private recallWith (scopeOk: Entry -> bool) (root: string) (query: string) (scope: string option) (typ: string option) (all: bool) (limit: int) : Hit list =
+    recallCore false scopeOk root query scope typ all limit None
+    |> List.choose (fun f -> f.Indexed |> Option.map (fun d -> { Doc = d; Score = f.Score }))
 
 /// No scope resolution: every scope is eligible (what `--all-scopes` asks for).
 let recall (root: string) (query: string) (scope: string option) (typ: string option) (all: bool) (limit: int) : Hit list =
@@ -323,6 +400,12 @@ let scopeEligible (feature: string option) (session: string option) (e: Entry) :
 /// FR-005 with scope resolution (T011).
 let recallResolved (root: string) (feature: string option) (session: string option) (query: string) (scope: string option) (typ: string option) (all: bool) (limit: int) : Hit list =
     recallWith (scopeEligible (currentFeature root feature) session) root query scope typ all limit
+
+/// FR-014/FR-015: recall over entries and documents, optionally limited to some sources. `allScopes` skips scope resolution
+/// for entries. Entry hits carry `Check` (FR-009).
+let recallSources (root: string) (feature: string option) (session: string option) (allScopes: bool) (srcs: string list option) (query: string) (scope: string option) (typ: string option) (all: bool) (limit: int) : Found list =
+    let scopeOk = if allScopes then (fun _ -> true) else scopeEligible (currentFeature root feature) session
+    recallCore true scopeOk root query scope typ all limit srcs
 
 // ---------------------------------------------------------------------------
 // CLI
@@ -490,38 +573,53 @@ let runMemory (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: Te
             | _ -> raise (Usage "usage: agentic-tool memory delete <id> [--force] [--target DIR]")
         | "reindex" :: rest ->
             let opts, _ = parseOpts [ "--target" ] [] rest
-            let n, bad = reindex (projectRoot defaultTarget opts)
-            out.WriteLine($"indexed {n} entries" + (if bad > 0 then $", skipped {bad} unreadable" else ""))
+            let r = reindexAll (projectRoot defaultTarget opts)
+            out.WriteLine(
+                $"indexed {r.Entries} entries"
+                + (if r.Skipped > 0 then $", skipped {r.Skipped} unreadable" else "")
+                + (if r.Sections > 0 || r.Dropped > 0 then $", {r.Sections} document sections ({r.Reindexed.Length} re-indexed, {r.Dropped} dropped)" else ""))
             0
         | _ -> raise (Usage "usage: agentic-tool memory add|list|show|edit|delete|reindex|import ...")
     with Usage m ->
         err.WriteLine $"ERROR {m}"
         1
 
-/// `recall <query> [--scope S] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]`.
+/// `recall <query> [--source S] [--scope S] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]`.
+/// Every hit starts with `[source]`; a document hit is `[spec] path § heading` with the first words of the section, read from
+/// the file now; an entry hit is the entry line, plus `check: files` when a cited file changed since its commit.
 let runRecall (defaultTarget: string) (out: TextWriter) (err: TextWriter) (args: string list) : int =
     try
-        let opts, pos = parseOpts [ "--scope"; "--type"; "--limit"; "--target"; "--feature"; "--session" ] [ "--all"; "--all-scopes" ] args
+        let opts, pos = parseOpts [ "--scope"; "--type"; "--limit"; "--target"; "--feature"; "--session"; "--source" ] [ "--all"; "--all-scopes" ] args
         let query = String.concat " " pos
-        if query.Trim() = "" then raise (Usage "usage: agentic-tool recall <query> [--scope S] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]")
+        if query.Trim() = "" then raise (Usage "usage: agentic-tool recall <query> [--source S] [--scope S] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]")
         let check name allowed =
             match Map.tryFind name opts with
             | Some v when not (List.contains v allowed) -> raise (Usage $"""{name} '{v}' is not valid (use: {String.concat " | " allowed})""")
             | v -> v
         let sc = check "--scope" scopes
         let ty = check "--type" types
+        let src = check "--source" MemoryDocs.sources |> Option.map List.singleton
         let limit =
             match Map.tryFind "--limit" opts with
             | None -> 5
             | Some v -> match Int32.TryParse v with | true, n when n > 0 -> n | _ -> raise (Usage "--limit must be a positive number")
         let root = projectRoot defaultTarget opts
         let hits =
-            if Map.containsKey "--all-scopes" opts then recall root query sc ty (Map.containsKey "--all" opts) limit
-            else recallResolved root (Map.tryFind "--feature" opts) (Map.tryFind "--session" opts) query sc ty (Map.containsKey "--all" opts) limit
+            recallSources root (Map.tryFind "--feature" opts) (Map.tryFind "--session" opts) (Map.containsKey "--all-scopes" opts) src query sc ty (Map.containsKey "--all" opts) limit
         for h in hits do
-            out.WriteLine(describe h.Doc.Entry h.Doc.SupersededBy)
-            out.WriteLine $"  {provenance h.Doc.Entry}"
-            out.WriteLine $"  {h.Doc.Entry.Body.Replace('\n', ' ')}"
+            match h.Indexed with
+            | Some d ->
+                let flag = if h.Check.IsEmpty then "" else $"""  check: {String.concat ", " h.Check}"""
+                out.WriteLine $"[entry] {describe d.Entry d.SupersededBy}{flag}"
+                out.WriteLine $"  {provenance d.Entry}"
+                out.WriteLine $"  {d.Entry.Body.Replace('\n', ' ')}"
+            | None ->
+                out.WriteLine $"[{h.Source}] {h.Path} § {h.Heading}"
+                match MemoryDocs.sectionText root h.Path h.Heading with
+                | Some t when t.Trim() <> "" ->
+                    let flat = Regex.Replace(t, @"\s+", " ")
+                    out.WriteLine $"  {oneLine flat}"
+                | _ -> ()
         out.WriteLine $"{hits.Length} hits"
         0
     with Usage m ->

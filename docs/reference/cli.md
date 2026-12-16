@@ -26,7 +26,7 @@ Same text as the CLI: `agentic-tool help <command>` (or `agentic-tool <command> 
 | [`skills`](#skills) | User skills and vendored upstream skills: add, bind, remove, list, outdated, update. |
 | [`owner`](#owner) | Feature owner: check the feature dossier (dossier.md) against the ids the tool reads from spec.md, tasks.md and memory (spec 017 FR-013, FR-014, FR-016, FR-024). |
 | [`memory`](#memory) | Session memory: entries (add, list, show, edit, delete, reindex) and a read-only chat import dry run. |
-| [`recall`](#recall) | Full-text recall over the memory entries of this project (spec 016); no model is called. |
+| [`recall`](#recall) | Full-text recall over the memory entries and the documents (spec, plan, tasks, glossary, ADR) of this project (spec 016); no model is called. |
 | [`toon`](#toon) | Encode JSON as TOON (compact, token-efficient) for agent context. |
 | [`version`](#version) | Print the catalog version of the installed tool. |
 
@@ -921,22 +921,26 @@ agentic-tool memory import --dry-run --host copilot --target ~/src/shop-api
 
 ## recall
 
-Full-text recall over the memory entries of this project (spec 016); no model is called.
+Full-text recall over the memory entries and the documents (spec, plan, tasks, glossary, ADR) of this project (spec 016); no model is called.
 
 ```text
-agentic-tool recall <query> [--scope project|feature|session] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]
+agentic-tool recall <query> [--source S] [--scope project|feature|session] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]
 ```
 
 | Option | Meaning |
 |--------|---------|
-| `--scope, --type` | only entries of that scope or type (type: decision \| fact \| dead_end \| preference \| open_question) |
+| `--source S` | only hits of that source: spec \| plan \| tasks \| glossary \| adr \| run_handoff \| session_handoff \| entry (the two handoff sources are defined but not indexed yet) |
+| `--scope, --type` | only entries of that scope or type (type: decision \| fact \| dead_end \| preference \| open_question); a document has neither, so these drop document hits |
+| `documents` | specs/*/spec.md, plan.md, tasks.md, the root GLOSSARY.md (skipped when absent) and docs/adr/*.md, split by heading; always eligible. The index keeps the tokens, path, heading and hash of a section, never its text: the text shown is read from the file; a section is re-indexed only when its hash changed |
+| `ties` | equal scores order by authority: spec, plan, ADR, glossary, then tasks, then entries, then handoffs |
+| `check` | an entry with --commit shows `check: files` when a file its body cites (a path like src/Foo.fs) differs between that commit and the working tree; read-only git, never in a directory that is not a git repository |
 | `--limit N` | number of hits (default 5) |
 | `scope rules` | project entries are always eligible; a feature entry only when its scope_ref is the current feature (--feature, else the last segment of feature_directory in <target>/.specify/feature.json); a session entry only when --session is given and equals its scope_ref |
 | `--feature REF, --session REF` | the current feature and session for the scope rules above |
 | `--all-scopes` | skip the scope rules and return entries of every scope (for a human who wants everything) |
 | `--all` | also return proposed, rejected and superseded entries (default: accepted, not superseded) |
 | `--target DIR` | target repository (default: current directory) |
-| `output` | per hit: id, type, scope, state, provenance, body |
+| `output` | per hit, first line starts with [source]. Entry: [entry] id, type, scope, state, provenance, body. Document: [spec] path § heading, then the first words of the section |
 | `index` | derived under .agents/memory/index; rebuilt on its own when missing or older than the entries |
 
 **Examples**
