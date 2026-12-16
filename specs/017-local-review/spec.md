@@ -37,7 +37,7 @@ sequenceDiagram
 - **FR-005**: The human triages each finding: `accept` \| `reject` (reason required) \| `discuss` (a thread, like PR comments). Triage runs locally in the session UI (007) or the CLI.
 - **FR-006**: Accepted findings return to the lane as fix tasks in `br`, carrying the finding id.
 - **FR-007**: Rejected findings with reasons become session-memory entries (016) so the point is not raised again.
-- **FR-008**: The verdict (`approved` \| `changes_requested`) is a file. The lane's review gate (014 FR-054) resumes only on it.
+- **FR-008** (owner, 2026-12-16): The verdict (`approved` \| `changes_requested`) is the human's and is a file, written only by the tool: from the human's verdict in `arv` when it is installed (the pipeline never installs arv's own hooks), or from `agentic-tool review verdict` otherwise. The lane's review gate (014 FR-054) resumes only on it.
 - **FR-009**: Re-review covers only the delta since the last verdict.
 
 **Feature owner and feature reviewer** (owner, 2026-12-16)
@@ -54,12 +54,13 @@ flowchart LR
   KC -->|"unknown"| ASK["Recall, then ask the human"]
   ASK --> DO
   KC -->|"complete"| AS["Owner assessment at each gate"]
-  RV["Feature reviewer verdict (FR-008)"] --> G
+  RV["Feature reviewer findings"] --> G
+  HV["Human verdict in arv or CLI (FR-008)"] --> G
   AS --> G["Gate: the human decides"]
   CH["Spec, plan or tasks changed"] -->|"dossier stale"| KC
 ```
 
-- **FR-010**: Two roles assess a feature independently of the implementer. The **feature reviewer** is the reviewer of FR-001 to FR-009 (role `review`, 014 FR-054): it judges the change itself. The **feature owner** (new role `owner` in the role registry, tier `strong`, 014 FR-088) judges whether the result is what was asked. Each works in its own run and sees neither the implementer's reasoning nor the other's.
+- **FR-010**: Two roles assess a feature independently of the implementer. The **feature reviewer** is the reviewer of FR-001 to FR-009 (role `review`, 014 FR-054): it judges the change itself and writes findings; it does not give the verdict of FR-008, which is the human's (owner, 2026-12-16). The **feature owner** (new role `owner` in the role registry, tier `strong`, 014 FR-088) judges whether the result is what was asked. Each works in its own run and sees neither the implementer's reasoning nor the other's.
 - **FR-011**: Independence is enforced by the tool: an assessment or verdict MUST be refused when it is written by the run that produced the thing it assesses (the spec, the plan, the tasks or the code). For one feature the implement, review and owner roles are therefore never the same run.
 - **FR-012**: The feature owner is assigned when the lane is confirmed, before the first step, and stays for the whole feature. Continuity is the dossier of FR-013, not chat history: every owner run starts from the dossier.
 - **FR-013**: The feature owner writes and keeps a **feature dossier**, one file in the feature directory (FR-024). It holds: the request in the human's words; the goal and what is out of scope; every requirement and acceptance scenario of the spec by id, each with one line in the owner's own words; the decisions and preferences in scope (016 entries, by id); the prior-work verdicts (016 FR-018); the open questions; the risks. It refers to documents by path and section and stays within the artifact budget (014 FR-045).
@@ -67,7 +68,7 @@ flowchart LR
 - **FR-015**: For every `unknown` the feature owner recalls first (016 FR-007) and then asks the human; the answer is recorded as an entry and the dossier is updated. An assessment is refused while an `unknown` is open, unless the human marked it "accepted as unknown" with a reason.
 - **FR-016**: The dossier records the content hash of the spec, the plan and the tasks it was built from. When one of them changes, the dossier is `stale`: the knowledge check runs again for the changed sections before the next assessment, and an assessment based on a stale dossier is refused.
 - **FR-017**: At each human gate of the lane (spec, plan, tasks, final) the feature owner writes an **assessment**: for every acceptance scenario `met` | `not met` | `not verifiable yet`, each with evidence (path, test name or `file:line`); and scope drift in both directions (asked but absent, present but not asked). At the final gate it also reads the feature reviewer's verdict.
-- **FR-018**: The human stays the one who decides. The owner assessment and the reviewer verdict are shown at the gate as recommendations; the gate resumes only on the human's answer (and, for review, the verdict file of FR-008). When the owner reports `not met` for any acceptance scenario, `approve` requires a reason from the human, recorded as a `decision` entry.
+- **FR-018**: The human stays the one who decides. The owner assessment and the reviewer's findings are shown at the gate as recommendations; the gate resumes only on the human's answer (and, for review, the verdict file of FR-008). When the owner reports `not met` for any acceptance scenario, `approve` requires a reason from the human, recorded as a `decision` entry.
 - **FR-019**: When the feature owner and the feature reviewer disagree, the gate shows both positions side by side. Neither agent resolves the disagreement.
 - **FR-020**: The feature owner only reads. Its runs can write the dossier and its own assessments and nothing else: not the spec, the plan, the tasks or the code. A change it wants is a finding for the human, handled like a review finding (FR-005, FR-006).
 - **FR-021**: Metrics feed the 014 report: knowledge-check refusals, unknowns found, questions asked of the human, scenarios reported `not met`, human overrides.
