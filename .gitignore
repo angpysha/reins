@@ -89,3 +89,4 @@ _code_agent/
 .specify/workflows/.cache/
 .specify/presets/.cache/
 .agents/codesearch-install-report.json
+.agents/tools.status.json

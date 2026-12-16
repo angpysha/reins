@@ -364,6 +364,7 @@ let commands: CommandHelp list =
         Summary = "Session memory: entries (add, list, show, edit, delete, reindex) and a read-only chat import dry run."
         Usage =
           [ "agentic-tool memory add --type T --body TEXT [--scope S] [--scope-ref R] [--state S] [--origin O] [--author A] [--supersedes ID] [--session X] [--run X] [--commit X] [--target DIR]"
+            "agentic-tool memory add --session-handoff --session ID --file PATH [--commit SHA] [--cap N] [--target DIR]"
             "agentic-tool memory list [--scope S] [--type T] [--state S] [--target DIR]"
             "agentic-tool memory show <id> [--target DIR]"
             "agentic-tool memory delete <id> [--force] [--target DIR]"
@@ -376,6 +377,8 @@ let commands: CommandHelp list =
             "body", "one or two sentences, at most 400 characters; a sentence ends at . ! or ? followed by a space and a capital letter or digit, so dots in paths, file names and versions do not count"
             "location", "in a linked git worktree the memory is the main checkout's .agents/memory/, shared by all worktrees of the project; otherwise <target>/.agents/memory/. apply and update add .agents/memory/ to .gitignore"
             "delete", "an entry that another entry names in its supersedes is refused (the message names the other entry); --force deletes it and removes that reference. Deleting the superseding entry is allowed and clears the superseded mark"
+            "--session-handoff", "the orchestrator writes typed entries at checkpoint and at session end from a JSON file ({\"memory\": [{type, body, scope, scope_ref?}]} or a bare array); each item is validated like memory add, one invalid item refuses the file and nothing is written; entries are origin handoff, author agent, state accepted; the same item twice is one entry; at most 10 per session (--cap N), the rest is dropped and counted"
+            "run handoff", "a run handoff may carry an optional memory[] with the same items; step done validates every item (an invalid one refuses the handoff and names it) and writes the entries only when it accepts, keyed by run key and item index so a retry never duplicates; the cap per session is memory.session_cap in pipeline.manifest.json (default 10), extra items are dropped and counted in the step done output"
             "--supersedes ID", "keeps the old entry and marks it superseded_by; superseded entries are not recalled"
             "import --dry-run", "list the chat transcripts of this project per host with human and agent turn counts, skipped records and format mismatches, then a total; no model is called and no host file is changed. Without --dry-run: exit 1 (not implemented yet)"
             "--host H", "claude (~/.claude/projects) | copilot (Copilot CLI ~/.copilot/session-state and VS Code chat sessions); default: both"

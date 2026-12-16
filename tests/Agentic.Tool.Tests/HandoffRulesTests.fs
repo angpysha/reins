@@ -199,3 +199,21 @@ let ``E1 an artifact outside the project is refused before it is read`` () =
     Assert.Contains(v.Reasons, fun r -> r.StartsWith("invalid_field: artifacts: /etc/passwd"))
     let h2 = valid.Replace("\"src/auth/refresh.ts\"", "\"a\\nb\"")
     Assert.Contains((check h2 card exists 1200 []).Reasons, fun r -> r = "invalid_field: artifacts: a b (control character)")
+
+// Spec 016 T013: the optional typed `memory[]` field.
+[<Fact>]
+let ``handoff without memory is unchanged and with a valid memory item is accepted`` () =
+    Assert.Empty((check valid card exists 1200 [ "src/auth/refresh.ts" ]).Reasons)
+    let withMem =
+        valid.Replace("\"outputs\"", "\"memory\": [{\"type\":\"decision\",\"body\":\"Use tokens.\",\"scope\":\"project\"}], \"outputs\"")
+    Assert.Empty((check withMem card exists 1200 [ "src/auth/refresh.ts" ]).Reasons)
+
+[<Fact>]
+let ``malformed memory item is refused and named`` () =
+    let bad = valid.Replace("\"outputs\"", "\"memory\": [{\"type\":\"decision\",\"body\":\"ok.\",\"scope\":\"project\"}, {\"type\":\"fact\",\"scope\":\"project\"}], \"outputs\"")
+    let v = check bad card exists 1200 [ "src/auth/refresh.ts" ]
+    Assert.Contains(v.Reasons, fun r -> r.StartsWith "invalid_field: memory[1]: body")
+    let notArr = valid.Replace("\"outputs\"", "\"memory\": \"x\", \"outputs\"")
+    Assert.Contains(((check notArr card exists 1200 [ "src/auth/refresh.ts" ]).Reasons), fun r -> r.StartsWith "invalid_field: memory:")
+    let extra = valid.Replace("\"outputs\"", "\"memory\": [{\"type\":\"fact\",\"body\":\"b.\",\"scope\":\"project\",\"x\":1}], \"outputs\"")
+    Assert.Contains(((check extra card exists 1200 [ "src/auth/refresh.ts" ]).Reasons), fun r -> r.Contains "unknown key")
