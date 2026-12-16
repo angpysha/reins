@@ -688,7 +688,7 @@ let private mainWith (argv: string array) : int =
                 printfn "unknown"
             0
         | command :: _ ->
-            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | secrets | memory | toon | version)"
+            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | secrets | owner | memory | recall | toon | version)"
     with
     | PathSafety.UnsafePath msg -> fail msg
     | :? ArgumentException as ex -> fail ex.Message

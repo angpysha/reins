@@ -9,7 +9,7 @@ $proj = Join-Path $root 'src/Agentic.Tool/Agentic.Tool.fsproj'
 dotnet build $proj -v q | Out-Null
 function Invoke-Tool { param([string[]]$ToolArgs) dotnet run --no-build --project $proj -- @ToolArgs }
 
-$commands = @('install', 'update', 'recommend', 'apply', 'sync', 'verify', 'dashboard', 'speckit-packages', 'lanes', 'tools', 'checkpoint', 'runs', 'step', 'hook', 'workspace', 'secrets', 'skills', 'memory', 'toon', 'version')
+$commands = @('install', 'update', 'recommend', 'apply', 'sync', 'verify', 'dashboard', 'speckit-packages', 'lanes', 'tools', 'checkpoint', 'runs', 'step', 'hook', 'workspace', 'secrets', 'skills', 'owner', 'memory', 'recall', 'toon', 'version')
 $sb = [Text.StringBuilder]::new()
 [void]$sb.AppendLine('# agentic-tool command reference')
 [void]$sb.AppendLine()

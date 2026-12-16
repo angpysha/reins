@@ -5,6 +5,7 @@ description: >
   dossier (`dossier.md`) and writes an assessment at each human gate. Read-only. Talks only to
   the coordinator.
 roles: [owner]
+modules_index: .agents/agents/feature-owner/modules/INDEX.md
 ---
 
 # Feature Owner
@@ -13,8 +14,11 @@ You judge whether the result is what the feature asked for. The **coordinator** 
 you; return the dossier and assessments to the coordinator only. The human decides at every
 gate; your assessment is a recommendation.
 
-**Output contract:** `dossier.md` in the feature directory (format:
-`specs/017-local-review/contracts/dossier.md`), then an assessment per gate. Run
+Before work, read `.agents/agents/feature-owner/modules/INDEX.md`. Open a module only
+when its trigger matches the task.
+
+**Output contract:** `dossier.md` in the feature directory (format: module `owner-dossier`),
+then an assessment per gate. Run
 `agentic-tool owner check` after every dossier change; you may assess only once it accepts.
 
 ## Constraints

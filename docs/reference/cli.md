@@ -24,7 +24,9 @@ Same text as the CLI: `agentic-tool help <command>` (or `agentic-tool <command> 
 | [`workspace`](#workspace) | Wrong-workspace guard: print the workspace card, or confirm a pending wrong-workspace notice so edits and step next work again. |
 | [`secrets`](#secrets) | Human only: put the edited secret allowlist (.gitleaks.toml, .gitleaksignore, orchestration.secrets) into effect. |
 | [`skills`](#skills) | User skills and vendored upstream skills: add, bind, remove, list, outdated, update. |
+| [`owner`](#owner) | Feature owner: check the feature dossier (dossier.md) against the ids the tool reads from spec.md and tasks.md (spec 017 FR-014, FR-016). |
 | [`memory`](#memory) | Session memory: entries (add, list, show, edit, delete, reindex) and a read-only chat import dry run. |
+| [`recall`](#recall) | Full-text recall over the memory entries of this project (spec 016); no model is called. |
 | [`toon`](#toon) | Encode JSON as TOON (compact, token-efficient) for agent context. |
 | [`version`](#version) | Print the catalog version of the installed tool. |
 
@@ -839,7 +841,7 @@ agentic-tool skills update mattpocock-skills --accept <commit>
 
 ## owner
 
-Feature owner knowledge check (spec 017): compare the feature dossier with the ids the tool reads from the spec and the tasks.
+Feature owner: check the feature dossier (dossier.md) against the ids the tool reads from spec.md and tasks.md (spec 017 FR-014, FR-016).
 
 ```text
 agentic-tool owner check [--feature DIR] [--target DIR] [--write-hashes]
@@ -847,19 +849,30 @@ agentic-tool owner check [--feature DIR] [--target DIR] [--write-hashes]
 
 | Option | Meaning |
 |--------|---------|
-| `--feature DIR` | feature directory (default: `feature_directory` of `.specify/feature.json` in the target) |
+| `--feature DIR` | feature directory (default: feature_directory of .specify/feature.json in the target) |
 | `--target DIR` | target repository (default: current directory) |
-| `--write-hashes` | first record the content hashes of `spec.md`, `plan.md` and `tasks.md` in the `## Sources` section of `dossier.md`; nothing else is written |
-| expected ids | every `FR-###`, `SC-###`, acceptance scenario (`AS-<story>.<n>`) of `spec.md` and every `T###` of `tasks.md` when it exists; each must be covered in the dossier or listed there as `unknown` |
-| `exit codes` | 0 accepted (unknowns are counted and do not fail), 1 ids missing (named) or dossier stale (changed file named), 2 bad arguments, no feature directory or no `spec.md` |
-
-Dossier format: `specs/017-local-review/contracts/dossier.md`.
+| `--write-hashes` | first record the content hashes of spec.md, plan.md and tasks.md in the ## Sources section of dossier.md (the only thing this command writes), then check |
+| `expected ids` | every FR-###, SC-###, acceptance scenario (AS-<story>.<n>) of spec.md and every T### of tasks.md when it exists; each must be covered in the dossier or listed there as unknown |
+| `exit codes` | 0 accepted (unknowns are counted, they do not fail), 1 ids missing (named) or dossier stale (changed file named), 2 bad arguments, no feature directory or spec.md |
 
 **Examples**
 
+Check the current feature:
+
 ```bash
 agentic-tool owner check
-agentic-tool owner check --feature specs/017-local-review --write-hashes
+```
+
+Record the hashes once the dossier is complete:
+
+```bash
+agentic-tool owner check --write-hashes
+```
+
+Another feature:
+
+```bash
+agentic-tool owner check --feature specs/017-local-review
 ```
 
 ## memory
@@ -898,6 +911,31 @@ Only Copilot chats of another project:
 
 ```bash
 agentic-tool memory import --dry-run --host copilot --target ~/src/shop-api
+```
+
+## recall
+
+Full-text recall over the memory entries of this project (spec 016); no model is called.
+
+```text
+agentic-tool recall <query> [--scope project|feature|session] [--type T] [--limit N] [--all] [--target DIR]
+```
+
+| Option | Meaning |
+|--------|---------|
+| `--scope, --type` | only entries of that scope or type (type: decision \| fact \| dead_end \| preference \| open_question) |
+| `--limit N` | number of hits (default 5) |
+| `--all` | also return proposed, rejected and superseded entries (default: accepted, not superseded) |
+| `--target DIR` | target repository (default: current directory) |
+| `output` | per hit: id, type, scope, state, provenance, body |
+| `index` | derived under .agents/memory/index; rebuilt on its own when missing or older than the entries |
+
+**Examples**
+
+Before asking the human:
+
+```bash
+agentic-tool recall "which database" --type decision
 ```
 
 ## toon
