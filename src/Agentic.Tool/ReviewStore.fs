@@ -461,3 +461,102 @@ let addFinding (project: string) (session: string) (round: int) (now: DateTime) 
             writeRound project session { r with Findings = r.Findings @ [ f ] }
             Ok f
         | reasons -> Error reasons
+
+// ---------------------------------------------------------------------------
+// Verdict (spec 017 FR-008, SC-003; tasks T019, T036)
+// ---------------------------------------------------------------------------
+
+/// The human's verdict of one round, stored as `round-<n>/verdict.json`. Written only by the tool: from arv's verdict
+/// (source `arv`) or by `review verdict approved|changes_requested` (source `cli`). Once per round.
+type VerdictRecord =
+    { Verdict: string // approved | changes_requested
+      Source: string // arv | cli
+      ReviewId: string
+      Round: int
+      ArvReview: string option
+      ArvRound: int option
+      /// The commit the work tree was at when the verdict was recorded; a re-review diffs from here (FR-009).
+      Head: string
+      At: string }
+
+let verdictValues = [ "approved"; "changes_requested" ]
+
+let verdictPath (project: string) (session: string) (round: int) : string = Path.Combine(roundDir project session round, "verdict.json")
+
+let private verdictToJson (v: VerdictRecord) : JsonObject =
+    let o = JsonObject()
+    o["verdict"] <- JsonValue.Create v.Verdict
+    o["source"] <- JsonValue.Create v.Source
+    o["review_id"] <- JsonValue.Create v.ReviewId
+    o["round"] <- JsonValue.Create v.Round
+    o["arv_review"] <- (match v.ArvReview with Some a -> JsonValue.Create a :> JsonNode | None -> null)
+    o["arv_round"] <- (match v.ArvRound with Some a -> JsonValue.Create a :> JsonNode | None -> null)
+    o["head"] <- JsonValue.Create v.Head
+    o["at"] <- JsonValue.Create v.At
+    o
+
+/// The verdict of a round. None: no file, or a file that is not a valid verdict (it never counts as one).
+let readVerdict (project: string) (session: string) (round: int) : VerdictRecord option =
+    let path = verdictPath project session round
+    if not (File.Exists path) then
+        None
+    else
+        try
+            match JsonNode.Parse(File.ReadAllText path) with
+            | :? JsonObject as o when List.contains (str o "verdict") verdictValues ->
+                Some
+                    { Verdict = str o "verdict"
+                      Source = str o "source"
+                      ReviewId = str o "review_id"
+                      Round = int' o "round"
+                      ArvReview = (match str o "arv_review" with "" -> None | s -> Some s)
+                      ArvRound = (match int' o "arv_round" with 0 -> None | n -> Some n)
+                      Head = str o "head"
+                      At = str o "at" }
+            | _ -> None
+        with _ -> None
+
+/// Store the verdict of a round. Refused when the round has no state, or already has a verdict file (once per round,
+/// FR-008); the file is created exclusively, so two writers cannot both succeed.
+let writeVerdict (project: string) (session: string) (v: VerdictRecord) : Result<unit, string> =
+    if not (List.contains v.Verdict verdictValues) then
+        Error $"verdict must be approved or changes_requested, got '{v.Verdict}'"
+    elif not (File.Exists(roundPath project session v.Round)) then
+        Error $"no review round {v.Round} for session '{session}' (run: agentic-tool review open {session})"
+    else
+        let path = verdictPath project session v.Round
+        if File.Exists path then
+            Error $"round {v.Round} already has a verdict ({path}); a verdict is given once per round. Open a new round with: agentic-tool review open {session}"
+        else
+            try
+                use fs = PathSafety.SafeFile.CreateNewForWrite path
+                let bytes = Text.UTF8Encoding(false).GetBytes((verdictToJson v).ToJsonString(PipelineHome.jsonOptions) + "\n")
+                fs.Write(bytes, 0, bytes.Length)
+                Ok()
+            with
+            | :? IOException when File.Exists path -> Error $"round {v.Round} already has a verdict; a verdict is given once per round"
+            | ex -> Error $"verdict file could not be written: {ex.Message}"
+
+/// The newest round with its verdict (None when the round has none yet).
+let latestVerdict (project: string) (session: string) : (Round * VerdictRecord option) option =
+    match latestRound project session with
+    | Ok r -> Some(r, readVerdict project session r.Round)
+    | Error _ -> None
+
+/// The commit HEAD of the project, or None when git cannot tell.
+let headCommit (project: string) : string option =
+    match Tools.resolveExecutable "git" with
+    | None -> None
+    | Some exe ->
+        match Tools.runArgvStdout exe [ "rev-parse"; "--verify"; "--quiet"; "HEAD^{commit}" ] project 30_000 with
+        | Some 0, out when out.Trim() <> "" -> Some(out.Trim())
+        | _ -> None
+
+/// The verdict a re-review starts from: the head recorded by the last `changes_requested` verdict of the session
+/// (FR-009). None when the newest round with a verdict was approved, or no round has one.
+let lastChangesRequestedHead (project: string) (session: string) : string option =
+    rounds project session
+    |> List.rev
+    |> List.tryPick (fun n -> readVerdict project session n)
+    |> Option.filter (fun v -> v.Verdict = "changes_requested" && v.Head <> "")
+    |> Option.map (fun v -> v.Head)

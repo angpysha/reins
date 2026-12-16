@@ -252,6 +252,29 @@ rules:
     enforcement: instruction
     gap: "the tool cannot tell a human from an agent, so `review triage` runs for whoever calls it; the rule is the text of the review-findings skill and the reviewer card"
     enforced_by: ["core/skills/review-findings/SKILL.md (text)"]
+  - id: review-gate-needs-verdict-file
+    rule: "FR-008: a lane's review gate (short, fast, full) passes only when the tool wrote an approved verdict.json for the newest review round; a lane that declares a review gate must read that file"
+    source: "spec 017 FR-008, SC-003"
+    enforcement: full
+    enforced_by: ["agentic-tool step done (refuses approve without an approved verdict.json)", "verify:V9 (a review gate declares verdict_file: review, at the top level; short, fast and full have one, spike and micro none)"]
+  - id: review-verdict-by-human
+    rule: "The review verdict is the human's: arv's verdict or `agentic-tool review verdict`, once per round, written to verdict.json only by the tool; nobody self-approves"
+    source: "spec 017 FR-008, FR-018, T019, T036"
+    enforcement: partial
+    gap: "the tool cannot tell a human from an agent: an agent can run `agentic-tool review verdict`, and can post a verdict through arv's local REST API (POST /api/reviews/{id}/rounds/{n}/verdict), which `arv wait` then reports; arv's MCP has no approve tool. The gate still needs the human's own answer in the chat"
+    enforced_by: ["agentic-tool review verdict (writes verdict.json once per round, refuses a second)", "agentic-tool step done (the gate answer is the human's, gate ledger)"]
+  - id: arv-no-init-no-hooks
+    rule: "The pipeline never runs `arv init`, never installs arv's hooks and never reads .arv/arv.db; arv is called only with argument lists: submit, wait, show"
+    source: "spec 017 T036"
+    enforcement: partial
+    gap: "ReviewArv.fs refuses any other arv subcommand, but the tool cannot stop a human or an agent from running `arv init` by hand"
+    enforced_by: ["agentic-tool review submit / review verdict (call arv only through ReviewArv, which allows submit, wait and show)"]
+  - id: must-verify-not-in-reviewer-package
+    rule: "The must-verify list goes to the human only; the AI reviewer's package never holds it"
+    source: "spec 017 T037"
+    enforcement: partial
+    gap: "the package builder reads only evidence and map_slice of the implement handoff, but the reviewer's chat can still read the handoff file in the repository (see reviewer-package-only)"
+    enforced_by: ["agentic-tool review open (the package never reads outputs.must_verify)", "core/skills/review-request/SKILL.md (text)"]
   - id: br-not-bd
     rule: "The beads tracker is driven with `br` only, never the legacy `bd`"
     source: "rules/beads.mdc"

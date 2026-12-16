@@ -469,6 +469,15 @@ let checkWith
         | Some out ->
             for key in out |> Seq.map (fun kv -> kv.Key) |> List.ofSeq do
                 if List.contains key reservedOutputNames then reasons.Add(sprintf "reserved_output: %s" (oneLine key))
+            // Spec 017 T037: the optional must-verify list of the human review: an array of non-empty strings.
+            match out["must_verify"] with
+            | null -> ()
+            | :? JsonArray as a ->
+                for (i, n) in a |> Seq.indexed do
+                    match n with
+                    | :? JsonValue as v when (match v.TryGetValue<string>() with | true, s -> s.Trim() <> "" | _ -> false) -> ()
+                    | _ -> reasons.Add(sprintf "invalid_output: must_verify[%d] is not a non-empty string" i)
+            | _ -> reasons.Add "invalid_output: must_verify is not an array"
         | None -> ()
 
     let filesCheck, outside = outOfSetFiles card.DeclaredFiles changed

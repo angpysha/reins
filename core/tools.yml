@@ -177,3 +177,18 @@ tools:
       windows-x64: "npm install -g @teknologika/mcp-codebase-search"
       linux-x64: "npm install -g @teknologika/mcp-codebase-search"
       macos-arm64: "npm install -g @teknologika/mcp-codebase-search"
+
+  # Human review surface (spec 017 T036, decided 2026-12-16). Optional: without arv the human gives the review
+  # verdict with `agentic-tool review verdict`. The pipeline calls only `arv submit`, `arv wait` and `arv show`; it
+  # never runs `arv init` and never installs arv's hooks (they gate every commit of the repository). Verified arv
+  # 0.1.0 on macOS only; the other platforms are listed unverified, an absent arv is not an error for an optional tool.
+  - id: arv
+    kind: review-cli
+    need: { default: optional }
+    platforms: [windows-x64, linux-x64, macos-arm64]
+    version: { argv: [arv, --version], regex: '(\d+\.\d+\.\d+)' }
+    probe: { argv: [arv, --help], expect_exit: 0 }
+    fix:
+      windows-x64: "Install arv from its own repository (agentic-prs); optional, the verdict can be given with `agentic-tool review verdict`"
+      linux-x64: "Install arv from its own repository (agentic-prs); optional, the verdict can be given with `agentic-tool review verdict`"
+      macos-arm64: "Install arv from its own repository (agentic-prs) so that `arv` is on PATH; optional, the verdict can be given with `agentic-tool review verdict`"

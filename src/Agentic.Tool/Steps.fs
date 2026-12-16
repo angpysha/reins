@@ -1389,7 +1389,9 @@ type GateInfo =
     { Message: string
       Options: string list
       VerdictInput: string option
-      ShowFile: string option }
+      ShowFile: string option
+      /// `review`: the gate resumes on approve only with an `approved` verdict file of the review round (spec 017 FR-008).
+      VerdictFile: string option }
 
 /// A `gate` step's fields from the run's persisted `workflow.yml` (research E7: the CLI JSON omits `show_file`).
 let gateInfo (workflow: YamlMappingNode) (stepId: string) : GateInfo option =
@@ -1402,7 +1404,8 @@ let gateInfo (workflow: YamlMappingNode) (stepId: string) : GateInfo option =
                 | Some s -> s.Children |> Seq.map Lanes.scalarText |> Seq.filter (fun x -> x <> "") |> Seq.toList
                 | None -> []
               VerdictInput = Lanes.tryScalar step "verdict_input"
-              ShowFile = Lanes.tryScalar step "show_file" }
+              ShowFile = Lanes.tryScalar step "show_file"
+              VerdictFile = Lanes.tryScalar step "verdict_file" }
     | _ -> None
 
 /// Gate steps the engine is paused at; the current step as a fallback when it is a gate in the workflow.
@@ -1450,6 +1453,7 @@ let gateCard (key: string) (stepId: string) (runId: string) (session: string) (w
     gate["options"] <- strArray g.Options
     gate["verdict_input"] <- opt g.VerdictInput
     gate["show_file"] <- opt g.ShowFile
+    gate["verdict_file"] <- opt g.VerdictFile
     // D4: what the human types in the chat to answer (the hook records it on Claude Code).
     gate["reply"] <- JsonValue.Create("Reply with one of: " + String.Join(" | ", g.Options))
     o["gate"] <- gate
@@ -1458,7 +1462,7 @@ let gateCard (key: string) (stepId: string) (runId: string) (session: string) (w
 let gateOfCard (card: JsonObject) : GateInfo option =
     match jstr card "kind", jobj card "gate" with
     | Some "gate", Some g ->
-        Some { Message = defaultArg (jstr g "message") ""; Options = jstrList g "options"; VerdictInput = jstr g "verdict_input"; ShowFile = jstr g "show_file" }
+        Some { Message = defaultArg (jstr g "message") ""; Options = jstrList g "options"; VerdictInput = jstr g "verdict_input"; ShowFile = jstr g "show_file"; VerdictFile = jstr g "verdict_file" }
     | _ -> None
 
 // ---------------------------------------------------------------------------
@@ -2758,6 +2762,13 @@ let private prepareGateCard (ctx: Context) (stepId: string) : Result<Prepared, s
     match ctx.Workflow |> Option.bind (fun wf -> gateInfo wf stepId) with
     | None -> Error $"gate step '{stepId}' is not in the run's persisted workflow.yml"
     | Some g ->
+        // A review gate shows the state of the review (verdict file, must-verify summary), read again at every `step next`.
+        let g =
+            match g.VerdictFile with
+            | Some _ ->
+                let arv = (Tools.resolveExecutable "arv").IsSome
+                { g with Message = g.Message + "\n\n" + ReviewRequest.gateText ctx.Project ctx.Session ctx.WorkflowId arv }
+            | None -> g
         let card = gateCard key stepId ctx.Engine.RunId ctx.Session ctx.WorkflowId g
         let issued = { Key = key; Agent = "human"; Model = None }
         let cardPath = Path.Combine(Runs.runDir ctx.SessionDir key, "card.json")
@@ -3420,6 +3431,23 @@ let private withExtra (r: Runs.Run) (fields: (string * JsonNode | null) list) : 
     for (k, v) in fields do extra[k] <- v
     { r with Extra = extra }
 
+/// Spec 017 FR-008, SC-003: why a review gate (`verdict_file: review`) cannot pass now, or None. Only an `approved`
+/// verdict file of the newest review round lets the gate pass; the tool writes that file, never the agent's handoff.
+let reviewGateRefusal (project: string) (session: string) (key: string) : string option =
+    match ReviewStore.latestVerdict project session with
+    | None ->
+        Some $"review gate '{key}': no review round and no verdict file for session '{session}', so it cannot pass (run: agentic-tool review open {session}, then the human gives the verdict: agentic-tool review verdict {session} approved|changes_requested)"
+    | Some(r, None) ->
+        Some $"review gate '{key}': round {r.Round} has no verdict file, so it cannot pass (the human gives the verdict: agentic-tool review verdict {session} approved|changes_requested, or --arv)"
+    | Some(r, Some v) when v.Verdict <> "approved" ->
+        Some $"review gate '{key}': the verdict of round {r.Round} is {v.Verdict}, so approve is refused; make the changes and open a new round (agentic-tool review open {session}), or answer reject"
+    | Some _ -> None
+
+/// What `step done` asks of a gate answer: a review gate (`verdict_file`) with no recorded answer yet, answered with
+/// anything but `reject`, needs the approved verdict file. None for any other gate or answer.
+let reviewGateVerdictRefusal (g: GateInfo) (recorded: string option) (answer: string) (project: string) (session: string) (key: string) : string option =
+    if recorded.IsNone && g.VerdictFile.IsSome && answer <> "reject" then reviewGateRefusal project session key else None
+
 /// A gate already answered with a different verdict: the refusal text naming the recorded one. The same
 /// verdict again stays idempotent (None).
 let gateAnsweredDifferently (key: string) (recorded: string option) (verdict: string option) : string option =
@@ -3697,6 +3725,9 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
         | _, Some _, Some _ when lock.IsSome && not atGate ->
             refused $"gate '{key}': the engine is not paused at gate '{gateId}' (run: agentic-tool step next {opts.Session})"
         | _, Some _, Some _ when (ledgerRefusal gateId).IsSome -> refused (ledgerRefusal gateId).Value
+        // Spec 017 FR-008, SC-003: a review gate passes (any option but reject) only on an approved verdict file.
+        | _, Some v, Some _ when (reviewGateVerdictRefusal g recorded v project opts.Session key).IsSome ->
+            refused (reviewGateVerdictRefusal g recorded v project opts.Session key).Value
         // P2 (X1): a hook removed mid-run: no verdict is taken until it is back.
         | _, Some _, Some _ when recorded.IsNone && lock |> Option.exists (fun l -> l.Attest = RunGuard.attestHook) && (hooksRefusal project "claude").IsSome ->
             guardEvent sdir now "verdict_unattested" [ "engine_run_id", runId; "gate", gateId; "reason", "hooks missing" ]

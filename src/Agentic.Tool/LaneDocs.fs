@@ -23,6 +23,8 @@ type Step =
       Command: string option
       Options: string list
       OnReject: string option
+      /// `review`: a review gate (spec 017), passed only with the tool's verdict file.
+      VerdictFile: string option
       Condition: string option
       Items: string option
       MaxConcurrency: string option
@@ -50,6 +52,7 @@ let rec private parseStep (m: YamlMappingNode) : Step =
         | Some s -> s.Children |> Seq.map scalarText |> Seq.toList
         | None -> []
       OnReject = tryScalar m "on_reject"
+      VerdictFile = tryScalar m "verdict_file"
       Condition = tryScalar m "condition"
       Items = tryScalar m "items"
       MaxConcurrency = tryScalar m "max_concurrency"
@@ -261,9 +264,10 @@ let renderStepTable (steps: Step list) : string =
             let gate =
                 if s.Type = "gate" then
                     let opts = String.Join(" / ", s.Options)
+                    let review = if s.VerdictFile.IsSome then "; needs an approved review verdict file" else ""
                     match s.OnReject with
-                    | Some r -> $"{opts} (reject: {r})"
-                    | None -> opts
+                    | Some r -> $"{opts} (reject: {r}){review}"
+                    | None -> opts + review
                 else ""
             let cond =
                 let expr = s.Condition |> Option.map simplifyExpr

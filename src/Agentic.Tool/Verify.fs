@@ -355,6 +355,25 @@ let private gateEngineProblems (nodes: YamlMappingNode list) : string list =
 let finalGateOf (root: YamlMappingNode) : (int * YamlMappingNode) option =
     topSteps root |> List.indexed |> List.filter (fun (_, m) -> kindOf m = "gate") |> List.tryLast
 
+/// Spec 017 FR-008, SC-003 (pure): a review gate is a gate with id `review-code` or a `verdict_file`. It must declare
+/// `verdict_file: review` (so `step done` reads the verdict file and refuses without it) and sit at the top level of the
+/// lane, where no `if` can skip it.
+let reviewGateProblems (root: YamlMappingNode) : string list =
+    let top = topSteps root |> List.map idOf |> Set.ofList
+    [ for m in nodesIn (topSteps root) |> List.filter (fun m -> kindOf m = "gate") do
+          let gid = idOf m
+          let vf = tryScalar m "verdict_file"
+          if gid = "review-code" || vf.IsSome then
+              if vf <> Some "review" then
+                  let shown = defaultArg vf ""
+                  yield $"review gate '{gid}' does not read the verdict file: it declares verdict_file '{shown}', not 'review'; a lane cannot pass its review gate without the tool's verdict.json (spec 017 FR-008, SC-003)"
+              if not (top.Contains gid) then
+                  yield $"review gate '{gid}' is inside an if, loop or fan-out; the review gate is a top-level step so it cannot be skipped" ]
+
+/// The lanes of the catalog that carry the review gate (spec 017, decided 2026-12-16); `spike` and `micro` do not.
+let reviewGateLanes = [ "pipeline-short"; "pipeline-fast"; "pipeline-full" ]
+let noReviewGateLanes = [ "pipeline-spike"; "pipeline-micro" ]
+
 /// I3 (pure, FR-023 "no push before final approval"), the positive lane invariants:
 ///   - every step with a role is `type: agent`, the role spelled exactly as in the vocabulary; every agent step has a
 ///     role; `command: speckit.implement` only with role implement (R7); gates pass the engine's validation;
@@ -385,6 +404,7 @@ let laneInvariantProblems (withDelivers: bool) (deliversCode: bool) (root: YamlM
               elif role <> Some "implement" then
                   yield $"""step '{sid}' runs command {implementCommand} with role '{defaultArg role ""}'; only a role implement step may run it"""
       yield! gateEngineProblems nodes
+      yield! reviewGateProblems root
       if withDelivers then
           let implement = nodes |> List.filter (fun m -> tryScalar m "role" = Some "implement")
           if not deliversCode then
@@ -669,7 +689,14 @@ let lanePackageProblems (withDelivers: bool) (l: Lane) : string list =
         | [] ->
             match loadYamlRoot f with
             | Error e -> [ $"{shown} does not parse: {e}" ]
-            | Ok root -> laneProblemsWith withDelivers l.DeliversCode root [] |> List.map (fun p -> $"{shown}: {p}")
+            | Ok root ->
+                let hasReview = nodesIn (topSteps root) |> List.exists (fun m -> kindOf m = "gate" && tryScalar m "verdict_file" = Some "review")
+                let own =
+                    match l.Layer with
+                    | Core when List.contains l.Workflow reviewGateLanes && not hasReview -> [ "the lane has no review gate (a top-level gate with verdict_file: review); short, fast and full carry it (spec 017)" ]
+                    | Core when List.contains l.Workflow noReviewGateLanes && hasReview -> [ "the lane has a review gate; spike and micro have none (spec 017)" ]
+                    | _ -> []
+                (laneProblemsWith withDelivers l.DeliversCode root [] @ own) |> List.map (fun p -> $"{shown}: {p}")
 
 /// The installed lane check of one workflow (`.specify/workflows/<wf>/workflow.yml` composed with the installed overlays
 /// the engine would apply): the overlay discovery problems of that workflow (`withDiscovery`), then `laneProblems`.

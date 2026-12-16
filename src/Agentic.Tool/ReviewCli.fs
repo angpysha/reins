@@ -13,6 +13,9 @@ let private usage =
     + "       agentic-tool review findings list <session> [--round N] [--json] [--target DIR]\n"
     + "       agentic-tool review findings show <session> <id> [--round N] [--target DIR]\n"
     + "       agentic-tool review triage <session> <finding> accept | reject --reason TEXT | discuss --message TEXT [--author NAME] [--round N] [--target DIR]\n"
+    + "       agentic-tool review submit <session> [--round N] [--lane short|fast|full] [--target DIR]\n"
+    + "       agentic-tool review verdict <session> approved | changes_requested [--round N] [--target DIR]\n"
+    + "       agentic-tool review verdict <session> --arv [--timeout SECONDS] [--round N] [--target DIR]\n"
     + "       agentic-tool review findings add <session> --at FILE:LINE --severity blocker|major|minor|question --claim TEXT --evidence TEXT --suggest TEXT [--round N] [--target DIR]"
 
 /// The card the human pastes into a new chat. The package is the only input it names.
@@ -98,8 +101,42 @@ let private flagAll (name: string) (args: string list) : string list * string li
         | [] -> found, List.rev acc
     go args [] []
 
-/// `trackerOverride`: a creator and the note naming the tracker, used instead of the project's own tracker (tests).
-let runWithTracker (trackerOverride: (ReviewTriage.CreateTask option * string) option) (out: TextWriter) (err: TextWriter) (now: DateTime) (cwd: string) (argv: string list) : int =
+/// Store one verdict file and say where. 0 stored, 1 refused (nothing written).
+let private writeAndReport (out: TextWriter) (err: TextWriter) (now: DateTime) (project: string) (session: string) (r: ReviewStore.Round) (v: string) (source: string) (arvReview: string option) (arvRound: int option) : int =
+    let record: ReviewStore.VerdictRecord =
+        { Verdict = v
+          Source = source
+          ReviewId = r.ReviewId
+          Round = r.Round
+          ArvReview = arvReview
+          ArvRound = arvRound
+          Head = ReviewStore.headCommit project |> Option.defaultValue ""
+          At = Runs.utcStamp now }
+    match ReviewStore.writeVerdict project session record with
+    | Ok() ->
+        let rel = Path.GetRelativePath(project, ReviewStore.verdictPath project session r.Round).Replace('\\', '/')
+        out.WriteLine $"verdict {v} recorded for round {r.Round} (source {source}): {rel}"
+        0
+    | Error e ->
+        err.WriteLine $"review verdict: {e}"
+        1
+
+/// The lane of a session: `--lane`, else the flow in its state.json.
+let private laneOfSession (project: string) (session: string) (given: string option) : string =
+    match given with
+    | Some l -> l
+    | None ->
+        try
+            match JsonNode.Parse(File.ReadAllText(Path.Combine(Runs.sessionDir project session, "state.json"))) with
+            | :? JsonObject as o ->
+                let pick (k: string) = match o[k] with :? JsonValue as v -> (match v.TryGetValue<string>() with | true, s -> Some s | _ -> None) | _ -> None
+                pick "flow" |> Option.orElse (pick "lane") |> Option.defaultValue ""
+            | _ -> ""
+        with _ -> ""
+
+/// `arvOverride`: the arv used instead of the one on PATH (tests use a fake). `trackerOverride`: a creator and the
+/// note naming the tracker, used instead of the project's own tracker (tests).
+let runFull (arvOverride: ReviewArv.Arv option) (trackerOverride: (ReviewTriage.CreateTask option * string) option) (out: TextWriter) (err: TextWriter) (now: DateTime) (cwd: string) (argv: string list) : int =
     let fail (m: string) =
         err.WriteLine m
         2
@@ -141,6 +178,94 @@ let runWithTracker (trackerOverride: (ReviewTriage.CreateTask option * string) o
                         out.WriteLine(reviewerCard project session b.Round)
                         0
                 | _ -> fail $"review open: expected one session name\n{usage}"
+        | "submit" :: rest ->
+            match common rest { Target = None; Round = None; Json = false; Rest = [] } with
+            | Error e -> fail $"review submit: {e}\n{usage}"
+            | Ok c ->
+                let project = projectOf cwd c
+                let lane, more = flag "--lane" c.Rest
+                match more with
+                | [ session ] ->
+                    match pickRound project session c with
+                    | Error e ->
+                        err.WriteLine e
+                        1
+                    | Ok r ->
+                        let laneName = laneOfSession project session lane
+                        match ReviewRequest.summary project session laneName r with
+                        | Error e ->
+                            err.WriteLine $"review submit: {e}"
+                            1
+                        | Ok text ->
+                            let arv = arvOverride |> Option.defaultWith (fun () -> ReviewArv.real project)
+                            if arv.Installed then
+                                match ReviewArv.submit arv text with
+                                | Ok o ->
+                                    out.WriteLine $"arv: submitted round {r.Round} for review (the summary below is the message)"
+                                    if o <> "" then out.WriteLine o
+                                    out.WriteLine text
+                                    out.WriteLine ""
+                                    out.WriteLine $"next: the human reviews in arv; then run: agentic-tool review verdict {session} --arv"
+                                    0
+                                | Error e ->
+                                    err.WriteLine $"review submit: {e}"
+                                    1
+                            else
+                                out.WriteLine "--- review request (arv is not installed: read this, then give the verdict with the tool) ---"
+                                out.WriteLine text
+                                out.WriteLine ""
+                                out.WriteLine $"next: the human runs: agentic-tool review verdict {session} approved|changes_requested"
+                                out.WriteLine "--- end of review request ---"
+                                0
+                | _ -> fail $"review submit: expected one session name\n{usage}"
+        | "verdict" :: rest ->
+            match common rest { Target = None; Round = None; Json = false; Rest = [] } with
+            | Error e -> fail $"review verdict: {e}\n{usage}"
+            | Ok c ->
+                let project = projectOf cwd c
+                let timeout, more = flag "--timeout" c.Rest
+                let viaArv = List.contains "--arv" more
+                let more = more |> List.filter (fun x -> x <> "--arv")
+                let timeoutSec =
+                    match timeout |> Option.map Int32.TryParse with
+                    | Some(true, n) when n > 0 -> Ok(Some n)
+                    | Some _ -> Error "--timeout needs a positive number of seconds"
+                    | None -> Ok None
+                let recordVerdict (project: string) (session: string) (r: ReviewStore.Round) (v: string) (source: string) (arvReview: string option) (arvRound: int option) =
+                    writeAndReport out err now project session r v source arvReview arvRound
+                match viaArv, more, timeoutSec with
+                | _, _, Error e -> fail $"review verdict: {e}"
+                | false, [ session; v ], _ when List.contains v ReviewStore.verdictValues ->
+                    match pickRound project session c with
+                    | Error e ->
+                        err.WriteLine e
+                        1
+                    | Ok r -> recordVerdict project session r v "cli" None None
+                | false, [ _; v ], _ -> fail $"review verdict: '{v}' is not a verdict (approved | changes_requested)\n{usage}"
+                | true, [ session ], Ok secs ->
+                    let arv = arvOverride |> Option.defaultWith (fun () -> ReviewArv.real project)
+                    if not arv.Installed then
+                        err.WriteLine "review verdict: arv is not installed; give the verdict with: agentic-tool review verdict <session> approved|changes_requested"
+                        1
+                    else
+                        match pickRound project session c with
+                        | Error e ->
+                            err.WriteLine e
+                            1
+                        | Ok r ->
+                            let finish (v: string) =
+                                let shown = ReviewArv.show arv
+                                recordVerdict project session r v "arv" (shown |> Option.bind (fun s -> s.Review)) (shown |> Option.bind (fun s -> s.Round))
+                            match ReviewArv.wait arv secs with
+                            | ReviewArv.Approved -> finish "approved"
+                            | ReviewArv.ChangesRequested -> finish "changes_requested"
+                            | ReviewArv.TimedOut ->
+                                err.WriteLine "review verdict: arv wait timed out; no verdict file was written. Run the command again when the human has answered."
+                                3
+                            | ReviewArv.Failed m ->
+                                err.WriteLine $"review verdict: {m}"
+                                1
+                | _ -> fail $"review verdict: expected <session> approved | changes_requested, or <session> --arv\n{usage}"
         | "triage" :: rest ->
             match common rest { Target = None; Round = None; Json = false; Rest = [] } with
             | Error e -> fail $"review triage: {e}\n{usage}"
@@ -255,6 +380,9 @@ let runWithTracker (trackerOverride: (ReviewTriage.CreateTask option * string) o
         | _ -> fail usage
     with
     | :? ArgumentException as ex -> fail $"review: {ex.Message}"
+
+let runWithTracker (trackerOverride: (ReviewTriage.CreateTask option * string) option) (out: TextWriter) (err: TextWriter) (now: DateTime) (cwd: string) (argv: string list) : int =
+    runFull None trackerOverride out err now cwd argv
 
 let runWith (out: TextWriter) (err: TextWriter) (now: DateTime) (cwd: string) (argv: string list) : int =
     runWithTracker None out err now cwd argv

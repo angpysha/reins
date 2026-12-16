@@ -47,6 +47,7 @@
     <Compile Include="ReviewStoreTests.fs" />
     <Compile Include="ReviewCliTests.fs" />
     <Compile Include="ReviewTriageTests.fs" />
+    <Compile Include="ReviewGateTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -136,7 +136,11 @@ let build (project: string) (session: string) (now: DateTime) (o: Options) : Res
             match head, o.Base with
             | Error e, _ -> Error e
             | Ok _, Some b -> resolve project b
-            | Ok h, None -> defaultBase project h
+            // FR-009: after a `changes_requested` verdict the package holds only what came after it.
+            | Ok h, None ->
+                match ReviewStore.lastChangesRequestedHead project session |> Option.map (resolve project) with
+                | Some(Ok b) -> Ok b
+                | _ -> defaultBase project h
         match head, baseRev with
         | Error e, _
         | _, Error e -> Error e

@@ -337,13 +337,16 @@ let commands: CommandHelp list =
             "Another feature", "agentic-tool owner check --feature specs/017-local-review" ] }
 
       { Name = "review"
-        Summary = "Local review (spec 017): build the review package of a session, print the reviewer card, store and read findings. The tool never starts a host session."
+        Summary = "Local review (spec 017): build the review package of a session, print the reviewer card, store and read findings, give the human the must-verify summary and record the verdict. The tool never starts a host session."
         Usage =
           [ "agentic-tool review open <session> [--base REV] [--head REV] [--task T###] [--feature DIR] [--tests FILE]... [--minor-cap N] [--target DIR]"
             "agentic-tool review findings list <session> [--round N] [--json] [--target DIR]"
             "agentic-tool review findings show <session> <id> [--round N] [--target DIR]"
             "agentic-tool review findings add <session> --at FILE:LINE --severity S --claim TEXT --evidence TEXT --suggest TEXT [--round N] [--target DIR]"
-            "agentic-tool review triage <session> <finding> accept | reject --reason TEXT | discuss --message TEXT [--author NAME] [--round N] [--target DIR]" ]
+            "agentic-tool review triage <session> <finding> accept | reject --reason TEXT | discuss --message TEXT [--author NAME] [--round N] [--target DIR]"
+            "agentic-tool review submit <session> [--round N] [--lane short|fast|full] [--target DIR]"
+            "agentic-tool review verdict <session> approved | changes_requested [--round N] [--target DIR]"
+            "agentic-tool review verdict <session> --arv [--timeout SECONDS] [--round N] [--target DIR]" ]
         Options =
           [ "open", "writes the package (package.md, diff.patch) and the round state under _code_agent/<session>/review/round-<n>/, then prints the reviewer card for the human to paste into a new, separate chat. Parts: the base..head diff, the task, the evidence block and the map slice of the implement handoff, test results; a part that does not exist is stated as absent. The implementer's summary and brief are never put in it"
             "--base, --head", "revisions of the diff (default: merge base with main or master, and HEAD)"
@@ -356,12 +359,18 @@ let commands: CommandHelp list =
             "triage accept", "the finding returns to the lane as a fix task: with tracker `beads` and `br` installed, `br create` makes a task whose title and notes carry the finding id and the task id is stored; with tracker `none`, no `br`, or a failed call, the finding is listed as an open fix item (never an error)"
             "triage reject --reason", "the reason is required (exit 1 without it). The point becomes a 016 entry: type decision, state accepted, origin human, scope feature (scope_ref: the feature directory name; project scope when the session has no feature); body: the reason, then the location and the claim, the claim shortened with an ellipsis to fit 400 characters. A reason that alone breaks the body limit or holds a secret is refused and nothing is stored. The review package lists the rejected points of the feature"
             "triage discuss --message", "appends a message with author (default human) and time to the thread of the finding; the finding stays open"
+            "submit", "prints the review request for the human: a summary with a fixed `## Must verify` section. `[agent]` items come from the optional `outputs.must_verify[]` of the implement handoffs, `[tool]` items are computed (protected or sensitive files touched, changed source files with no changed test, points rejected earlier in the feature touched again). Lane short: at most 5 `[agent]` items, a sixth is refused (exit 1); lanes fast and full group the items per task and show the number of open AI-reviewer findings. With arv installed the summary is also the message of `arv submit -m` (argument list; `arv init` is never run, arv's hooks are never installed). Without arv it is the gate card text. The list never enters the reviewer package"
+            "verdict", "records the human's verdict of a round (the latest, or --round N) in round-<n>/verdict.json: verdict, source (cli | arv), review id, arv review and round when present, head commit, time. Once per round: a second verdict is refused (exit 1). `approved | changes_requested` records source cli. `--arv` waits with `arv wait [--timeout S]` (exit 0 approved, 2 changes requested, 3 timeout: no file is written, the command exits 3) and reads the review id and round with `arv --format json show`. The lane's review gate (short, fast, full) passes only on an approved verdict file. The tool cannot tell a human from an agent (core/enforcement.yml, row review-verdict-by-human, partial)"
+            "re-review", "`review open` after a `changes_requested` verdict builds the package from the head recorded in that verdict, so its diff holds only the later commits (an explicit --base wins)"
             "triage", "human-only by instruction: the tool cannot tell a human from an agent, so an agent run is not refused (core/enforcement.yml, row review-triage-human-only, instruction). A finding is triaged once"
             targetOpt
             "isolation", "partial: the card names the package as the only input, but a separate chat can still read the repository (core/enforcement.yml)"
-            "exit codes", "0 done, 1 refused or not found, 2 bad arguments" ]
+            "exit codes", "0 done, 1 refused or not found, 2 bad arguments, 3 review verdict --arv timed out" ]
         Examples =
           [ "Build the package and get the card", "agentic-tool review open s-2026-12-16"
+            "Give the human the must-verify summary", "agentic-tool review submit s-2026-12-16"
+            "Record the verdict without arv", "agentic-tool review verdict s-2026-12-16 approved"
+            "Record the verdict from arv", "agentic-tool review verdict s-2026-12-16 --arv --timeout 600"
             "Include test output", "agentic-tool review open s-2026-12-16 --tests build/test.log"
             "Write a finding (the reviewer)", "agentic-tool review findings add s-2026-12-16 --at src/a.fs:12 --severity major --claim \"null is not handled\" --evidence \"line 12 dereferences x; the diff adds no check\" --suggest \"match on x\""
             "List findings", "agentic-tool review findings list s-2026-12-16" ] }

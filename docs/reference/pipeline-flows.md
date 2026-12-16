@@ -391,7 +391,7 @@ flowchart TD
 | 13.2 | `reconverge` | agent | review | `speckit.converge` |  | inside converge-loop |
 | 14 | `converge-escalation` | if |  |  |  | if reconverge.remaining or converge.remaining |
 | 14.1 | `review-converge` | gate |  |  | approve / reject (reject: abort) | inside converge-escalation (then) |
-| 15 | `review-final` | gate |  |  | approve / reject (reject: abort) |  |
+| 15 | `review-final` | gate |  |  | approve / reject (reject: abort); needs an approved review verdict file |  |
 | 16 | `closeout` | agent | infra |  |  |  |
 
 ### fast (`pipeline-fast`)
@@ -473,7 +473,7 @@ flowchart TD
 | 15.2 | `reconverge` | agent | review | `speckit.converge` |  | inside converge-loop |
 | 16 | `converge-escalation` | if |  |  |  | if reconverge.remaining or converge.remaining |
 | 16.1 | `review-converge` | gate |  |  | approve / reject (reject: abort) | inside converge-escalation (then) |
-| 17 | `review-final` | gate |  |  | approve / reject (reject: abort) |  |
+| 17 | `review-final` | gate |  |  | approve / reject (reject: abort); needs an approved review verdict file |  |
 | 18 | `closeout` | agent | infra |  |  |  |
 
 ### full (`pipeline-full`)
@@ -573,7 +573,7 @@ flowchart TD
 | 18.1 | `security` | agent | security |  |  | inside security-check (then) |
 | 18.2 | `review-security` | gate |  |  | approve / reject (reject: abort) | inside security-check (then) |
 | 19 | `docs` | agent | docs |  |  |  |
-| 20 | `review-final` | gate |  |  | approve / reject (reject: abort) |  |
+| 20 | `review-final` | gate |  |  | approve / reject (reject: abort); needs an approved review verdict file |  |
 | 21 | `closeout` | agent | infra |  |  |  |
 <!-- generated:lane-flows:end -->
 
