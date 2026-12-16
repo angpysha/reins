@@ -66,6 +66,10 @@ flowchart LR
 - **FR-020**: The match is by business meaning, not by wording: candidates come from the index (full-text by default, the `semantic` provider when configured), and the verdict is given by the requirements role, which runs at the `strong` tier (014 FR-088). The report shows how many candidates each provider returned.
 - **FR-021**: The same check runs per task before an implement step, over code (014 code map and code search) instead of documents: the brief lists existing code that may already do the job, and the handoff states reuse, extend or new for each.
 
+**Where memory lives** (owner, 2026-12-16)
+
+- **FR-034**: Entries and the derived index live under `.agents/memory/` in the project. The directory is not committed: the tool keeps it git-ignored, so memory stays on the machine where it was written and nothing taken from chats reaches the repository.
+
 **Import from existing chats** (owner, 2026-12-16)
 
 Handoffs only cover work that ran through the pipeline. Decisions made earlier, or in a plain chat outside a lane, exist only in the host's chat history. Import turns that history into entries, so the same rules (FR-007, FR-017) apply to them.
@@ -119,8 +123,7 @@ Stale or wrong memory misleads with confidence. Mitigation: provenance, the `che
 
 ## Open questions
 
-- **Q1** Where the files live: `_code_agent/memory/` or `.agents/memory/`.
-- **Q2** Committed or git-ignored by default.
+- Q1 and Q2 are closed by FR-034.
 - **Q3** Relation to the tracker's own memory feature, if any.
 - **Q4** Transcript locations on Windows and Linux, and which host versions each adapter is checked against.
 - **Q5** Cost limit for a first import over a long history: newest chats first with a cap, or all of it.
