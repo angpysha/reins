@@ -527,3 +527,19 @@ let runRecall (defaultTarget: string) (out: TextWriter) (err: TextWriter) (args:
     with Usage m ->
         err.WriteLine $"ERROR {m}"
         1
+
+// ---------------------------------------------------------------------------
+// Helpers for programmatic writers (increment B: MemoryCapture). Added at the end; nothing above uses them.
+// ---------------------------------------------------------------------------
+
+/// Whether an entry with this id exists on disk.
+let entryExists (root: string) (entryId: string) : bool = idRx.IsMatch entryId && File.Exists(entryPath root entryId)
+
+/// Validate (Entry table, then secrets) and write one entry; nothing is written on an error. The message never carries matched text.
+let tryWriteEntry (root: string) (e: Entry) : Result<unit, string> =
+    match validate e with
+    | m :: _ -> Error m
+    | [] ->
+        match secretHits e with
+        | "" -> writeEntry root e; Ok()
+        | hits -> Error $"matches secret rule(s): {hits}"

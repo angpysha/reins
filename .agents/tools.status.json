@@ -1,0 +1,69 @@
+{
+  "checked_at": "2026-12-16T10:59:56Z",
+  "commit": "4cfea88",
+  "os": "macos-arm64",
+  "tools": [
+    {
+      "id": "specify",
+      "need": "required",
+      "status": "ok",
+      "version": "0.16.4",
+      "probe": "ok"
+    },
+    {
+      "id": "pwsh",
+      "need": "required",
+      "status": "ok",
+      "version": "7.5.0",
+      "probe": "ok"
+    },
+    {
+      "id": "gitleaks",
+      "need": "required",
+      "status": "ok",
+      "version": "8.30.1",
+      "probe": "ok (gitleaks dir scanned an empty folder)"
+    },
+    {
+      "id": "serena",
+      "need": "optional",
+      "status": "ok",
+      "version": "1.7.0",
+      "probe": "ok"
+    },
+    {
+      "id": "map-provider",
+      "need": "optional",
+      "status": "not_installed",
+      "probe": "failed",
+      "fix": "agentic-tool map build",
+      "detail": "no code map (map build is increment E)"
+    },
+    {
+      "id": "ast-grep",
+      "need": "optional",
+      "status": "not_installed",
+      "fix": "brew install ast-grep",
+      "detail": "\u0027ast-grep\u0027 not found on PATH"
+    },
+    {
+      "id": "host-search",
+      "need": "required",
+      "status": "ok",
+      "probe": "ok (builtin)"
+    },
+    {
+      "id": "codesearch",
+      "need": "optional",
+      "status": "ok",
+      "version": "1.7.9",
+      "probe": "ok"
+    },
+    {
+      "id": "mcp-codebase-search",
+      "need": "optional",
+      "status": "ok",
+      "probe": "ok"
+    }
+  ]
+}

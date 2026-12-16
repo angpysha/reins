@@ -669,6 +669,20 @@ let private mainWith (argv: string array) : int =
         | "memory" :: "import" :: rest ->
             let root = Runs.projectRootFrom (Directory.GetCurrentDirectory()) |> Option.defaultValue (Directory.GetCurrentDirectory())
             ChatTranscripts.runWith (ChatTranscripts.defaultAdapters ()) root Console.Out Console.Error rest
+        | "memory" :: "add" :: rest when List.contains "--session-handoff" rest ->
+            let rest = rest |> List.filter (fun a -> a <> "--session-handoff")
+            let rec opts (m: Map<string, string>) (l: string list) =
+                match l with
+                | k :: v :: t when k.StartsWith "--" -> opts (Map.add k v m) t
+                | _ :: t -> opts m t
+                | [] -> m
+            let o = opts Map.empty rest
+            let root =
+                o |> Map.tryFind "--target"
+                |> Option.map Path.GetFullPath
+                |> Option.orElse (Runs.projectRootFrom (Directory.GetCurrentDirectory()))
+                |> Option.defaultValue (Directory.GetCurrentDirectory())
+            MemoryCapture.runSessionHandoff root DateTime.UtcNow Console.Out Console.Error o
         | "memory" :: (("add" | "list" | "show" | "edit" | "delete" | "reindex") :: _ as sub) ->
             let root = Runs.projectRootFrom (Directory.GetCurrentDirectory()) |> Option.defaultValue (Directory.GetCurrentDirectory())
             Memory.runMemory root DateTime.UtcNow Console.Out Console.Error sub

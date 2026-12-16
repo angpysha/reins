@@ -424,6 +424,27 @@ let checkWith
             for m in card.Modules do
                 if not (List.contains m loaded) then reasons.Add(sprintf "required_module_not_loaded:%s" m)
 
+        // Spec 016 FR-004: the optional typed `memory` field; a handoff without it is unchanged. Values are checked by
+        // `Memory.validate` at step done; here only the shape.
+        match o["memory"] with
+        | null -> ()
+        | :? JsonArray as items ->
+            items
+            |> Seq.iteri (fun i n ->
+                match n with
+                | :? JsonObject as it ->
+                    for k in it |> Seq.map (fun kv -> kv.Key) |> List.ofSeq do
+                        if not (List.contains k [ "type"; "body"; "scope"; "scope_ref" ]) then
+                            reasons.Add(sprintf "invalid_field: memory[%d]: unknown key %s" i (oneLine k))
+                    for k in [ "type"; "body"; "scope" ] do
+                        if (nonBlankString it[k]).IsNone then reasons.Add(sprintf "invalid_field: memory[%d]: %s is missing or not a string" i k)
+                    match it["scope_ref"] with
+                    | null -> ()
+                    | r when (tryString r).IsNone -> reasons.Add(sprintf "invalid_field: memory[%d]: scope_ref is not a string" i)
+                    | _ -> ()
+                | _ -> reasons.Add(sprintf "invalid_field: memory[%d]: not an object" i))
+        | _ -> reasons.Add("invalid_field: memory: not an array")
+
         match card.TaskId with
         | Some expected ->
             match tryString o["task_id"] with

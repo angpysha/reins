@@ -1147,7 +1147,7 @@ and renderBriefWith
     line "- Do not edit state.json, events.jsonl, run.json or card.json."
     line wrongWorkspaceBriefLine
     line ""
-    line "Handoff schema: {\"result\": \"done\" | \"failed\" | \"blocked\", \"summary\": \"≤ 800 chars\", \"artifacts\": [\"repo-relative path\"], \"modules_loaded\": [\"module name\"], \"task_id\": \"the card task_id, when it has one\", \"outputs\": {}}. Never write \"accepted\"."
+    line "Handoff schema: {\"result\": \"done\" | \"failed\" | \"blocked\", \"summary\": \"≤ 800 chars\", \"artifacts\": [\"repo-relative path\"], \"modules_loaded\": [\"module name\"], \"task_id\": \"the card task_id, when it has one\", \"outputs\": {}, \"memory\": [optional: {\"type\", \"body\" (1-2 sentences), \"scope\", \"scope_ref\"}]}. Never write \"accepted\"."
     sb.ToString()
 
 // ---------------------------------------------------------------------------
@@ -3857,8 +3857,20 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
                 [ for d in declaredRaw do
                       if declaredEscapes project d then
                           yield $"""declared_file_outside_project: {HandoffRules.oneLine d} ({HandoffRules.fileProblemText "link"})""" ]
+        // Spec 016 FR-003/FR-004: every `memory[]` item passes the Entry table rules and the secret scan before the handoff
+        // is accepted; an invalid item refuses the handoff and nothing is written.
+        let memProvenance: MemoryCapture.Provenance =
+            { Session = opts.Session
+              Run = key
+              Commit = (match git project [ "rev-parse"; "HEAD" ] with Ok h -> Some((h.Trim().Split('\n')[0]).Trim()) | Error _ -> None) }
+        let memoryReasons =
+            match parsed, verdict.Reasons with
+            | Some o, [] ->
+                MemoryCapture.handoffProblems (now.ToString("yyyy-MM-dd")) memProvenance o |> List.map (fun m -> "invalid_memory: " + m)
+            | _ -> []
         let reasons =
             verdict.Reasons
+            @ memoryReasons
             @ linkReasons
             @ nonCodeReasons
             @ pathReasons
@@ -3927,6 +3939,18 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
                 writeHandoff handoffPath o
                 Runs.writeRun sdir mirrored
                 Runs.appendEvents sdir (events @ warnings @ mirrorEvents)
+                // Spec 016 FR-003: only an accepted handoff writes entries (idempotent by run key and item index).
+                let memoryLine =
+                    match MemoryCapture.parseItems o with
+                    | Ok(_ :: _ as items) ->
+                        let cap =
+                            manifestText manifest "memory.session_cap"
+                            |> Option.bind (fun t -> match Int32.TryParse t with | true, n when n > 0 -> Some n | _ -> None)
+                            |> Option.defaultValue MemoryCapture.defaultCap
+                        match MemoryCapture.write project (now.ToString("yyyy-MM-dd")) cap memProvenance items with
+                        | Ok oc -> MemoryCapture.summaryLine cap items.Length oc + "\n"
+                        | Error m -> $"memory: not written ({m})\n"
+                    | _ -> ""
                 Protected.dropPrint project opts.Session runId key
                 match lock, verifiedPrint with
                 | Some _, Some vp -> Protected.writeBaseline project opts.Session vp |> ignore
@@ -3937,7 +3961,7 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
                     syncTwin runId after
                     match completionRefusal after with
                     | Some msg -> refused msg
-                    | None -> Ok(result mirrored [] resumed after (lineFor NoRefusal after))
+                    | None -> Ok(result mirrored [] resumed after (memoryLine + lineFor NoRefusal after))
         else
             // T043: Escalation.decide through Runs.refuse — a step starting at simple escalates to strong
             // after escalate_after refusals and stops for the human after strong_attempts more; a step

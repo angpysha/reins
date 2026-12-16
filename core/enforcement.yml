@@ -335,6 +335,14 @@ rules:
       - "agentic-tool hook post-tool (event secret_seen {tool, rule} and a warning)"
       - "agentic-tool step next (a claude run starts only with the secret hooks installed)"
       - "verify:secrets"
+  - id: memory-capture-handoffs
+    rule: "Run handoffs add memory entries automatically on step done (only an accepted handoff; typed memory[] items, validated, capped per session); the orchestrator writes a session handoff at checkpoint and at session end with memory add --session-handoff"
+    source: "spec 016 FR-003, FR-004"
+    enforcement: partial
+    gap: "the session handoff is an instruction to the orchestrator (no hook runs at session end on any host today), so an orchestrator that does not call it writes nothing; a run handoff without memory[] writes nothing, and the agent decides what to record (no extraction from prose)"
+    enforced_by:
+      - "agentic-tool step done (invalid_memory reasons refuse the handoff; entries are written only on acceptance, keyed by run key and item index)"
+      - "agentic-tool memory add --session-handoff"
   - id: secret-allowlist-human-only
     rule: "Only the human allowlists a secret finding: every check uses the allowlist snapshot (.gitleaks.toml, .gitleaksignore, orchestration.secrets) in the per-user state that the human accepted with agentic-tool secrets accept, never the project files; .gitleaks.toml and .gitleaksignore are protected areas, orchestration.secrets in the manifest is the human's, and a gitleaks:allow comment counts only when the human wrote it"
     source: "spec 019 FR-018..FR-020, FR-023..FR-025"

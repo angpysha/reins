@@ -67,12 +67,13 @@
     <Compile Include="Runs.fs" />
     <Compile Include="Protected.fs" />
     <Compile Include="Workspace.fs" />
+    <Compile Include="Memory.fs" />
+    <Compile Include="MemoryCapture.fs" />
     <Compile Include="Steps.fs" />
     <Compile Include="Hooks.fs" />
     <Compile Include="Report.fs" />
     <Compile Include="RunView.fs" />
     <Compile Include="ChatTranscripts.fs" />
-    <Compile Include="Memory.fs" />
     <Compile Include="Dossier.fs" />
     <Compile Include="Help.fs" />
     <Compile Include="Program.fs" />
