@@ -695,7 +695,7 @@ let private mainWith (argv: string array) : int =
             Memory.runRecall root Console.Out Console.Error rest
         | "memory" :: _ -> fail "usage: agentic-tool memory add|list|show|edit|delete|reindex|import (see: agentic-tool help memory)"
         | "owner" :: rest ->
-            Dossier.runCli rest
+            Owner.runCli rest
         | "review" :: rest ->
             ReviewCli.runCli rest
         | "toon" :: "encode" :: rest ->

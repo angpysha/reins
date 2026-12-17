@@ -262,6 +262,7 @@ let laneToJson (l: Lane) : JsonObject =
     o["cost_rank"] <- JsonValue.Create(l.CostRank)
     o["order"] <- JsonValue.Create(l.Order)
     o["delivers_code"] <- JsonValue.Create(l.DeliversCode)
+    o["feature_owner"] <- JsonValue.Create(l.FeatureOwner)
     o["when"] <- JsonValue.Create(l.When)
     o["risks_if_wrong"] <- JsonValue.Create(l.RisksIfWrong)
     o

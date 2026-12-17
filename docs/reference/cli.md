@@ -846,6 +846,7 @@ Feature owner: check the feature dossier (dossier.md) against the ids the tool r
 
 ```text
 agentic-tool owner check [--feature DIR] [--target DIR] [--write-hashes]
+agentic-tool owner accept-unknown <session> <id> --reason TEXT [--feature DIR] [--target DIR]
 ```
 
 | Option | Meaning |
@@ -857,6 +858,7 @@ agentic-tool owner check [--feature DIR] [--target DIR] [--write-hashes]
 | `sections` | Request, Goal and scope and Coverage must be present and not empty (refused, section named) |
 | `budget` | the dossier line limit is artifact_lines.dossier of the lane (default 200, ## Sources not counted); over it is flagged, not refused |
 | `exit codes` | 0 accepted (unknowns are counted, they do not fail), 1 ids or sections missing (named) or dossier stale (changed file and ids named), 2 bad arguments, no feature directory or spec.md |
+| `accept-unknown` | HUMAN-ONLY (the pre-bash hook blocks it while an agent-step session is in progress): mark an open unknown of the dossier "accepted as unknown" with a reason, so the feature owner's handoff is no longer refused for it; stored in _code_agent/<session>/review/owner/accepted-unknown.json (Q-R12, proposed by increment E). Exit 1 when the id is not an open unknown or the reason is empty |
 
 **Examples**
 
@@ -876,6 +878,12 @@ Another feature:
 
 ```bash
 agentic-tool owner check --feature specs/017-local-review
+```
+
+Accept an unknown the human will not answer:
+
+```bash
+agentic-tool owner accept-unknown s1 AS-2.1 --reason "out of scope for this release"
 ```
 
 ## review

@@ -54,6 +54,7 @@
     <Compile Include="Journal.fs" />
     <Compile Include="LaneDocs.fs" />
     <Compile Include="LaneOverlays.fs" />
+    <Compile Include="OwnerLane.fs" />
     <Compile Include="Verify.fs" />
     <Compile Include="RunGuard.fs" />
     <Compile Include="OverlayPreserve.fs" />
@@ -73,12 +74,13 @@
     <Compile Include="ReviewStore.fs" />
     <Compile Include="ReviewRequest.fs" />
     <Compile Include="ReviewArv.fs" />
+    <Compile Include="Dossier.fs" />
+    <Compile Include="Owner.fs" />
     <Compile Include="Steps.fs" />
     <Compile Include="Hooks.fs" />
     <Compile Include="Report.fs" />
     <Compile Include="RunView.fs" />
     <Compile Include="ChatTranscripts.fs" />
-    <Compile Include="Dossier.fs" />
     <Compile Include="ReviewPackage.fs" />
     <Compile Include="ReviewTriage.fs" />
     <Compile Include="ReviewCli.fs" />

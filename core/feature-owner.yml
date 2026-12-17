@@ -1,0 +1,16 @@
+# Feature owner in the lanes (spec 017 FR-012, FR-017, FR-022; decisions Q-R11, Q-R12).
+# Data, not code: `verify` reads this file; no lane id is written in the tool.
+version: 1
+
+# `feature_owner` in lane.yml of these catalog lanes must be true / false (FR-022).
+mandatory: [short, fast, full]
+absent: [spike, micro]
+
+# The owner assesses only these four human gates (Q-R11): gate name -> id of the gate step it precedes.
+# A lane with `feature_owner: true` has, before each gate step, a top-level agent step with
+# `role: owner` and `owner_gate: <name>`. `final` is the gate that also reads the review verdict (FR-017).
+gates:
+  spec: review-spec
+  plan: review-plan
+  tasks: review-tasks
+  final: review-final

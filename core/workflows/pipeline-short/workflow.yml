@@ -53,6 +53,13 @@ steps:
     role: requirements
     retry_cap: 2
 
+  # Feature owner (spec 017 FR-017): assesses the result against the spec before the spec gate; the human decides.
+  - id: owner-spec
+    type: agent
+    role: owner
+    owner_gate: spec
+    retry_cap: 2
+
   - id: review-spec
     type: gate
     message: "Review spec before planning."
@@ -64,6 +71,13 @@ steps:
     type: agent
     command: speckit.plan
     role: design
+    retry_cap: 2
+
+  # Feature owner: assessment before the plan gate.
+  - id: owner-plan
+    type: agent
+    role: owner
+    owner_gate: plan
     retry_cap: 2
 
   - id: review-plan
@@ -85,6 +99,13 @@ steps:
     type: agent
     command: speckit.analyze
     role: planning
+    retry_cap: 2
+
+  # Feature owner: assessment before the tasks gate.
+  - id: owner-tasks
+    type: agent
+    role: owner
+    owner_gate: tasks
     retry_cap: 2
 
   - id: review-tasks
@@ -155,6 +176,13 @@ steps:
         options: [approve, reject]
         on_reject: abort
         verdict_input: converge_verdict
+
+  # Feature owner: assessment before the final gate.
+  - id: owner-final
+    type: agent
+    role: owner
+    owner_gate: final
+    retry_cap: 2
 
   # Review gate (spec 017 FR-008, SC-003): `step done` passes it only when the tool wrote an `approved` verdict.json
   # for the newest review round (the human's verdict from arv or `agentic-tool review verdict`). The human is the only reviewer here and checks the must-verify list.

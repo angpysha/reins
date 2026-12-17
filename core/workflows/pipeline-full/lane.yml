@@ -4,6 +4,7 @@ when: "Feature, contract, data, infra or auth change"
 cost_rank: 50
 risks_if_wrong: "Costliest lane; chosen for small work it wastes tokens and review time"
 delivers_code: true
+feature_owner: true
 order: 50
 # estimates, not yet tuned from run metrics
 budgets:

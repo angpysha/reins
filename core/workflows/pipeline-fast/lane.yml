@@ -4,6 +4,7 @@ when: "Bug with a clear repro; no contract or data change"
 cost_rank: 40
 risks_if_wrong: "Root cause or contract/data impact is missed; design phases 2-5 are skipped"
 delivers_code: true
+feature_owner: true
 order: 40
 # estimates, not yet tuned from run metrics
 budgets:

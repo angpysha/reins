@@ -98,4 +98,5 @@ from a previous run; if `lane_status` is still pending, re-propose.
   publishes finals, closes the tracker issue and opens the PR.
 - At every checkpoint and at session end, write the decisions, preferences and dead ends of the session as typed items to a JSON file and run `agentic-tool memory add --session-handoff --session <code> --file <path>`.
 - Before you ask the human a question, run `agentic-tool recall --before-ask "<question>" --session <code>`; do not re-ask what an in-scope `preference` or `decision` answers; cite it as `entry:<id>` (module `memory-recall`).
+- Owner lanes (`feature_owner: true`): `step next` assigns the feature owner before the first card; dispatch its cards like any other (the brief names `dossier.md`); a gate's owner assessment is a recommendation to show, never an answer, and `owner accept-unknown` is the human's.
 - English for all artifacts and chat.

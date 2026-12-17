@@ -4,6 +4,7 @@ when: "One-file or trivial chore; no API, data, infra or auth change"
 cost_rank: 20
 risks_if_wrong: "Hidden design impact ships without a plan or tester pass"
 delivers_code: true
+feature_owner: false
 order: 20
 # estimates, not yet tuned from run metrics
 budgets:

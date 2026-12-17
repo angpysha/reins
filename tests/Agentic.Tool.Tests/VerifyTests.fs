@@ -132,7 +132,7 @@ let ``E18 a lane that delivers code needs an implement step`` () =
     Assert.Contains(Verify.laneRuleProblems true (yamlOf noImpl), fun p -> p = "the lane has delivers_code: true but no step uses role 'implement'")
     let lane : Lanes.Lane =
         { Lane = "micro"; Workflow = "pipeline-micro"; Layer = Lanes.Core; SourceDir = ""; Path = ""; When = ""; CostRank = 0
-          RisksIfWrong = ""; DeliversCode = true; Order = 0; StepRoles = [ { StepId = "closeout"; Role = "infra" } ]; Budgets = None }
+          RisksIfWrong = ""; DeliversCode = true; Order = 0; StepRoles = [ { StepId = "closeout"; Role = "infra" } ]; Budgets = None; FeatureOwner = false }
     let r = Roles.resolve [] [ lane ]
     Assert.Contains(r.Errors, fun e -> e = "lane: lane 'micro' has delivers_code: true but no step uses role 'implement'")
 
@@ -624,7 +624,8 @@ let ``V7 counts identical copies once`` () =
               DeliversCode = true
               Order = 1
               Budgets = None
-              StepRoles = [] }
+              StepRoles = []
+              FeatureOwner = false }
         let lanes = [ lane "spike"; lane "micro"; lane "short" ]
         let text = "lanes: spike, micro, short\n"
         writeFile root ".agents/skills/s/a.md" text

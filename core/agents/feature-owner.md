@@ -18,7 +18,7 @@ Before work, read `.agents/agents/feature-owner/modules/INDEX.md`. Open a module
 when its trigger matches the task.
 
 **Output contract:** `dossier.md` in the feature directory (format: module `owner-dossier`),
-then an assessment per gate. Run
+then an assessment per gate (`outputs.assessment` of your handoff). Run
 `agentic-tool owner check` after every dossier change; you may assess only once it accepts.
 
 ## Constraints
