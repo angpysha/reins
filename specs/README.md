@@ -21,6 +21,7 @@ Active feature pointer: `.specify/feature.json` → `013-speckit-design-context`
 | 015 | _(no directory yet)_ `lean-spec-kit` | Smaller Spec Kit artifacts (volume, per 014 FR-050) | Planned |
 | 016 | `016-session-memory` | Typed memory from session/run handoffs and from existing Claude Code / GitHub Copilot chats (import, human-accepted); recall before asking the human | Draft |
 | 017 | `017-local-review` | Local PR-style agent–human review in its own session; verdict gates the lane. Feature owner role with a tool-checked dossier, independent of implementer and reviewer | Draft |
+| 018 | `018-gate-learning` | Record every human gate decision with the agents' recommendations, sealed shadow predictions with agreement metrics, then automation gate by gate on evidence. Later, as its own session with no spec yet: a React/Tailwind dashboard for all projects | Draft |
 | 019 | `019-secret-leak-protection` | gitleaks at step done and pre-commit, built-in secret patterns in the Claude Code hooks, human-only allowlist | Implemented |
 
 Constitution: `.specify/memory/constitution.md`
