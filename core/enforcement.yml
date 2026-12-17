@@ -264,11 +264,17 @@ rules:
     gap: "the tool cannot tell a human from an agent: an agent can run `agentic-tool review verdict`, and can post a verdict through arv's local REST API (POST /api/reviews/{id}/rounds/{n}/verdict), which `arv wait` then reports; arv's MCP has no approve tool. The gate still needs the human's own answer in the chat"
     enforced_by: ["agentic-tool review verdict (writes verdict.json once per round, refuses a second)", "agentic-tool step done (the gate answer is the human's, gate ledger)"]
   - id: arv-no-init-no-hooks
-    rule: "The pipeline never runs `arv init`, never installs arv's hooks and never reads .arv/arv.db; arv is called only with argument lists: submit, wait, show"
+    rule: "The pipeline never runs `arv init`, never installs arv's hooks and never reads .arv/arv.db; arv is called only with argument lists: submit, wait, show, and `lesson list` (read-only)"
     source: "spec 017 T036"
     enforcement: partial
-    gap: "ReviewArv.fs refuses any other arv subcommand, but the tool cannot stop a human or an agent from running `arv init` by hand"
-    enforced_by: ["agentic-tool review submit / review verdict (call arv only through ReviewArv, which allows submit, wait and show)"]
+    gap: "ReviewArv.fs refuses any other arv subcommand (`lesson propose` included), but the tool cannot stop a human or an agent from running `arv init` by hand"
+    enforced_by: ["agentic-tool review submit / review verdict (call arv only through ReviewArv, which allows submit, wait, show and `lesson list`)"]
+  - id: arv-lessons-not-reviewed-twice
+    rule: "An approved arv lesson becomes a 016 memory entry (`review lessons import`, idempotent, within the 016 limits and the secret check); the must-verify summary and the reviewer package carry it, a changed file it covers is a `[tool]` item, and lessons waiting for a proposal are shown to the human; the pipeline never proposes or approves a lesson"
+    source: "spec 017 increment D, arv spec 007"
+    enforcement: partial
+    gap: "the import is run by a person or an agent (nothing triggers it at the gate); a lesson edited after import is not re-imported; whether an agent honours a lesson in its own change is instruction only (core/skills/review-request); the file match uses the files named in the lesson's Occurrences, so a lesson about a file never seen there is not flagged; the tool cannot tell who approved a lesson in arv"
+    enforced_by: ["agentic-tool review lessons import (016 validate and secret check, idempotent by source_ref)", "agentic-tool review submit (the [tool] item and the [lesson] lines)", "agentic-tool review open (package section 7)", "core/skills/review-request/SKILL.md (text)"]
   - id: must-verify-not-in-reviewer-package
     rule: "The must-verify list goes to the human only; the AI reviewer's package never holds it"
     source: "spec 017 T037"

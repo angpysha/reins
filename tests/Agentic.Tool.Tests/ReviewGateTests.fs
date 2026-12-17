@@ -188,7 +188,7 @@ let ``T020 the gate card says the verdict is missing, shows the summary, and nam
         Assert.Contains("arv is not installed", noArvText)
         Assert.Contains("agentic-tool review verdict s1 approved|changes_requested", noArvText)
         Assert.Contains("## Must verify", noArvText)
-        let arvText = ReviewRequest.gateText root "s1" "pipeline-short" true
+        let arvText = ReviewRequest.gateTextWith (Some noArv) root "s1" "pipeline-short" true
         Assert.Contains("agentic-tool review submit s1", arvText)
         Assert.Contains("review verdict s1 --arv", arvText)
         runArv noArv root [ "verdict"; "s1"; "approved" ] |> ignore

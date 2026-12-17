@@ -15,7 +15,11 @@ type Arv =
       Run: string list -> int -> int option * string }
 
 /// The subcommands this tool calls. Anything else is refused before it reaches the program.
-let allowedCommands = [ "submit"; "wait"; "show" ]
+let allowedCommands = [ "submit"; "wait"; "show"; "lesson" ]
+
+/// `arv lesson` is allowed only as `lesson list` (a read of the approved lessons). `lesson propose` is the agent's
+/// call in arv's own review, never this tool's: the pipeline proposes and approves no lesson (spec 017 increment D).
+let private lessonList = [ "--format"; "json"; "lesson"; "list" ]
 
 let private commandOf (argv: string list) : string option =
     let rec go (xs: string list) =
@@ -31,12 +35,21 @@ let real (cwd: string) : Arv =
     | Some exe -> { Installed = true; Run = fun argv timeoutMs -> Tools.runArgvStdout exe argv cwd timeoutMs }
     | None -> { Installed = false; Run = fun _ _ -> None, "" }
 
+let private isLessonRead (argv: string list) : bool =
+    let rec go (xs: string list) =
+        match xs with
+        | "--format" :: _ :: r -> go r
+        | "lesson" :: "list" :: [] -> true
+        | _ -> false
+    go argv
+
 let private call (a: Arv) (argv: string list) (timeoutMs: int) : Result<int option * string, string> =
     match commandOf argv with
+    | Some "lesson" when not (isLessonRead argv) -> Error "arv lesson is called by this tool only as 'lesson list'"
     | Some c when List.contains c allowedCommands -> Ok(a.Run argv timeoutMs)
     | other ->
         let shown = defaultArg other ""
-        Error $"arv {shown} is not called by this tool (only submit, wait, show)"
+        Error $"arv {shown} is not called by this tool (only submit, wait, show, lesson list)"
 
 /// `arv submit -m <summary>`: opens the review round the human works in. Ok: arv's own output line.
 let submit (a: Arv) (summary: string) : Result<string, string> =
@@ -70,12 +83,56 @@ let wait (a: Arv) (timeoutSeconds: int option) : Waited =
         | Ok(Some code, out) -> Failed $"arv wait exited {code}: {out.Trim()}"
         | Ok(None, _) -> Failed "arv wait did not start or timed out"
 
+/// A thread the human marked as a lesson, waiting for a lesson proposal (arv 007 `lessons` table of show and wait).
+type LessonRequest =
+    { Thread: string
+      File: string
+      Lines: string
+      Note: string option
+      Body: string }
+
 type Shown =
     { Review: string option
       Round: int option
-      Verdict: string option }
+      Verdict: string option
+      /// Empty when the output has no `lessons` key (arv older than 007, or nothing waiting).
+      Lessons: LessonRequest list }
 
-/// `arv --format json show`: the review, its round and the verdict. None when arv gives nothing readable.
+let private strOfNode (n: JsonNode | null) : string option =
+    match n with
+    | :? JsonValue as v -> (match v.TryGetValue<string>() with | true, s -> Some s | _ -> Some(v.ToJsonString().Trim('"')))
+    | _ -> None
+
+/// The `lessons` array of an arv JSON object. A missing key, or entries that are not objects with a thread, give nothing;
+/// `lines` may be a number or a string; `note` is a string or null.
+let parseLessons (o: JsonObject) : LessonRequest list =
+    match o["lessons"] with
+    | :? JsonArray as a ->
+        [ for n in (a |> Seq.map (fun (x: JsonNode | null) -> x) |> List.ofSeq) do
+            match n with
+            | :? JsonObject as l ->
+                match strOfNode l["thread"] with
+                | Some t when t <> "" ->
+                    yield
+                        { Thread = t
+                          File = strOfNode l["file"] |> Option.defaultValue ""
+                          Lines = strOfNode l["lines"] |> Option.defaultValue ""
+                          Note = strOfNode l["note"] |> Option.filter (fun x -> x <> "")
+                          Body = strOfNode l["body"] |> Option.defaultValue "" }
+                | _ -> ()
+            | _ -> () ]
+    | _ -> []
+
+/// `parseLessons` over a whole stdout (the JSON of `show` or `wait`); nothing when it is not a JSON object.
+let parseLessonsText (out: string) : LessonRequest list =
+    try
+        match JsonNode.Parse(out) with
+        | :? JsonObject as o -> parseLessons o
+        | _ -> []
+    with _ -> []
+
+/// `arv --format json show`: the review, its round, the verdict and the lessons waiting for a proposal. None when arv
+/// gives nothing readable.
 let show (a: Arv) : Shown option =
     if not a.Installed then
         None
@@ -93,7 +150,48 @@ let show (a: Arv) : Shown option =
                         match o["round"] with
                         | :? JsonValue as v -> (match v.TryGetValue<int>() with | true, n -> Some n | _ -> None)
                         | _ -> None
-                    Some { Review = text "review"; Round = round; Verdict = text "verdict" }
+                    Some { Review = text "review"; Round = round; Verdict = text "verdict"; Lessons = parseLessons o }
                 | _ -> None
             with _ -> None
         | _ -> None
+
+/// An approved lesson as `arv --format json lesson list` names it (contract 007 cli.md): id, count, title and the file.
+type LessonRef = { Id: string; Count: int; Title: string; File: string }
+
+/// `arv --format json lesson list`: Ok (lessons, skipped files). Error: arv absent, too old for 007 (no `lesson`
+/// command: exit 1), or output that is not the contract's JSON.
+let lessonsList (a: Arv) : Result<LessonRef list * string list, string> =
+    if not a.Installed then
+        Error "arv is not installed"
+    else
+        match call a lessonList 60_000 with
+        | Error e -> Error e
+        | Ok(Some 0, out) ->
+            try
+                match JsonNode.Parse(out) with
+                | :? JsonObject as o ->
+                    match o["lessons"] with
+                    | :? JsonArray as arr ->
+                        let items =
+                            [ for n in (arr |> Seq.map (fun (x: JsonNode | null) -> x) |> List.ofSeq) do
+                                match n with
+                                | :? JsonObject as l ->
+                                    match strOfNode l["id"], strOfNode l["file"] with
+                                    | Some id, Some f when id <> "" && f <> "" ->
+                                        yield
+                                            { Id = id
+                                              Count = (match l["count"] with :? JsonValue as v -> (match v.TryGetValue<int>() with | true, c -> c | _ -> 1) | _ -> 1)
+                                              Title = strOfNode l["title"] |> Option.defaultValue ""
+                                              File = f }
+                                    | _ -> ()
+                                | _ -> () ]
+                        let skipped =
+                            match o["skipped"] with
+                            | :? JsonArray as sk -> [ for n in (sk |> Seq.map (fun (x: JsonNode | null) -> x) |> List.ofSeq) do match strOfNode n with Some s -> yield s | None -> () ]
+                            | _ -> []
+                        Ok(items, skipped)
+                    | _ -> Error "arv lesson list: no 'lessons' array in the output"
+                | _ -> Error "arv lesson list: the output is not a JSON object"
+            with _ -> Error "arv lesson list: the output is not JSON"
+        | Ok(Some code, out) -> Error $"arv lesson list exited {code} (arv older than 007?): {out.Trim()}"
+        | Ok(None, _) -> Error "arv lesson list did not start or timed out"
