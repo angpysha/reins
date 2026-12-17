@@ -4,7 +4,7 @@
 
 **Created**: 2026-07-19
 
-**Status**: Draft — **separate feature** (helps install all pipeline tools)
+**Status**: Draft — **separate feature** (helps install all pipeline tools); setup agent increment added 2026-12-17
 
 **Related**: [`../003-agentic-tool/spec.md`](../003-agentic-tool/spec.md) (CLI as-is),
 [`../005-stable-flow-observability/spec.md`](../005-stable-flow-observability/spec.md)
@@ -110,6 +110,46 @@ flags it with fix action.
 - **FR-008**: Wizard failure MUST leave the repo in a recoverable state with a written
   summary of completed vs pending steps.
 
+### Setup agent (owner, 2026-12-17)
+
+The wizard is delivered first as a setup agent: an agent the human starts in a chat, which drives the
+existing CLI step by step. It is a `user_command` skill (proposed name `pipeline-setup`), not a lane and
+not a role, so it never runs inside a lane session. The steps that already exist are wrapped. Steps
+whose tool is not built yet show as `not available yet` and do not fail the setup.
+
+```mermaid
+flowchart LR
+  D["Detect: hosts, existing install, old skills"] --> I["install or update --preserve-user"]
+  I --> T["tools check: remediation per tool"]
+  T --> S["Old skills: keep as own, take catalog, or skip (per skill, human)"]
+  S --> M["Indexes: memory reindex; code map when 014 E exists"]
+  M --> C["Chat import offer (016 F, when it exists)"]
+  C --> V["verify and summary"]
+```
+
+- **FR-009**: The setup agent detects:
+  - the hosts in use (014 host detection);
+  - whether the project already has an install (`.agents/`, manifest) and its catalog version;
+  - every skill outside the catalog in `.claude/skills/`, `.cursor/skills/` and `.agents/custom/`, plus the copies `update` moved to `.agents/custom/migrated/`.
+
+  It reports them before it changes anything.
+- **FR-010**: It proposes `install` for a new project and `update --preserve-user` for an existing one, shows the exact command, and runs it only after the human confirms. These commands stay human-only during a lane session (014 Bash guard). When a lane session is in progress, the agent shows the commands for the human to run in a terminal and runs none itself.
+- **FR-011**: It runs `tools check` and turns each failed tool into one remediation line (the command for the OS, or why the tool is optional). An optional tool that is absent is a `skip`, not a failure.
+- **FR-012**: It handles old skills one at a time. For each skill it shows the name, description, size in estimated tokens, and whether a catalog skill has the same name. The human picks one of:
+  - **keep as own skill**: `skills add <path>` with the roles the human chooses, or class `user_command`;
+  - **take the catalog version**: the old copy stays in `.agents/custom/migrated/` and is never deleted;
+  - **skip**.
+
+  A skill from outside the project goes through the vendoring path (014 FR-075), not `skills add`. The agent never edits a skill's own files.
+- **FR-013**: It builds the indexes that exist:
+  - `memory reindex` (016);
+  - once 014 E ships, the code map, plus a report of the project languages that have no `map` or `query` coverage (014 FR-062).
+
+  Until then it states "no code map" and names the layers that are available.
+- **FR-014**: Once 016 F ships, it offers `memory import --dry-run` and shows what a real import would read. It never starts an import without the human's yes.
+- **FR-015**: It ends with `verify` and the summary of FR-008: each step as `ok`, `fail`, `skip` or `not available yet`, with the next command for every `fail`. Run again on a set-up project (FR-004), it changes nothing that is already in order.
+- **FR-016**: It writes no secret and no chat text into its summary or into the project (FR-005). Skill contents are shown by name, description and size only, not copied into chat.
+
 ### Key Entities
 
 - **WizardStep**: Ordered bootstrap step with status ok/fail/skip
@@ -131,6 +171,8 @@ flags it with fix action.
 - **SC-004**: Pack/skill apply from wizard never completes without human confirmation
   of the proposed pack set.
 - **SC-005**: Wizard summary lists every toolchain component touched with outcome.
+- **SC-006**: On a fixture project with two old skills (one named like a catalog skill), the setup agent
+  asks about each one, never deletes a copy, and a second run changes nothing.
 
 ## Assumptions
 
@@ -147,3 +189,5 @@ flags it with fix action.
 2. Should wizard install global `agentic-tool` from local nupkg automatically or only
    verify it’s already installed?
 3. Include legacy-discovery / mcp-codebase-search as optional wizard steps in v1?
+4. (setup agent) Is the host's user-level skill folder (for example `~/.claude/skills/`) also scanned for old skills, or only the project? Scanning it reads outside the project.
+5. (setup agent) Which hosts get the `pipeline-setup` command first: Claude Code only, or every host with `user_command` support?
