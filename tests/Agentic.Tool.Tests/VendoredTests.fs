@@ -131,7 +131,8 @@ let ``missing licence fails and names the folder`` () =
         writeBytes (Path.Combine(copy, "SKILL.md")) (Encoding.UTF8.GetBytes content)
         let errors = Vendored.licenceErrors m [ "grilling", copy; "unrelated", copy ]
         Assert.Single errors |> ignore
-        Assert.Contains(copy, errors.Head)
+        // error paths are shown with '/' on every OS
+        Assert.Contains(copy.Replace(Path.DirectorySeparatorChar, '/'), errors.Head)
         Assert.Contains("LICENSE", errors.Head))
 
 [<Fact>]
