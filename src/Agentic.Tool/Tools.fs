@@ -198,7 +198,7 @@ let runArgv (exe: string) (args: string list) (cwd: string) (timeoutMs: int) : R
 
 /// Q7: stdout alone, decoded as UTF-8 on every OS (for NUL-separated `git -z` output: no stderr mixed in, no code
 /// page). (exit code, stdout); None exit code when the process did not start or timed out.
-let runArgvStdout (exe: string) (args: string list) (cwd: string) (timeoutMs: int) : int option * string =
+let private runArgvStdoutWith (strict: bool) (exe: string) (args: string list) (cwd: string) (timeoutMs: int) : int option * string =
     try
         let psi = ProcessStartInfo(exe)
         for a in args do psi.ArgumentList.Add(a)
@@ -218,10 +218,28 @@ let runArgvStdout (exe: string) (args: string list) (cwd: string) (timeoutMs: in
             let err = p.StandardError.ReadToEndAsync()
             let exited = p.WaitForExit(timeoutMs)
             if not exited then (try p.Kill(true) with _ -> ())
-            Threading.Tasks.Task.WaitAll([| out :> Threading.Tasks.Task; err |], 2000) |> ignore
-            (if exited then Some p.ExitCode else None), (if out.IsCompletedSuccessfully then out.Result else "")
+            if strict && exited then
+                // The pipes can close a little after the process exits on a loaded runner. Wait for them, and never
+                // report success with output that was not fully read: an empty stdout with exit 0 made
+                // `git rev-parse` look like an empty commit id (flaky review tests on Windows CI).
+                let drained = Threading.Tasks.Task.WaitAll([| out :> Threading.Tasks.Task; err |], 30_000)
+                if drained && out.IsCompletedSuccessfully then Some p.ExitCode, out.Result else None, ""
+            else
+                // A child (such as a daemon a CLI starts) may keep the pipes open: do not hang on it.
+                Threading.Tasks.Task.WaitAll([| out :> Threading.Tasks.Task; err |], 2000) |> ignore
+                (if exited then Some p.ExitCode else None), (if out.IsCompletedSuccessfully then out.Result else "")
     with _ ->
         None, ""
+
+/// Run a short-lived CLI (git) and read its stdout in full: a run whose output was not read to the end is a
+/// failure (`None`), never an exit code with partial output.
+let runArgvStdout (exe: string) (args: string list) (cwd: string) (timeoutMs: int) : int option * string =
+    runArgvStdoutWith true exe args cwd timeoutMs
+
+/// For a CLI that may leave a child holding its pipes (a daemon it starts): waits at most 2 s for the pipes after
+/// exit and returns the exit code with whatever output was read.
+let runArgvStdoutLenient (exe: string) (args: string list) (cwd: string) (timeoutMs: int) : int option * string =
+    runArgvStdoutWith false exe args cwd timeoutMs
 
 // ---------------------------------------------------------------------------
 // tools.yml loading

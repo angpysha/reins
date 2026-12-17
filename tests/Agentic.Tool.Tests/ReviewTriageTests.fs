@@ -23,8 +23,9 @@ let private addF root (claim: string) (line: int) =
     run root [ "findings"; "add"; "s1"; "--at"; $"src/a.fs:{line}"; "--severity"; "major"; "--claim"; claim; "--evidence"; "e"; "--suggest"; "s" ]
 
 let private open' root =
-    let c, _, _ = run root [ "open"; "s1"; "--feature"; "specs/x" ]
-    Assert.Equal(0, c)
+    let c, _, e = run root [ "open"; "s1"; "--feature"; "specs/x" ]
+    // show the reason when it fails (a flaky failure on Windows CI once gave only "expected 0, actual 1")
+    Assert.True((c = 0), $"review open exited {c}: {e}")
 
 [<Fact>]
 let ``reject without a reason exits 1 and stores nothing`` () =

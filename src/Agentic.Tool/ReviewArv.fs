@@ -32,7 +32,7 @@ let private commandOf (argv: string list) : string option =
 /// The real arv on PATH (an absent arv: `Installed = false`).
 let real (cwd: string) : Arv =
     match Tools.resolveExecutable "arv" with
-    | Some exe -> { Installed = true; Run = fun argv timeoutMs -> Tools.runArgvStdout exe argv cwd timeoutMs }
+    | Some exe -> { Installed = true; Run = fun argv timeoutMs -> Tools.runArgvStdoutLenient exe argv cwd timeoutMs }
     | None -> { Installed = false; Run = fun _ _ -> None, "" }
 
 let private isLessonRead (argv: string list) : bool =
