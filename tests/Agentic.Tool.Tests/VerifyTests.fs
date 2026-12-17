@@ -16,7 +16,7 @@ let private yamlOf (yaml: string) =
     | Error e -> failwith e
 
 /// A code lane in the shape of `fast` (trimmed): specify, gate, implement, final gate, closeout.
-let private codeLane =
+let private codeLaneRaw =
     """
 inputs:
   spec_verdict: { type: string, default: "" }
@@ -29,6 +29,8 @@ steps:
   - { id: review-final, type: gate, options: [approve, reject], verdict_input: final_verdict }
   - { id: closeout, type: agent, role: infra }
 """
+
+let private codeLane = codeLaneRaw.Replace("\r\n", "\n")
 
 let private overlayFile (dir: string) (wf: string) (name: string) (text: string) : LaneOverlays.Overlay =
     let path = Path.Combine(dir, wf, name)

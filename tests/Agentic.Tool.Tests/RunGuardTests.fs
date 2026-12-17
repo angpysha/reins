@@ -13,7 +13,7 @@ open Agentic.Tool
 let private catalog () = Agentic.Tool.Tests.SkillMetaTests.realCatalogRoot ()
 let private lanesOf () = (Lanes.discover (catalog ()) [] None).Lanes
 let private laneOf (id: string) = lanesOf () |> List.find (fun l -> l.Lane = id)
-let private sourceText (id: string) = File.ReadAllText(Path.Combine((laneOf id).SourceDir, "workflow.yml"))
+let private sourceText (id: string) = File.ReadAllText(Path.Combine((laneOf id).SourceDir, "workflow.yml")).Replace("\r\n", "\n")
 
 let private yamlOf (yaml: string) =
     match Verify.parseYamlText yaml with

@@ -73,7 +73,7 @@ let ``V12 passes after write, fails after a lane edit without regenerating, and 
         writeGenerated cat
         Assert.Equal<Verify.Severity list>([ Verify.Pass ], severities (Verify.v12Findings cat))
         let wf = Path.Combine(cat, "core", "workflows", "pipeline-short", "workflow.yml")
-        let before = File.ReadAllText(wf)
+        let before = File.ReadAllText(wf).Replace("\r\n", "\n")
         let edited = before.Replace("  - id: review-plan\n", "  - id: review-the-plan\n")
         Assert.NotEqual<string>(before, edited)
         File.WriteAllText(wf, edited)

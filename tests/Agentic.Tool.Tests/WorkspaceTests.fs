@@ -45,7 +45,7 @@ let ``(a) an absolute path inside another repository is a hit; inside this one o
 
 [<Fact>]
 let ``(a) ~ paths expand to the home directory`` () =
-    let f = { baseFacts with RepoRootOf = fun p -> if p.StartsWith("/home/u/other") then Some "/home/u/other" else None }
+    let f = { baseFacts with RepoRootOf = fun p -> if p.Replace('\\', '/').StartsWith("/home/u/other") then Some "/home/u/other" else None }
     Assert.Equal<(string * string) list>([ "path", "~/other/x.fs" ], kinds (check f "open ~/other/x.fs"))
 
 [<Fact>]

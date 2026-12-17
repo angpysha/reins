@@ -76,7 +76,7 @@ let withProject (withHandoffOutputs: bool) (f: string -> unit) =
         File.WriteAllText(Path.Combine(feature, "tasks.md"), "# Tasks\n\n- [ ] T009 Package builder: the five parts\n- [ ] T010 Other\n")
         f root
     finally
-        Directory.Delete(root, true)
+        Agentic.Tool.Tests.TestHelpers.deleteTree root
 
 let opts: ReviewPackage.Options =
     { Base = None; Head = None; Task = None; Feature = Some "specs/x"; TestFiles = []; MinorCap = None }

@@ -138,7 +138,7 @@ let private lfHash (bytes: byte[]) =
 let private dirErrors (label: string) (dir: string) (skill: VendoredSkill) : string list =
     [ for file in skill.Files do
         let path = Path.Combine(dir, file)
-        let shown = $"{label}/{file}"
+        let shown = $"{label.Replace(Path.DirectorySeparatorChar, '/')}/{file}"
         match Map.tryFind file skill.Sha256 with
         | None -> yield $"vendored: {shown} has no recorded sha256 in core/vendored.yml"
         | Some expected ->
@@ -178,7 +178,7 @@ let licenceErrors (m: Manifest) (copies: (string * string) list) : string list =
         if File.Exists(Path.Combine(dir, m.LicenseFile)) then
             None
         else
-            Some $"vendored: {dir} lacks {m.LicenseFile} (licence file of vendored skill '{name}')")
+            Some $"vendored: {dir.Replace(Path.DirectorySeparatorChar, '/')} lacks {m.LicenseFile} (licence file of vendored skill '{name}')")
 
 // ---------------------------------------------------------------------------
 // Status cache (.agents/vendored.status.json)

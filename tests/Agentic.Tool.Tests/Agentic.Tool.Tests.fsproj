@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="TestHelpers.fs" />
     <Compile Include="BudgetTests.fs" />
     <Compile Include="HandoffRulesTests.fs" />
     <Compile Include="RunStateTests.fs" />

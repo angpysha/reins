@@ -450,7 +450,7 @@ let ``every hit shows its source and --source filters`` () =
     let r = docsFixture ()
     add r [ "--type"; "decision"; "--body"; "The narwhal and the walrus share a cache." ] |> ignore
     let _, all, _ = recall r [ "narwhal walrus cache"; "--limit"; "10" ]
-    let heads = all.Split('\n') |> Array.filter (fun l -> l <> "" && not (l.StartsWith " ") && not (l.EndsWith " hits"))
+    let heads = all.Split('\n') |> Array.map (fun l -> l.TrimEnd('\r')) |> Array.filter (fun l -> l <> "" && not (l.StartsWith " ") && not (l.EndsWith " hits"))
     Assert.True(heads.Length >= 3)
     Assert.All(heads, fun l -> Assert.Matches(@"^\[(spec|plan|tasks|glossary|adr|run_handoff|session_handoff|entry)\] ", l))
     Assert.Contains("[entry] ", all)

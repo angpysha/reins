@@ -816,7 +816,7 @@ let markEnded (root: string) (session: string) (runId: string) (how: string) (no
 let lockRunIdsIn (sessionStateDir: string) : string list =
     try
         if Directory.Exists sessionStateDir then
-            [ for f in Directory.GetFiles(sessionStateDir, "*.json") do
+            [ for f in Directory.GetFiles(sessionStateDir, "*.json") |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b)) do
                   let n = Path.GetFileName f
                   if n.IndexOf('.') = n.Length - 5 && n <> "chat.json" then yield n.Substring(0, n.Length - 5) ]
         else []
@@ -837,7 +837,7 @@ let openLocks (root: string) : (string * string) list =
         let dir = Path.Combine(Registry.userRunsDirectory (), projectId root)
         if not (Directory.Exists dir) then []
         else
-            [ for s in Directory.GetDirectories dir |> Array.sort do
+            [ for s in Directory.GetDirectories dir |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b)) do
                   let session = Path.GetFileName s |> string
                   if safeName.IsMatch session then
                       for r in openLocksOf root session do yield session, r ]
