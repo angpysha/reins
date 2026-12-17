@@ -848,6 +848,7 @@ Feature owner: check the feature dossier (dossier.md) against the ids the tool r
 ```text
 agentic-tool owner check [--feature DIR] [--target DIR] [--write-hashes]
 agentic-tool owner accept-unknown <session> <id> --reason TEXT [--feature DIR] [--target DIR]
+agentic-tool owner approve-reason <session> <gate> --reason TEXT [--target DIR]
 ```
 
 | Option | Meaning |
@@ -859,7 +860,9 @@ agentic-tool owner accept-unknown <session> <id> --reason TEXT [--feature DIR] [
 | `sections` | Request, Goal and scope and Coverage must be present and not empty (refused, section named) |
 | `budget` | the dossier line limit is artifact_lines.dossier of the lane (default 200, ## Sources not counted); over it is flagged, not refused |
 | `exit codes` | 0 accepted (unknowns are counted, they do not fail), 1 ids or sections missing (named) or dossier stale (changed file and ids named), 2 bad arguments, no feature directory or spec.md |
-| `accept-unknown` | HUMAN-ONLY (the pre-bash hook blocks it while an agent-step session is in progress): mark an open unknown of the dossier "accepted as unknown" with a reason, so the feature owner's handoff is no longer refused for it; stored in _code_agent/<session>/review/owner/accepted-unknown.json (Q-R12, proposed by increment E). Exit 1 when the id is not an open unknown or the reason is empty |
+| `accept-unknown` | HUMAN-ONLY (the pre-bash hook blocks it while an agent-step session is in progress): mark an open unknown of the dossier "accepted as unknown" with a reason, so the feature owner's handoff is no longer refused for it; stored in _code_agent/<session>/review/owner/accepted-unknown.json (Q-R12). Exit 1 when the id is not an open unknown or the reason is empty |
+| `approve-reason` | HUMAN-ONLY (the pre-bash hook blocks it while an agent-step session is in progress): the human's reason to approve a gate (spec, plan, tasks or final) although the latest owner assessment marks a scenario `not met` (FR-018, Q-R9). Writes _code_agent/<session>/review/owner/reasons/<gate>.json (bound to the assessment run it was given for) and one `decision` entry (origin human). The gate then accepts `approve`; without the reason, or after a newer assessment, `approve` is refused and `reject` is never affected. Exit 1 when the reason is empty, the gate has no assessment, the assessment has no `not met`, or the memory rules refuse the entry |
+| `assessments` | each accepted owner run keeps its own file `_code_agent/<session>/review/owner/<gate>/<run key>.json`, never overwritten; the gate card and the gate read the latest by acceptance time (Q-R12) |
 
 **Examples**
 
@@ -885,6 +888,12 @@ Accept an unknown the human will not answer:
 
 ```bash
 agentic-tool owner accept-unknown s1 AS-2.1 --reason "out of scope for this release"
+```
+
+Approve over a scenario the owner marked not met:
+
+```bash
+agentic-tool owner approve-reason s1 tasks --reason "AS-2.1 is covered by the next release"
 ```
 
 ## review

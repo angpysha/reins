@@ -112,6 +112,12 @@ let private writeAndReport (out: TextWriter) (err: TextWriter) (now: DateTime) (
           ArvRound = arvRound
           Head = ReviewStore.headCommit project |> Option.defaultValue ""
           At = Runs.utcStamp now }
+    // Spec 017 FR-011, SC-006 (T031): a verdict is not written while a run that produced the assessed artifacts is in progress.
+    match Independence.verdictRefusals (Runs.sessionDir project session) with
+    | refusals when not refusals.IsEmpty ->
+        for r in refusals do err.WriteLine $"review verdict: {r}"
+        1
+    | _ ->
     match ReviewStore.writeVerdict project session record with
     | Ok() ->
         let rel = Path.GetRelativePath(project, ReviewStore.verdictPath project session r.Round).Replace('\\', '/')

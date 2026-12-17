@@ -263,7 +263,7 @@ let ``T026 an accepted assessment is stored per gate with the run records, next 
     withFeature dossierText (fun root dir ->
         let a = assessment "tasks" goodRows None
         let path = Owner.storeAssessment root "s1" "tasks" "owner-tasks" dir a now
-        Assert.Equal("_code_agent/s1/review/owner/tasks.json", path)
+        Assert.Equal("_code_agent/s1/review/owner/tasks/owner-tasks.json", path)
         let stored = JsonNode.Parse(File.ReadAllText(Path.Combine(root, path))).AsObject()
         let run = stored["run"].GetValue<string>()
         Assert.Equal("owner-tasks", run)

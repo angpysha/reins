@@ -6,8 +6,10 @@ module Agentic.Tool.Owner
 //   - the assessment stored per gate with the run records;
 //   - the human-only verb `owner accept-unknown`.
 //
-// Paths (Q-R12, proposed by increment E, to be confirmed), next to the verdict file `review/round-<n>/verdict.json`:
-//   _code_agent/<session>/review/owner/<gate>.json            the latest accepted assessment of a gate
+// Paths (Q-R12, decided 2026-12-17), next to the verdict file `review/round-<n>/verdict.json`:
+//   _code_agent/<session>/review/owner/<gate>/<run key>.json  one file per accepted owner run, never overwritten;
+//                                                             readers take the latest by acceptance time
+//   _code_agent/<session>/review/owner/reasons/<gate>.json    the human's reason to approve over a `not met` (Q-R9)
 //   _code_agent/<session>/review/owner/accepted-unknown.json  the unknowns the human accepted, with the reason
 //   _code_agent/<session>/review/owner/assignment.json        the owner assignment of the session
 
@@ -17,7 +19,11 @@ open System.Text.Json.Nodes
 open Agentic.Tool.Journal
 
 let ownerDir (project: string) (session: string) : string = Path.Combine(ReviewStore.reviewDir project session, "owner")
-let assessmentPath (project: string) (session: string) (gate: string) : string = Path.Combine(ownerDir project session, $"{gate}.json")
+let assessmentDir (project: string) (session: string) (gate: string) : string = Path.Combine(ownerDir project session, gate)
+let private safeName (key: string) : string = Text.RegularExpressions.Regex.Replace(key, @"[^A-Za-z0-9._-]", "_")
+let assessmentPath (project: string) (session: string) (gate: string) (runKey: string) : string =
+    Path.Combine(assessmentDir project session gate, safeName runKey + ".json")
+let reasonPath (project: string) (session: string) (gate: string) : string = Path.Combine(ownerDir project session, "reasons", $"{gate}.json")
 let acceptedPath (project: string) (session: string) : string = Path.Combine(ownerDir project session, "accepted-unknown.json")
 let assignmentPath (project: string) (session: string) : string = Path.Combine(ownerDir project session, "assignment.json")
 
@@ -231,9 +237,222 @@ let storeAssessment (project: string) (session: string) (gate: string) (runKey: 
         src[f] <- (match h with Some x -> JsonValue.Create x :> JsonNode | None -> null)
     o["sources"] <- src
     o["assessment"] <- a.DeepClone()
-    let path = assessmentPath project session gate
+    // never overwritten: a second file for the same run key (a re-issued card) gets a numeric suffix
+    let path =
+        let first = assessmentPath project session gate runKey
+        let rec pick (n: int) =
+            let p = if n = 1 then first else Path.Combine(Path.GetDirectoryName first, Path.GetFileNameWithoutExtension first + $"-{n}.json")
+            if File.Exists p then pick (n + 1) else p
+        pick 1
     writeJson path o
     rel project path
+
+// ---------------------------------------------------------------------------
+// Reading the latest assessment of a gate (Q-R12)
+// ---------------------------------------------------------------------------
+
+type Stored =
+    { Gate: string
+      Run: string
+      At: string
+      File: string
+      NotMet: string list
+      Met: int
+      Unverifiable: int
+      Absent: string list
+      Extra: string list
+      Verdict: (int * string) option }
+
+let private strList (n: JsonNode | null) : string list =
+    match n with
+    | :? JsonArray as a ->
+        [ for x in a do
+              match x with
+              | :? JsonValue as v ->
+                  match v.TryGetValue<string>() with
+                  | true, s when not (isNull s) -> yield s
+                  | _ -> ()
+              | _ -> () ]
+    | _ -> []
+
+let private storedOf (project: string) (path: string) : Stored option =
+    match readObject path with
+    | Some o when str o "run" <> "" ->
+        let a = match o["assessment"] with :? JsonObject as x -> x | _ -> JsonObject()
+        let rows = match a["scenarios"] with :? JsonArray as r -> [ for n in r do match n with :? JsonObject as x -> yield x | _ -> () ] | _ -> []
+        let count (st: string) = rows |> List.filter (fun r -> str r "status" = st) |> List.length
+        let drift = match a["drift"] with :? JsonObject as d -> d | _ -> JsonObject()
+        let verdict =
+            match a["verdict_read"] with
+            | :? JsonObject as v ->
+                let round = match v["round"] with :? JsonValue as x -> (match x.TryGetValue<int>() with | true, n -> n | _ -> 0) | _ -> 0
+                Some(round, str v "verdict")
+            | _ -> None
+        Some
+            { Gate = str o "gate"
+              Run = str o "run"
+              At = str o "at"
+              File = rel project path
+              NotMet = rows |> List.filter (fun r -> str r "status" = "not met") |> List.map (fun r -> str r "id")
+              Met = count "met"
+              Unverifiable = count "not verifiable yet"
+              Absent = strList drift["asked_but_absent"]
+              Extra = strList drift["present_but_not_asked"]
+              Verdict = verdict }
+    | _ -> None
+
+/// Every accepted assessment of a gate, oldest first by acceptance time (file name breaks a tie).
+let assessmentsOf (project: string) (session: string) (gate: string) : Stored list =
+    let dir = assessmentDir project session gate
+    if not (Directory.Exists dir) then []
+    else
+        Directory.GetFiles(dir, "*.json")
+        |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b))
+        |> Array.toList
+        |> List.choose (storedOf project)
+        |> List.sortWith (fun a b -> match String.CompareOrdinal(a.At, b.At) with 0 -> String.CompareOrdinal(a.File, b.File) | c -> c)
+
+/// The latest accepted assessment of a gate: the one the gate card shows and the gate reads.
+let latestAssessment (project: string) (session: string) (gate: string) : Stored option =
+    assessmentsOf project session gate |> List.tryLast
+
+// ---------------------------------------------------------------------------
+// The human's reason to approve over a `not met` (Q-R9, FR-018)
+// ---------------------------------------------------------------------------
+
+let gateNames = [ "spec"; "plan"; "tasks"; "final" ]
+
+type Reason = { Gate: string; Run: string; Text: string; NotMet: string list; Entry: string; At: string }
+
+let readReason (project: string) (session: string) (gate: string) : Reason option =
+    match readObject (reasonPath project session gate) with
+    | Some o when str o "reason" <> "" ->
+        Some { Gate = str o "gate"; Run = str o "run"; Text = str o "reason"; NotMet = strList o["not_met"]; Entry = str o "entry"; At = str o "at" }
+    | _ -> None
+
+let private reasonEntry (session: string) (now: DateTime) (gate: string) (notMet: string list) (reason: string) (feature: string option) : Memory.Entry =
+    let scope, scopeRef = match feature with Some f -> "feature", f | None -> "project", ""
+    { Fields =
+        [ yield "id", $"owner-approve-{gate}-{now:yyyyMMddHHmmss}"
+          yield "type", "decision"
+          yield "scope", scope
+          if scopeRef <> "" then yield "scope_ref", scopeRef
+          yield "state", "accepted"
+          yield "origin", "human"
+          yield "author", "human"
+          yield "date", now.ToString("yyyy-MM-dd")
+          yield "session", session ]
+        |> Map.ofList
+      Body = $"At the {gate} gate the human approves although the owner found {csv notMet} not met: {oneLineText reason}" }
+
+/// `owner approve-reason <session> <gate> --reason TEXT`: the human's reason, a file in the run records and a `decision` entry.
+/// Refused (nothing written): no reason, a gate that is not one of the four, no assessment of the gate, no `not met` in it,
+/// or an entry the memory rules refuse (length, secrets).
+let approveReason (project: string) (session: string) (gate: string) (reason: string) (now: DateTime) : Result<string, string> =
+    if String.IsNullOrWhiteSpace reason then
+        Error "a reason is required (--reason TEXT): why approving is right although a scenario is not met"
+    elif not (List.contains gate gateNames) then
+        Error $"'{gate}' is not an owner gate ({csv gateNames})"
+    else
+        match latestAssessment project session gate with
+        | None -> Error $"no owner assessment of the {gate} gate for session '{session}'; there is nothing to approve over"
+        | Some a when a.NotMet.IsEmpty ->
+            Error $"the latest assessment of the {gate} gate (run {a.Run}) has no scenario marked not met, so approve needs no reason"
+        | Some a ->
+            let entry = reasonEntry session now gate a.NotMet reason (Memory.currentFeature project None)
+            match Memory.tryWriteEntry project entry with
+            | Error e -> Error $"the decision entry was refused ({e}); shorten the reason (at most two sentences); no reason was recorded"
+            | Ok() ->
+                let o = JsonObject()
+                o["gate"] <- JsonValue.Create gate
+                o["run"] <- JsonValue.Create a.Run
+                o["assessment"] <- JsonValue.Create a.File
+                o["not_met"] <- JsonArray(a.NotMet |> List.map (fun s -> JsonValue.Create s :> JsonNode) |> List.toArray)
+                o["reason"] <- JsonValue.Create(oneLineText reason)
+                o["entry"] <- JsonValue.Create(Memory.id entry)
+                o["source"] <- JsonValue.Create "cli"
+                o["at"] <- JsonValue.Create(Runs.utcStamp now)
+                writeJson (reasonPath project session gate) o
+                Runs.appendEvents
+                    (Runs.sessionDir project session)
+                    [ let p = JsonObject()
+                      p["gate"] <- JsonValue.Create gate
+                      p["not_met"] <- JsonValue.Create(csv a.NotMet)
+                      p["entry"] <- JsonValue.Create(Memory.id entry)
+                      yield { At = Runs.utcStamp now; Type = "approve_reason_recorded"; Agent = None; Payload = p } ]
+                Ok $"reason recorded for the {gate} gate over not met {csv a.NotMet}: {rel project (reasonPath project session gate)} (decision entry {Memory.id entry})"
+
+/// Why the human's `approve` at the gate of owner gate `gate` cannot pass now, or None (pure over the reader results):
+/// the latest assessment has a `not met` scenario and no reason of the human matches it (the reason names the
+/// assessment run it was given for; a newer assessment needs a new reason).
+let reasonRefusal (gate: string) (latest: Stored option) (reason: Reason option) (session: string) (gateKey: string) : string option =
+    match latest with
+    | Some a when not a.NotMet.IsEmpty ->
+        match reason with
+        | Some r when r.Run = a.Run -> None
+        | stale ->
+            let note = match stale with Some r -> $" (the reason on file was given for run {r.Run}, not for the latest assessment, run {a.Run})" | None -> ""
+            Some
+                $"gate '{gateKey}': the feature owner marked {csv a.NotMet} not met (run {a.Run}), so approve needs the human's reason{note}; the human runs in a terminal: agentic-tool owner approve-reason {session} {gate} --reason TEXT, then replies approve again (reject needs none)"
+    | _ -> None
+
+// ---------------------------------------------------------------------------
+// The gate card: the owner's and the reviewer's positions (FR-018, FR-019)
+// ---------------------------------------------------------------------------
+
+let private wrap (width: int) (text: string) : string list =
+    let words = text.Split([| ' ' |], StringSplitOptions.RemoveEmptyEntries)
+    let lines = ResizeArray<string>()
+    let cur = Text.StringBuilder()
+    for w in words do
+        if cur.Length > 0 && cur.Length + 1 + w.Length > width then
+            lines.Add(cur.ToString())
+            cur.Clear() |> ignore
+        if cur.Length > 0 then cur.Append(' ') |> ignore
+        cur.Append(w) |> ignore
+    if cur.Length > 0 then lines.Add(cur.ToString())
+    lines |> Seq.toList
+
+/// Two blocks side by side (plain text, `|` between): a line of the left block, padded, then the right one.
+let sideBySide (leftTitle: string) (left: string list) (rightTitle: string) (right: string list) : string =
+    let w = 44
+    let col (title: string) (items: string list) = title :: (items |> List.collect (wrap w))
+    let l = col leftTitle left
+    let r = col rightTitle right
+    let n = max l.Length r.Length
+    let at (xs: string list) i = if i < xs.Length then xs[i] else ""
+    String.Join("\n", [ for i in 0 .. n - 1 -> ((at l i).PadRight w + " | " + at r i).TrimEnd() ])
+
+let private ownerLines (a: Stored) : string list =
+    let listOrNone (xs: string list) = if xs.IsEmpty then "none" else String.Join("; ", xs)
+    let notMetText = if a.NotMet.IsEmpty then "" else " (" + csv a.NotMet + ")"
+    [ "run " + a.Run + ", accepted " + a.At
+      $"met {a.Met}; not met {a.NotMet.Length}{notMetText}; not verifiable yet {a.Unverifiable}"
+      "asked but absent: " + listOrNone a.Absent
+      "present but not asked: " + listOrNone a.Extra ]
+
+/// The owner's and the reviewer's positions as recommendations. `readsVerdict`: the final gate, which also reads the
+/// verdict file. Empty when there is no assessment yet. When the two differ (the owner has a `not met` and the reviewer
+/// approved, or the owner has none and the reviewer asked for changes) both are printed side by side and the card says
+/// that neither resolves it; the gate itself already waits for the human's answer.
+let positionsText (project: string) (session: string) (gate: string) (readsVerdict: bool) : string =
+    match latestAssessment project session gate with
+    | None -> ""
+    | Some a ->
+        let verdict = if readsVerdict then ReviewStore.latestVerdict project session else None
+        let ownerObjects = not a.NotMet.IsEmpty
+        match verdict with
+        | Some(r, Some v) ->
+            let reviewerObjects = v.Verdict <> "approved"
+            let reviewerLines = [ $"round {r.Round}, source {v.Source}, {v.At}"; $"verdict {v.Verdict}" ]
+            if ownerObjects <> reviewerObjects then
+                "DISAGREEMENT: the feature owner and the reviewer differ. Both are recommendations; neither resolves it, the human decides.\n"
+                + sideBySide "FEATURE OWNER" (ownerLines a) "REVIEWER" reviewerLines
+            else
+                "RECOMMENDATIONS (the human decides):\n" + sideBySide "FEATURE OWNER" (ownerLines a) "REVIEWER" reviewerLines
+        | _ ->
+            "RECOMMENDATION of the feature owner (the human decides):\n"
+            + String.Join("\n", ownerLines a |> List.map (fun l -> "  " + l))
 
 /// `owner accept-unknown <session> <id> --reason TEXT [--feature DIR] [--target DIR]`. Human-only: the pre-bash hook blocks it
 /// while an agent-step session is in progress (Hooks.fs humanOnlyRx).
@@ -278,7 +497,36 @@ let runAccept (out: TextWriter) (err: TextWriter) (cwd: string) (argv: string li
         err.WriteLine $"owner accept-unknown: {usage}"
         2
 
+/// `owner approve-reason <session> <gate> --reason TEXT [--target DIR]`. Human-only, like `accept-unknown`.
+let runApproveReason (out: TextWriter) (err: TextWriter) (now: DateTime) (cwd: string) (argv: string list) : int =
+    let usage = "usage: agentic-tool owner approve-reason <session> <gate: spec|plan|tasks|final> --reason TEXT [--target DIR]"
+    let rec parse (args: string list) (pos: string list) (reason: string option) (target: string option) =
+        match args with
+        | [] -> Ok(List.rev pos, reason, target)
+        | "--reason" :: v :: r -> parse r pos (Some v) target
+        | "--target" :: v :: r -> parse r pos reason (Some v)
+        | a :: _ when a.StartsWith "--" -> Error $"unexpected option '{a}'"
+        | a :: r -> parse r (a :: pos) reason target
+    match parse argv [] None None with
+    | Ok([ session; gate ], reason, target) ->
+        let project = Path.GetFullPath(defaultArg target cwd)
+        match (try approveReason project session gate (defaultArg reason "") now with ex -> Error ex.Message) with
+        | Ok msg ->
+            out.WriteLine msg
+            out.WriteLine "next: the human replies approve at the gate; the tool reads this reason there"
+            0
+        | Error e ->
+            err.WriteLine $"owner approve-reason: {e}"
+            1
+    | Ok _ ->
+        err.WriteLine $"owner approve-reason: {usage}"
+        2
+    | Error e ->
+        err.WriteLine $"owner approve-reason: {e} ({usage})"
+        2
+
 let runCli (argv: string list) : int =
     match argv with
     | "accept-unknown" :: rest -> runAccept Console.Out Console.Error (Directory.GetCurrentDirectory()) rest
+    | "approve-reason" :: rest -> runApproveReason Console.Out Console.Error DateTime.UtcNow (Directory.GetCurrentDirectory()) rest
     | _ -> Dossier.runCli argv

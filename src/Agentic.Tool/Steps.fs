@@ -2492,6 +2492,47 @@ let ownerGateInfo (workflow: YamlMappingNode option) (stepId: string) : (string 
             Some(gate, reads)
     | _ -> None
 
+/// The owner gate whose assessment a human gate step shows, and whether that gate also reads the review verdict: the
+/// nearest top-level owner step before the gate step, with no other gate between them. None for any other gate.
+let ownerGateOfGateStep (workflow: YamlMappingNode option) (gateStepId: string) : (string * bool) option =
+    match workflow with
+    | None -> None
+    | Some wf ->
+        let top = match Lanes.trySequence wf "steps" with Some s -> [ for c in s.Children do match c with :? YamlMappingNode as m -> yield m | _ -> () ] | None -> []
+        match top |> List.tryFindIndex (fun m -> Lanes.tryScalar m "id" = Some gateStepId && Lanes.tryScalar m "type" = Some "gate") with
+        | None -> None
+        | Some gi ->
+            let gateStep = top[gi]
+            top
+            |> List.take gi
+            |> List.rev
+            |> List.takeWhile (fun m -> Lanes.tryScalar m "type" <> Some "gate")
+            |> List.tryPick (fun m -> OwnerLane.ownerGateOf m)
+            |> Option.map (fun g -> g, (Lanes.tryScalar gateStep "verdict_file") |> Option.exists (fun v -> v <> "prior_work"))
+
+/// Spec 017 FR-018 (Q-R9): `approve` at an owner gate over a `not met` scenario needs the human's reason, given with
+/// `owner approve-reason`. `reject`, a gate already answered and a gate with no owner step are not asked.
+let ownerGateRefusal (workflow: YamlMappingNode option) (gateStepId: string) (recorded: string option) (answer: string) (project: string) (session: string) (key: string) : string option =
+    if recorded.IsSome || answer = "reject" then None
+    else
+        match ownerGateOfGateStep workflow gateStepId with
+        | None -> None
+        | Some(gate, _) -> Owner.reasonRefusal gate (Owner.latestAssessment project session gate) (Owner.readReason project session gate) session key
+
+/// Spec 017 FR-011 (T031): a handoff with an assessment is written by an owner run that did not produce what it
+/// assesses; any other role's handoff carries no assessment. A refusal names the run.
+let independenceReasons (sessionDir: string) (card: JsonObject) (key: string) (parsed: JsonObject option) : string list =
+    let role = defaultArg (jstr card "role") ""
+    let hasAssessment = parsed |> Option.bind (fun o -> jobj o "outputs") |> Option.exists (fun x -> not (isNull x["assessment"]))
+    let artifacts = parsed |> Option.map (fun o -> jstrList o "artifacts") |> Option.defaultValue []
+    if role = Roles.ownerRole then
+        match jstr card "owner_gate" with
+        | Some gate -> Independence.assessmentRefusals sessionDir gate key role artifacts
+        | None -> []
+    elif hasAssessment then
+        [ $"independence: run '{key}' (role {role}) wrote an owner assessment; only the owner role does, and only a run that produced none of the assessed artifacts (spec 017 FR-011)" ]
+    else []
+
 /// The fields an owner card carries: the dossier path, the gate, the only file it may change (read-only, T028) and, at
 /// the gate that reads the review verdict, the verdict file path (T029). Error when the feature directory is unknown.
 let ownerCardFields (project: string) (session: string) (workflow: YamlMappingNode option) (stepId: string) (card: JsonObject) : Result<unit, string> =
@@ -2873,6 +2914,14 @@ let private prepareGateCard (ctx: Context) (stepId: string) : Result<Prepared, s
             | Some _ ->
                 let arv = (Tools.resolveExecutable "arv").IsSome
                 { g with Message = g.Message + "\n\n" + ReviewRequest.gateText ctx.Project ctx.Session ctx.WorkflowId arv }
+            | None -> g
+        // Spec 017 FR-018, FR-019 (T032, T033): the owner's assessment (and, at the final gate, the verdict) as
+        // recommendations; side by side with the disagreement named when they differ. The gate still waits for the human.
+        let g =
+            match ownerGateOfGateStep ctx.Workflow stepId with
+            | Some(ownerGate, reads) ->
+                let text = Owner.positionsText ctx.Project ctx.Session ownerGate reads
+                if text = "" then g else { g with Message = g.Message + "\n\n" + text }
             | None -> g
         let card = gateCard key stepId ctx.Engine.RunId ctx.Session ctx.WorkflowId g
         let issued = { Key = key; Agent = "human"; Model = None }
@@ -3840,6 +3889,9 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
         // Spec 017 FR-008, SC-003: a review gate passes (any option but reject) only on an approved verdict file.
         | _, Some v, Some _ when (reviewGateVerdictRefusal g recorded v project opts.Session key).IsSome ->
             refused (reviewGateVerdictRefusal g recorded v project opts.Session key).Value
+        // Spec 017 FR-018, Q-R9: approve over a `not met` scenario needs the human's reason (owner approve-reason).
+        | _, Some v, Some _ when (ownerGateRefusal lockedWorkflow gateId recorded v project opts.Session key).IsSome ->
+            refused (ownerGateRefusal lockedWorkflow gateId recorded v project opts.Session key).Value
         // P2 (X1): a hook removed mid-run: no verdict is taken until it is back.
         | _, Some _, Some _ when recorded.IsNone && lock |> Option.exists (fun l -> l.Attest = RunGuard.attestHook) && (hooksRefusal project "claude").IsSome ->
             guardEvent sdir now "verdict_unattested" [ "engine_run_id", runId; "gate", gateId; "reason", "hooks missing" ]
@@ -4079,8 +4131,11 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
             if jstr card "role" = Some Roles.ownerRole && resultField = Some "done" && verdict.Reasons.IsEmpty then
                 ownerHandoffReasons project opts.Session card parsed
             else []
+        let independence =
+            if resultField = Some "done" && verdict.Reasons.IsEmpty then independenceReasons sdir card key parsed else []
         let reasons =
             verdict.Reasons
+            @ independence
             @ ownerReasons
             @ memoryReasons
             @ linkReasons
