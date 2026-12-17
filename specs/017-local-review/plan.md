@@ -164,12 +164,15 @@ Exposed by this plan:
 - **Q-R6** The dossier is committed (FR-024); the entries it cites live in `.agents/memory/` and are not (016 FR-034). Another machine cannot resolve those ids and `recall` returns a different set there, so the expected list differs. Does the dossier embed the entry text? Waits: T003, T004.
   **Decided 2026-12-16**: the dossier does not embed entry text, but the dossier line for an entry id carries its meaning in words (`- <entry id>: <one line>`), because entries are machine-local; a line that only repeats the id counts as missing.
 - **Q-R7** How is "the run that produced" an artifact known for human-written or pre-pipeline artifacts? This plan treats them as having no producing run. Waits: T031.
+  **Decided 2026-12-17**: as this plan treats them: human-written and pre-pipeline artifacts have no producing run, so any run may review them; the independence check applies only to artifacts the pipeline produced.
 - **Q-R8** How strict is reviewer isolation (FR-003, FR-010) given that a separate session can read the whole repository? This plan makes it `partial`. Waits: T012.
   **Decided 2026-12-16**: isolation is `partial` (row `reviewer-package-only` in `core/enforcement.yml`): the card names the package as the only input and the package never holds the implementer's summary or brief, but a separate session can still read the repository; the row and `review-findings` state this limit.
 - **Q-R9** `approve` over a `not met` needs a human reason (FR-018). Gates take `approve|reject` today with no reason field; where does the reason enter (a gate input, a separate verb)? Waits: T032. Related to 016 Q-P11.
+  **Decided 2026-12-17**: a separate human-only `agentic-tool` verb records the reason into a file in the run records; lane gates keep `approve|reject` and read that file, as the review gate reads `verdict.json`. Same mechanism as 016 Q-P11.
 - **Q-R10** What is the line limit of a dossier (a `dossier` kind in `artifact_lines`, 014 FR-045)? No value is given. Waits: T003.
   **Decided 2026-12-16**: 200 lines, as `dossier: 200` in `artifact_lines` of the `pipeline-short`, `-fast` and `-full` lanes (not spike, not micro); `## Sources` does not count; 200 is used when no lane budget resolves; over budget is flagged, not refused, like other artifacts.
 - **Q-R11** FR-017 names four gates (spec, plan, tasks, final). Lanes have more (`review-clarify`, `review-converge`, `review-security`, `review-impl`). Does the owner assess only the four? Waits: T025.
+  **Decided 2026-12-17**: only the four gates of FR-017 (spec, plan, tasks, final). The other review gates keep their own reviewers, and the owner does not assess them.
 - **Q-R12** Exact paths of the verdict file and the owner assessments inside the run records. FR-024 fixes only "with the run records, next to the verdict file". Waits: T008, T019, T026.
   **Decided 2026-12-16** for the verdict: `_code_agent/<session>/review/round-<n>/verdict.json`; owner assessments stay open (T026).
 - **Q-R13** The cap on `minor` findings (FR-004) has no value. Waits: T011.

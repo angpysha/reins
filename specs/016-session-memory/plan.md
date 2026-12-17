@@ -175,7 +175,9 @@ Exposed by this plan (each marks the tasks that wait on it):
 - **Q-P8** What does "hits disagree" mean for the conflict marking of FR-015 and FR-029? No rule is given; a model judgement at recall time conflicts with "no model" (FR-002). Waits: T023, T043.
 - **Q-P9** FR-021 needs the 014 code map; until 014 E ships the check can only use `query`/`fallback`. Is that acceptable, or does FR-021 wait for 014 E? Waits: T037.
 - **Q-P10** FR-017 says "a lane". Do `spike` and `micro` get the prior-work check? Waits: T032, T034.
+  **Decided 2026-12-17**: no. The prior-work check runs in `short`, `fast` and `full` only; `spike` and `micro` stay light, the same split as the review gate and the feature owner.
 - **Q-P11** Does a gate accept three answers (stop, extend, proceed)? The lane gates take `approve|reject` today with attested verdicts. Waits: T034.
+  **Decided 2026-12-17**: lane gates keep `approve|reject`. The three-way answer (stop, extend, proceed) is recorded by a separate human-only `agentic-tool` verb into a file in the run records, and the gate reads that file, as the review gate reads `verdict.json` (017 FR-008). Same mechanism as 017 Q-R9.
 - **Q-P12** Which role and tier run the extraction (FR-026)? The role enum in `core/roles.yml` has no extraction role; none is invented here. Waits: T044.
 - **Q-P13** What is a "repeated question" for FR-012 and SC-002: an exact id match against a `recall_asked` event or a business-meaning match? Waits: T029, T048.
 - **Q-P14** FR-034 makes memory local to a machine. 017's dossier is committed and cites entry ids. Is losing them on another machine acceptable? Waits: no 016 task; listed for 017 T-numbers there.
