@@ -109,8 +109,9 @@ Before adding a new file, module, class, function, or helper, produce a **Dedupe
 
 ### Graceful degradation
 
-If the MCP server is unavailable: state **DEGRADED MODE** and stop before making changes.
-Full priority chain (semantic MCP → default tools): `rules/code-search.mdc` +
+If the MCP server is unavailable: state **DEGRADED MODE** once, keep working with the layers that remain
+(structural, then Grep/Glob/Read), and cite the search you ran as the evidence for each claim. Do not stop.
+Full layer order (map slice → query → structural → fallback → semantic as leads): `rules/code-search.mdc` +
 `skills/code-search/SKILL.md`.
 
 ## Beads issue tracker (`br` only)

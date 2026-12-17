@@ -46,6 +46,7 @@
     <Compile Include="DossierTests.fs" />
     <Compile Include="OwnerTests.fs" />
     <Compile Include="IndependenceTests.fs" />
+    <Compile Include="CodeMapTests.fs" />
     <Compile Include="ReviewPackageTests.fs" />
     <Compile Include="ReviewStoreTests.fs" />
     <Compile Include="ReviewCliTests.fs" />

@@ -929,7 +929,7 @@ let private enrichedFields =
     set [ "kind"; "key"; "step_id"; "run_id"; "session"; "workflow_id"; "workspace_id"; "role"; "command"; "item"; "inside_fan_out"; "task_id"
           "inputs"; "outputs"; "required_outputs"; "modules"; "skills"; "module_paths"; "module_index"; "retry_cap"; "tier"; "model"; "agent"; "agent_layer"
           "agent_path"; "brief_path"; "handoff_path"; "isolation"; "dispatch"; "degraded"; "degraded_tools"
-          "declared_files"; "work_kind"; "iteration"; "item_index"; "batch"; "findings_from"; "host" ]
+          "declared_files"; "work_kind"; "iteration"; "item_index"; "batch"; "findings_from"; "host"; "map_slice" ]
 
 /// The enriched card (contract "Step card" plus `tier` and `model`). Stub fields not in the contract
 /// (`task`, ...) are kept after the contract fields.
@@ -2564,6 +2564,38 @@ let ownerHandoffReasons (project: string) (session: string) (card: JsonObject) (
             Owner.dossierProblems r accepted
             @ Owner.assessmentProblems gate scenarios (jstr card "review_verdict_file").IsSome (Owner.verdictState project session) (match assessment with Some a -> a | None -> null)
 
+/// Spec 014 E1 (FR-059, FR-060): the map slice of an implement card. The slice is a file the brief names; its tokens count
+/// toward `brief_tokens`, and it is cut to the room the rest of the brief leaves, so it never makes the brief too big.
+/// Returns the brief with the reference line, and the slice to write (path-independent text and its facts).
+let mapSliceFor (project: string) (card: JsonObject) (brief: string) (briefLimit: int) (slicePath: string) : string * CodeMap.SliceInfo option =
+    let tokensOf (t: string) = Budget.estTokens (Encoding.UTF8.GetByteCount t)
+    let cfg = CodeMap.readConfig project
+    let room = briefLimit - tokensOf brief - 70
+    if room < 120 then brief, None
+    else
+        let title = defaultArg (jstr card "task") (defaultArg (jstr card "task_id") (defaultArg (jstr card "key") "task"))
+        let declared = jstrList card "declared_files"
+        let named = CodeMap.namedSymbols (defaultArg (jstr card "task") "")
+        match CodeMap.sliceFor project title declared named (min cfg.SliceBudget room) with
+        | None -> brief, None
+        | Some s ->
+            let label =
+                if s.Provider = "fallback" then "fallback: word search, no callers"
+                elif s.Stale then $"{s.Provider}, STALE"
+                else s.Provider
+            let line =
+                $"- Map slice (approximate; {label}; map commit {s.MapCommit}): {slicePath}; orientation for callers and dependents, not evidence; confirm with a live query before changing a public signature (FR-061).\n"
+            let withLine = withMemoryBlock brief line
+            if tokensOf withLine + s.Tokens > briefLimit then brief, None else withLine, Some s
+
+/// Spec 014 FR-063: whether the `query` layer (Serena) is usable for this card, from the tool check (a failed optional
+/// tool is in `degraded`). Recorded in the run's metrics.
+let queryAvailability (catalog: string) (degraded: string list) : string =
+    let queryTools = CodeMap.toolLanguages catalog |> List.filter (fun (_, layer, _) -> layer = "query") |> List.map (fun (id, _, _) -> id)
+    if queryTools.IsEmpty then "unknown"
+    elif queryTools |> List.exists (fun id -> not (List.contains id degraded)) then "available"
+    else "unavailable"
+
 let private prepareAgent
     (ctx: Context)
     (cf: CardFile)
@@ -2714,7 +2746,13 @@ let private prepareAgent
             | _ -> brief, []
         // FR-006: entries fit into what the card leaves of the budget; the card is never dropped for them.
         let brief = briefWithMemory ctx.Project ctx.Session card brief briefLimit
-        let briefTokens = Budget.estTokens (Encoding.UTF8.GetByteCount(brief))
+        // Spec 014 E1 (FR-059): implement cards carry a map slice, counted in the brief's tokens.
+        let slicePath = Path.Combine(runDir, "map-slice.md")
+        let brief, slice =
+            if role = "implement" then mapSliceFor ctx.Project card brief briefLimit (rel ctx.Project slicePath)
+            else brief, None
+        let briefTokens = Budget.estTokens (Encoding.UTF8.GetByteCount(brief)) + (match slice with Some s -> s.Tokens | None -> 0)
+        if slice.IsSome then card["map_slice"] <- JsonValue.Create(rel ctx.Project slicePath)
         match briefRefusal key briefTokens briefLimit with
         | Some msg ->
             // FR-045: no brief over its budget is issued; no run is opened; the event is written once.
@@ -2738,6 +2776,25 @@ let private prepareAgent
             | :? JsonObject as m -> m.DeepClone().AsObject()
             | _ -> JsonObject()
         metrics["brief_est_tokens"] <- JsonValue.Create(briefTokens)
+        // FR-063: which code-intelligence layers this run had. `query` is recorded for every agent card.
+        let intel = JsonObject()
+        intel["query"] <- JsonValue.Create(queryAvailability (try PipelineHome.resolveTargetHome ctx.Project with _ -> ctx.Project) verdict.Degraded)
+        match slice with
+        | Some sl ->
+            intel["map"] <- JsonValue.Create(sl.Provider)
+            let m = JsonObject()
+            m["provider"] <- JsonValue.Create(sl.Provider)
+            m["stale"] <- JsonValue.Create(sl.Stale)
+            m["truncated"] <- JsonValue.Create(sl.Truncated)
+            m["tokens"] <- JsonValue.Create(sl.Tokens)
+            m["map_commit"] <- JsonValue.Create(sl.MapCommit)
+            m["head_commit"] <- JsonValue.Create(sl.HeadCommit)
+            match sl.FallbackReason with
+            | Some why -> m["fallback_reason"] <- JsonValue.Create(why)
+            | None -> ()
+            metrics["map_slice"] <- m
+        | None -> if role = "implement" then intel["map"] <- JsonValue.Create("none")
+        metrics["code_intel"] <- intel
         match metrics["modules"] with
         | null -> metrics["modules"] <- JsonArray()
         | _ -> ()
@@ -2794,8 +2851,20 @@ let private prepareAgent
                 if opening then Runs.mirrorTracker ctx.Tracker ctx.Project ctx.Now None finalRun else finalRun, []
             writeJson (Path.Combine(runDir, "card.json")) card
             writeText briefPath brief
+            let sliceEvents =
+                match slice with
+                | Some sl ->
+                    writeText slicePath sl.Text
+                    [ event ctx "map_slice_written" None
+                          [ "key", textNode key
+                            "provider", textNode sl.Provider
+                            "stale", JsonValue.Create(sl.Stale)
+                            "truncated", JsonValue.Create(sl.Truncated)
+                            "tokens", JsonValue.Create(sl.Tokens)
+                            "rebuilt", JsonValue.Create(sl.Rebuilt) ] ]
+                | None -> []
             Runs.writeRun ctx.SessionDir mirrored
-            Runs.appendEvents ctx.SessionDir ((resolved :: transitionEvents) @ setAside @ overrideEvents @ mirrorEvents @ priorEvents)
+            Runs.appendEvents ctx.SessionDir ((resolved :: transitionEvents) @ setAside @ overrideEvents @ mirrorEvents @ priorEvents @ sliceEvents)
             if not verdict.Overridden.IsEmpty then
                 // One run only: the override is used up by this card.
                 let used = verdict.Overridden |> List.map fst

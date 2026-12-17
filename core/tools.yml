@@ -17,8 +17,9 @@
 #   version       { argv: [...], regex: "<one capture group>" }   (argv list, never a POSIX shell)
 #   version_range optional, e.g. ">=0.15.1"; outside it the status is version_out_of_range
 #   probe         { argv: [...], expect_exit: 0 }  a real trivial call, or { builtin: <name> }
-#                 builtin names: always_ok | map_status
+#                 builtin names: always_ok | gitleaks_scan
 #   probe_by_host optional { <host>: { argv, expect_exit } } replacing `probe` per host adapter
+#   languages     optional list of language ids a code-search provider covers (read by `verify` coverage, FR-062)
 #   fix           { <os-id>: "<command or instruction>" }, shown when the tool is not installed
 version: 1
 freshness_minutes: 60
@@ -109,22 +110,34 @@ tools:
     # "Serena 1.7.0"; `tools list` loads the tool registry without starting a language server (verified macOS).
     version: { argv: [serena, --version], regex: '(\d+\.\d+\.\d+)' }
     probe: { argv: [serena, tools, list], expect_exit: 0 }
+    # What Serena's language servers cover (FR-062); declared here, not measured.
+    languages: [fsharp, csharp, typescript, javascript, python, go, rust, java, kotlin, ruby, php, c, cpp, swift, scala]
     fix:
       windows-x64: "uv tool install -p 3.13 serena-agent"
       linux-x64: "uv tool install -p 3.13 serena-agent"
       macos-arm64: "uv tool install -p 3.13 serena-agent"
 
-  - id: map-provider
+  # The `map` layer (spec 014 FR-057, increment E1). Called only as `codebase-memory-mcp cli <tool> ...`; never as an MCP
+  # server and never its `install`, `update` or `uninstall` verbs (they edit client configs and the binary). The version
+  # is pinned in the manifest (`code_intel.map.version`); another installed version is not used. `languages` is what the
+  # provider covers (FR-062): fsharp and csharp were measured (research.md "Increment E spike"), the others are claimed by
+  # the tool and not measured.
+  - id: codebase-memory-mcp
     kind: code-search
     layer: map
+    applies_if: "code_intel.map.provider=codebase-memory-mcp"
     need: { default: optional }
     platforms: [windows-x64, linux-x64, macos-arm64]
-    # Until increment E ships `agentic-tool map build`, map_status always reports not_installed.
-    probe: { builtin: map_status }
+    languages: [fsharp, csharp, typescript, javascript, python, go, rust, java, kotlin, ruby, php, c, cpp, swift, scala]
+    # "codebase-memory-mcp 0.13.0". The version call is the probe: every other call starts a daemon and an index.
+    version: { argv: [codebase-memory-mcp, --version], regex: '(\d+\.\d+\.\d+)' }
+    version_range: ">=0.13.0 <0.14.0"
+    probe: { argv: [codebase-memory-mcp, --version], expect_exit: 0 }
+    # Release v0.13.0 of github.com/DeusData/codebase-memory-mcp. The checksums are from the release's checksums.txt.
     fix:
-      windows-x64: "agentic-tool map build"
-      linux-x64: "agentic-tool map build"
-      macos-arm64: "agentic-tool map build"
+      windows-x64: "Download codebase-memory-mcp-windows-amd64.zip from https://github.com/DeusData/codebase-memory-mcp/releases/tag/v0.13.0, check its sha256 is 8b73424bf60e94f74ab8a87476d69f999c6285400ef9e3e42cf391e7ad5f5f1e (checksums.txt of the release), unpack codebase-memory-mcp.exe onto PATH; never run its install verb"
+      linux-x64: "Download codebase-memory-mcp-linux-amd64.tar.gz from https://github.com/DeusData/codebase-memory-mcp/releases/tag/v0.13.0, check its sha256 is 599b1acb8330842e7a696265e33fbf00b9a251a52feb7e95fbb8fc84c9d20b89 (checksums.txt of the release), put codebase-memory-mcp onto PATH; never run its install verb"
+      macos-arm64: "Download codebase-memory-mcp-darwin-arm64.tar.gz from https://github.com/DeusData/codebase-memory-mcp/releases/tag/v0.13.0, check its sha256 is c4ec889c02b6d002173090ac12edd4e4070186b09375650bdf42336be63093ba (checksums.txt of the release), put codebase-memory-mcp onto PATH; never run its install verb"
 
   - id: ast-grep
     kind: code-search

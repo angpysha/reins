@@ -468,3 +468,35 @@ rules:
       - "agentic-tool hook pre-edit (edits of the allowlist files and of orchestration.secrets are refused)"
       - "agentic-tool hook pre-bash (writes to the allowlist files and agentic-tool secrets accept are refused)"
       - "verify:secrets"
+  # Increment E1 (code map, spec 014 FR-057 to FR-063)
+  - id: map-slice-within-budget
+    rule: "FR-059, FR-060: an implement card's brief names a map slice (`runs/<key>/map-slice.md`) that is stamped with the map commit and HEAD, marked approximate, counted in brief_est_tokens and cut by ranking to the room the brief leaves; a stale map is rebuilt (rebuild: on_head_change) or labelled stale, and with no provider the slice is the labelled word-search fallback"
+    source: "spec 014 FR-059, FR-060, SC-017, plan E Validation 7 and 8"
+    enforcement: partial
+    gap: "step next writes and labels the slice; nothing checks that the agent read it or that a claim made from it is true. Its names are resolved by name, not by type. The reading of the provider's query_graph answers was checked against synthetic output only; the real codebase-memory-mcp output shape is recorded in tasks.md T110 (see its status)"
+    enforced_by:
+      - "agentic-tool step next (mapSliceFor: slice file, reference line in the brief, the map_slice_written event, metrics.map_slice)"
+      - "agentic-tool runs --report (section Code intelligence labels a stale or fallback slice)"
+  - id: code-coverage-reported
+    rule: "FR-062: verify reports the project languages with no map and no query coverage, and agents in that case work in a labelled degraded mode (code-search.mdc) instead of stopping"
+    source: "spec 014 FR-062, plan E Validation 10"
+    enforcement: partial
+    gap: "a WARN only, never a FAIL; languages are found by file extension; a provider counts as covering a language when its program is on PATH and the language is in its declared `languages` (only fsharp and csharp were measured); the degraded-mode wording is instruction text"
+    enforced_by:
+      - "verify:coverage"
+      - "core/rules/code-search.mdc and core/skills/code-search/SKILL.md (instruction)"
+  - id: query-availability-recorded
+    rule: "FR-063: every agent run records whether the query layer was available (metrics.code_intel.query) and runs --report marks degraded mode"
+    source: "spec 014 FR-063, plan E Validation 9 (first half)"
+    enforcement: partial
+    gap: "availability is the tool check of Serena at dispatch (an installed Serena the host cannot reach from an isolated agent still reads available); the half that the evidence cites fallback results is increment E2 and not built"
+    enforced_by:
+      - "agentic-tool step next (metrics.code_intel)"
+      - "agentic-tool runs --report (section Code intelligence)"
+  - id: map-provider-cli-only
+    rule: "codebase-memory-mcp is called only as `cli index_repository | list_projects | query_graph`, never as an MCP server and never with its install, update or uninstall verbs; the installed version must equal the manifest's pin"
+    source: "spec 014 plan E spike decisions (2026-12-17)"
+    enforcement: partial
+    gap: "the guard is inside agentic-tool (CodeMap.allowedArgv); an agent's own Bash can still run the binary's install verb, no hook blocks it"
+    enforced_by:
+      - "agentic-tool map build and step next (CodeMap.allowedArgv refuses any other call; a different version is not used)"

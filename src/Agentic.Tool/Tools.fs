@@ -682,8 +682,6 @@ let checkToolWith (mode: CacheMode) (target: string) (os: string) (supported: st
                 let runProbe () : Result<string, string> =
                     match probe with
                     | Some(Builtin "always_ok") -> Result.Ok "ok (builtin)"
-                    | Some(Builtin "map_status") ->
-                        Error "no code map (map build is increment E)"
                     | Some(Builtin "gitleaks_scan") -> gitleaksScanProbe ()
                     | Some(Builtin other) -> Error $"unknown builtin probe '{other}'"
                     | Some(Argv(argv, expect)) ->
@@ -739,9 +737,7 @@ let checkToolWith (mode: CacheMode) (target: string) (os: string) (supported: st
                         match probeOutcome with
                         | Result.Ok text -> mk Ok version (Some text) None
                         | Error e ->
-                            match probe with
-                            | Some(Builtin "map_status") -> mk NotInstalled version (Some "failed") (Some e)
-                            | _ -> mk ProbeFailed version (Some "failed") (Some e)
+                            mk ProbeFailed version (Some "failed") (Some e)
                 // The cache only fronts checks that start an executable whose file can be stamped.
                 let exes =
                     [ match t.Version with

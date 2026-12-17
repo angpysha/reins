@@ -271,7 +271,7 @@ Overlay path: `packs/<pack>/workflows/overlays/<workflow-id>/<pack>-<name>.yml` 
   2. Semantic-layer evaluation (same spike): 50–100 real natural-language queries on our own repos (this repo for F#, one TypeScript repo); compare the current MiniLM-384 default against one code-trained model, with and without hybrid; record hit rate at top 5 and indexing time. Vector size is not a variable. See research.md "Semantic layer: model and vector size".
   3. Manifest `code_search` layers (`map`, `query`, `structural`, `fallback`) with per-provider languages; `code_search.primary` kept as an alias of `query`.
   4. `agentic-tool map build|status` verbs (names proposed); map stored under the project's agent state, stamped with its commit; rebuild or `stale` flag against HEAD.
-  5. Slice generation in `step next`: `runs/<key>/map_slice.md`, referenced from the brief, counted in `brief_tokens`, marked `approximate` with its commit.
+  5. Slice generation in `step next`: `runs/<key>/map-slice.md` (the spike's name), referenced from the brief, counted in `brief_tokens`, marked `approximate` with its commit.
   6. `work_kind` on the card; `diagnose` step inserted by condition in the lane packages (`fix` only); diagnose-run check that tracked files are unchanged.
   7. `evidence` in the handoff; `step done` refusals; shallow-fix signal list as data (core default + pack extension).
   8. Review brief for the fresh review unit (task, diff, evidence only).

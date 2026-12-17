@@ -31,7 +31,7 @@ open Agentic.Tool.RunState
 // ---------------------------------------------------------------------------
 
 /// Files under `_code_agent/<session>/` that only the tool writes (anywhere in the session folder).
-let toolOwnedSessionFiles = [ "card.json"; "run.json"; "brief.md"; "events.jsonl"; "budget.json"; "overrides.json"; "report.md" ]
+let toolOwnedSessionFiles = [ "card.json"; "run.json"; "brief.md"; "map-slice.md"; "events.jsonl"; "budget.json"; "overrides.json"; "report.md" ]
 
 /// Host folders and the kinds of host projection files under each.
 let hostDirs = [ ".claude"; ".cursor"; ".windsurf"; ".gemini"; ".opencode" ]

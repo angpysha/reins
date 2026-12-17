@@ -47,6 +47,7 @@
     <Compile Include="Footprint.fs" />
     <Compile Include="Tools.fs" />
     <Compile Include="Budget.fs" />
+    <Compile Include="CodeMap.fs" />
     <Compile Include="HandoffRules.fs" />
     <Compile Include="Secrets.fs" />
     <Compile Include="RunState.fs" />

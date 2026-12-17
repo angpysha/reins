@@ -125,7 +125,7 @@ let private printNextSteps (hosts: string list) =
     printfn "  1. In your IDE agent (%s) run the native skill:" hostList
     printfn "       /pipeline-adapt mode=init"
     printfn "     (greenfield: project-intake → PROJECT.md, then `agentic-tool recommend` + apply)"
-    printfn "  2. Code discovery: Serena MCP (primary) → codesearch / mcp-codebase-search → Grep/Glob/Read."
+    printfn "  2. Code discovery in layers: map slice → Serena MCP (query) → ast-grep → Grep/Glob/Read; semantic hits are leads (degraded mode is labelled, never a stop)."
     printfn "  3. Then: \"Run SDLC for: {your feature}\" (lane confirm → pipeline-* workflow)"
     printfn ""
     printfn "After upgrading agentic-tool (keeps manifest, IDE settings, user skills/agents/hooks/rules):"
@@ -701,6 +701,20 @@ let private mainWith (argv: string array) : int =
         // Spec 016 FR-019 (Q-P11): the human's answer to the prior-work gate; the pre-bash hook blocks it from an agent's Bash.
         | "prior-work" :: rest ->
             MemoryPrior.runCli (Directory.GetCurrentDirectory()) DateTime.UtcNow Console.Out Console.Error rest
+        // Spec 014 E1: the code map (FR-057, FR-060). `build` re-indexes the project into the per-user state; `status` shows staleness.
+        | "map" :: rest ->
+            let rec target (xs: string list) (acc: string list) (t: string option) =
+                match xs with
+                | "--target" :: v :: r -> target r acc (Some v)
+                | x :: r -> target r (x :: acc) t
+                | [] -> t, List.rev acc
+            let t, args = target rest [] None
+            let cwd = Directory.GetCurrentDirectory()
+            let root =
+                match t with
+                | Some d -> Path.GetFullPath(Path.Combine(cwd, d))
+                | None -> Runs.projectRootFrom cwd |> Option.defaultValue cwd
+            CodeMap.runCli root Console.Out Console.Error args
         | "toon" :: "encode" :: rest ->
             ToonEncode.runEncode rest
         | "version" :: _ ->
@@ -711,7 +725,7 @@ let private mainWith (argv: string array) : int =
                 printfn "unknown"
             0
         | command :: _ ->
-            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | secrets | owner | review | prior-work | memory | recall | toon | version)"
+            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | secrets | owner | review | prior-work | map | memory | recall | toon | version)"
     with
     | PathSafety.UnsafePath msg -> fail msg
     | :? ArgumentException as ex -> fail ex.Message

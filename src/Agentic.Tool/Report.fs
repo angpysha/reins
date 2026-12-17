@@ -352,6 +352,37 @@ let priorWorkSection (events: JournalEvent list) (runs: Runs.Run list) : string 
               yield $"- `{key}`: {shown} hit(s) shown; candidates per provider: {providers}; requirements run tier: {tier}"
           yield "" ]
 
+/// Spec 014 E1 (FR-060, FR-063, SC-018): per run, the code-intelligence layers it had. A run without `query` is in
+/// degraded mode; a stale map slice and a fallback slice are labelled. Empty when no run recorded the layers.
+let codeIntelSection (runs: Runs.Run list) : string list =
+    let rows =
+        runs
+        |> List.choose (fun r ->
+            match r.Extra["metrics"] with
+            | :? JsonObject as m ->
+                match m["code_intel"] with
+                | :? JsonObject as ci ->
+                    let query = nodeText ci["query"] |> Option.defaultValue "unknown"
+                    let mapText =
+                        match m["map_slice"] with
+                        | :? JsonObject as ms ->
+                            let provider = nodeText ms["provider"] |> Option.defaultValue "?"
+                            let flags =
+                                [ if nodeText ms["stale"] = Some "true" then yield "STALE"
+                                  if provider = "fallback" then yield "fallback: word search, no callers"
+                                  if nodeText ms["truncated"] = Some "true" then yield "truncated" ]
+                            let commit = nodeText ms["map_commit"] |> Option.defaultValue "none"
+                            let head = nodeText ms["head_commit"] |> Option.defaultValue "unknown"
+                            let tags = if flags.IsEmpty then "" else " [" + String.Join(", ", flags) + "]"
+                            $"map slice {provider}{tags} (map commit {commit}, HEAD {head})"
+                        | _ -> "no map slice"
+                    let mode = if query = "unavailable" then " **degraded mode**: structural claims rest on fallback search" else ""
+                    let text = $"- `{r.Key}`: query {query};{mode} {mapText}"
+                    Some(text.Replace(";  ", "; "))
+                | _ -> None
+            | _ -> None)
+    if rows.IsEmpty then [] else [ yield "## Code intelligence"; yield ""; yield! rows; yield "" ]
+
 /// The whole report. Pure: the same input gives the same text, "\n" line ends, one trailing newline.
 let render (i: ReportInput) : string =
     let runs = orderRuns i.StepOrder i.Runs
@@ -376,7 +407,11 @@ let render (i: ReportInput) : string =
           let prior = priorWorkSection i.Events runs
           if not prior.IsEmpty then
               yield ""
-              yield! prior ]
+              yield! prior
+          let intel = codeIntelSection runs
+          if not intel.IsEmpty then
+              yield ""
+              yield! intel ]
     String.Join("\n", lines) + "\n"
 
 // ---------------------------------------------------------------------------

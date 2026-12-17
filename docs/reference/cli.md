@@ -27,6 +27,7 @@ Same text as the CLI: `agentic-tool help <command>` (or `agentic-tool <command> 
 | [`owner`](#owner) | Feature owner: check the feature dossier (dossier.md) against the ids the tool reads from spec.md, tasks.md and memory (spec 017 FR-013, FR-014, FR-016, FR-024). |
 | [`review`](#review) | Local review (spec 017): build the review package of a session, print the reviewer card, store and read findings, give the human the must-verify summary and record the verdict. The tool never starts a host session. |
 | [`prior-work`](#prior-work) | Prior-work gate (spec 016 FR-019): the human's answer when the requirements handoff judges the request a duplicate of earlier work, or in conflict with it. Human-only. |
+| [`map`](#map) | The code map (spec 014 FR-057, FR-060, increment E1): a commit-stamped index of symbols, callers and dependents built by codebase-memory-mcp, from which `step next` cuts a slice for implement cards. The map is never committed and never loaded whole. |
 | [`memory`](#memory) | Session memory: entries (add, list, show, edit, delete, reindex) and a read-only chat import dry run. |
 | [`recall`](#recall) | Full-text recall over the memory entries and the documents (spec, plan, tasks, glossary, ADR) of this project (spec 016); no model is called. |
 | [`toon`](#toon) | Encode JSON as TOON (compact, token-efficient) for agent context. |
@@ -1007,6 +1008,38 @@ Stop the lane:
 
 ```bash
 agentic-tool prior-work answer s-2026-12-17 stop
+```
+
+## map
+
+The code map (spec 014 FR-057, FR-060, increment E1): a commit-stamped index of symbols, callers and dependents built by codebase-memory-mcp, from which `step next` cuts a slice for implement cards. The map is never committed and never loaded whole.
+
+```text
+agentic-tool map build [--target DIR]
+agentic-tool map status [--target DIR]
+```
+
+| Option | Meaning |
+|--------|---------|
+| `build` | removes the old map and indexes the project again (a clean build; it takes seconds on a project of this size), then writes the stamp: the commit (HEAD of this checkout or worktree), the provider version, the time. The map is stored in the per-user state (`<state>/runs/maps/<hash of the project path>/`), one per worktree, never in the project; `code_intel.map.path` may name another folder, which must be empty or hold an earlier map |
+| `status` | prints the provider and its version, the store, the map commit, HEAD and `stale` when they differ (or the provider version is not the pinned one). Exit 0 in every case |
+| `provider` | `code_intel.map.provider` in pipeline.manifest.json: `codebase-memory-mcp` or `none`; `version` is the pinned release (an installed binary of another version is not used); `rebuild`: `on_head_change` (step next rebuilds a stale map before cutting a slice) or `manual` (a stale map is used and labelled `stale`); `slice_budget_tokens`; `edges` (CALLS and USAGE); `fallback`: `rg-words` or `none`. The tool is called only as `codebase-memory-mcp cli <tool>`, never as an MCP server and never with its install verb |
+| `no provider` | with provider `none`, no binary on PATH, or another version: both verbs print why and exit 0; implement cards then get the fallback slice (`provider: fallback`: file list by word search, no callers) |
+| `--target DIR` | target repository (default: current directory) |
+| `exit codes` | 0 done or nothing to do, 1 the build failed, 2 bad arguments |
+
+**Examples**
+
+Build the map:
+
+```bash
+agentic-tool map build
+```
+
+Is it stale?:
+
+```bash
+agentic-tool map status
 ```
 
 ## memory

@@ -38,7 +38,7 @@ let literalLaneListSeverity = Fail
 
 /// Checks this verify implements; `verify:<id>` enforcement points must name one of them.
 let implementedChecks =
-    [ "V1"; "V2"; "V3"; "V4"; "V5"; "V6"; "V7"; "V8"; "V9"; "V10"; "V11"; "V12"; "V14"; "V15"; "V16"; "V17"; "V18"; "FR022"; "tier"; "tools"; "hosts"; "secrets" ]
+    [ "V1"; "V2"; "V3"; "V4"; "V5"; "V6"; "V7"; "V8"; "V9"; "V10"; "V11"; "V12"; "V14"; "V15"; "V16"; "V17"; "V18"; "FR022"; "tier"; "tools"; "hosts"; "secrets"; "coverage" ]
 
 let private finding check severity message =
     { Check = check; Severity = severity; Message = message }
@@ -1629,6 +1629,23 @@ let v18Findings (catalog: string) (target: string) (now: DateTimeOffset) : Findi
 // Run
 // ---------------------------------------------------------------------------
 
+/// Spec 014 FR-062 (E1): the project's languages with no `map` and no `query` coverage. WARN, never FAIL: the agents
+/// work in a labelled degraded mode there. `available` says a provider's program is on PATH.
+let coverageFindings (project: string) (catalog: string) (available: string -> bool) : Finding list =
+    let cfg, problems = CodeMap.readConfigChecked project
+    let bad = problems |> List.map (fun p -> finding "coverage" Warn p)
+    let langs = CodeMap.projectLanguages project
+    if langs.IsEmpty then bad @ [ finding "coverage" Pass "no source language detected in the project files" ]
+    else
+        let rows = CodeMap.coverage cfg langs (CodeMap.toolLanguages catalog) available
+        let gaps = rows |> List.filter (fun r -> r.Layers.IsEmpty)
+        let gapFindings =
+            gaps
+            |> List.map (fun r ->
+                finding "coverage" Warn $"language {r.Language} ({r.Files} file(s)) has no map and no query coverage; agents work in labelled degraded mode (fallback search, cited as evidence). Install a provider that covers it: codebase-memory-mcp (map) or serena (query), see `agentic-tool tools check`")
+        let covered = rows |> List.filter (fun r -> not r.Layers.IsEmpty) |> List.map (fun r -> r.Language + ": " + String.Join("+", r.Layers))
+        bad @ gapFindings @ (if covered.IsEmpty then [] else [ finding "coverage" Pass ("covered: " + String.Join("; ", covered)) ])
+
 /// T021: data findings of the tools check: a tool that can be `required` with no build for a supported OS FAILs.
 let toolsStaticFindings (reqs: Tools.Requirements) : Finding list =
     match Tools.staticErrors reqs with
@@ -1782,6 +1799,9 @@ let run (target: string) : int =
                     Warn
                     $"{Tools.needName t.Need} tool '{t.Id}' is {Tools.statusName t.Status}{detail} — `agentic-tool tools check` exits 1 for required tools"
             )
+    // FR-062: language coverage of the code-intelligence layers
+    if File.Exists(Path.Combine(catalog, "core", "tools.yml")) then
+        for f in coverageFindings target catalog (fun id -> (Tools.resolveExecutable id).IsSome) do add f
     // FR-065
     match loadRules catalog with
     | None -> add (finding "FR065" Warn "skipped: core/enforcement.yml not in catalog (catalog predates 014)")

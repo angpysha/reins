@@ -1,32 +1,39 @@
 ---
 name: code-search
 description: >-
-  Codebase discovery priority for all agents: (1) Serena MCP symbolic tools (primary),
-  (2) alternate semantic MCP — codesearch or mcp-codebase-search, (3) default tools
-  (Grep/Glob/Read). Use before claiming code exists, during /pipeline-adapt stack detection,
-  and when grilling/domain-modeling cross-checks the repo.
+  Codebase discovery in layers for all agents: map slice (orientation), Serena query (symbols,
+  references), ast-grep structural, Grep/Glob/Read fallback, semantic search as leads only. A
+  labelled degraded mode replaces "stop". Use before claiming code exists, during /pipeline-adapt
+  stack detection, and when grilling/domain-modeling cross-checks the repo.
 disable-model-invocation: true
 ---
 
-# Code Search — discovery priority
+# Code Search — layers
 
 **Always follow this order** when exploring a repo, answering "does X exist?", stack detection,
-or cross-checking user claims against code. The configured backend is
-`pipeline.manifest.json` → `code_search.primary` (default `serena`); `code_search.alternates`
-lists the other MCP sources this repo may have.
+or cross-checking user claims against code (spec 014 FR-057 to FR-063). Configuration:
+`pipeline.manifest.json` → `code_intel.map.*` (the map) and `code_search.primary` (the `query`
+provider, default `serena`; `code_search.alternates` lists the semantic sources).
 
-| Priority | Source | Use it for |
-|----------|--------|-----------|
-| **1** | **Serena MCP** (primary) | symbols, definitions, references, file/module overviews, pattern search |
-| **2** | **Alternate semantic MCP** — `codesearch` or `mcp-codebase-search` | fuzzy "where is the code that does X?" when no symbol name is known |
-| **3** | **Default tools** — Grep, Glob, Read | when no MCP is available |
+| Priority | Layer | Provider | Use it for |
+|----------|-------|----------|-----------|
+| **1** | **map slice** | codebase-memory-mcp via `agentic-tool map build` (or the labelled fallback) | orientation: files, symbols, direct callers, dependents of the task's files |
+| **2** | **query** | Serena MCP (best effort per host) | symbols, definitions, references, overviews |
+| **3** | **structural** | ast-grep CLI | syntax-shaped patterns, works on every host |
+| **4** | **fallback** | Grep, Glob, Read | always available |
+| **5** | **semantic** | codesearch, mcp-codebase-search | "where is the code that does X?" when no name is known; **leads only** |
 
-State **DEGRADED MODE** in chat when neither priority 1 nor 2 is available, before making
-structural claims about the codebase.
+## Layer 1 — map slice
 
----
+For an implement card the brief names `_code_agent/<session>/runs/<key>/map-slice.md`. Its
+front matter says which provider made it, `map_commit` against `head_commit`, `stale`,
+`approximate: true` and `truncated`. Read Callers and Dependents before you edit a file. It
+resolves names, not types: interface calls and same-named locals can be wrong or missing.
+`provider: fallback` means no map exists: the slice is a word search (files only, no callers).
+A slice is orientation. It is never evidence for changing a public signature or deleting a
+symbol (FR-061): confirm with a live `query` or `structural` lookup and record which.
 
-## Priority 1 — Serena (primary)
+## Layer 2 — query (Serena)
 
 Symbol-level tools backed by language servers (install: `skills/serena-install`).
 
@@ -41,33 +48,29 @@ Symbol-level tools backed by language servers (install: `skills/serena-install`)
 Workflow: overview → `find_symbol` → read only the bodies you need → `find_referencing_symbols`
 before changing a signature. Cite **file paths + symbol names**.
 
-## Priority 2 — alternate semantic MCP
+## Layers 3 and 4 — structural and fallback
 
-Use when the concept is known but the symbol name is not, or Serena is unavailable.
+`ast-grep` for patterns by syntax. Otherwise Glob (names) → Grep (exact symbols/strings) → Read (narrowed files).
 
-### codesearch (offline, vector + BM25)
+## Layer 5 — semantic (leads only)
 
-```bash
-codesearch index .                  # see skills/codesearch-install
-```
-
-Tools: semantic search, symbol nav (`codesearch mcp`).
-
-### mcp-codebase-search
+Use when the concept is known but the symbol name is not. A hit is a lead: confirm it with
+layer 2, 3 or 4 before you cite it as evidence.
 
 ```bash
-npm install -g @teknologika/mcp-codebase-search
-mcp-codebase-ingest --path . --name <project-name>
+codesearch index .                  # offline, vector + BM25; see skills/codesearch-install
+npm install -g @teknologika/mcp-codebase-search && mcp-codebase-ingest --path . --name <project-name>
 ```
 
-Tools: `list_codebases`, `search_codebases`, `get_codebase_stats`, `get_chunk_content`,
-`get_file_content`, `get_adjacent_chunks`, `list_files`, `update_codebase_scan` (refresh after edits).
+Switching the `query` provider: `agentic-tool update --code-search codesearch` (or `mcp-codebase-search`).
 
-Switching the primary: `agentic-tool update --code-search codesearch` (or `mcp-codebase-search`).
+## Degraded mode — labelled, never "stop"
 
-## Priority 3 — default tools
-
-Glob (names) → Grep (exact symbols/strings) → Read (narrowed files).
+When a layer is missing (`agentic-tool verify` lists languages with no map or query coverage;
+the run record says `query: unavailable`), state **DEGRADED MODE** once, keep working with the
+layers that remain, and cite the search you ran (command and hit paths) for each structural
+claim. A public signature change or symbol removal with no `query` is confirmed by a
+whole-project word search for the name, and you say that this was the confirmation.
 
 ---
 
@@ -82,8 +85,8 @@ With Serena: `find_symbol` for candidate names + `search_for_pattern` for the co
 
 During `/pipeline-adapt` (after `PROJECT.md` intake):
 
-1. **Serena** — `list_dir` / `get_symbols_overview` on top-level modules for languages + layout
-2. **Alternate MCP** — stats / semantic hits
+1. **query (Serena)** — `list_dir` / `get_symbols_overview` on top-level modules for languages + layout
+2. **Semantic** — stats / hits as leads
 3. **Filesystem globs** — `*.csproj`, `pubspec.yaml`, `Package.swift`, …
 4. **`PROJECT.md` Stack** — primary on greenfield
 

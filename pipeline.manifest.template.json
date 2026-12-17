@@ -88,6 +88,18 @@
     ],
     "codebase_name": ""
   },
+  "code_intel": {
+    "map": {
+      "provider": "codebase-memory-mcp",
+      "version": "0.13.0",
+      "path": "",
+      "languages": [],
+      "rebuild": "on_head_change",
+      "slice_budget_tokens": 1500,
+      "edges": ["CALLS", "USAGE"],
+      "fallback": "rg-words"
+    }
+  },
   "spec_kit": {
     "enabled": true,
     "integration": "cursor",
