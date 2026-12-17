@@ -41,7 +41,7 @@ type OutputType =
 
 /// Type table of the outputs the lanes rely on (tasks.md "Handoff outputs the lanes rely on").
 let outputTypes: Map<string, OutputType> =
-    Map.ofList [ "parallel_tasks", TaskList; "touches_security", Bool; "remaining", NonNegativeInt ]
+    Map.ofList [ "parallel_tasks", TaskList; "touches_security", Bool; "remaining", NonNegativeInt; "prior_work_stop", Bool ]
 
 type FilesCheck =
     | Checked
@@ -360,11 +360,82 @@ let typedOutputReasonsWith (escapes: string -> bool) (name: string) (t: OutputTy
 let typedOutputReasons (name: string) (t: OutputType) (deliversCode: bool) (node: JsonNode | null) : string list =
     typedOutputReasonsWith (fun _ -> false) name t deliversCode node
 
+/// Verdicts of a `prior_work[]` item (spec 016 FR-018).
+let priorVerdicts = [ "duplicate"; "extends"; "conflicts"; "unrelated" ]
+let maxPriorReasonChars = 200
+
+/// Spec 016 FR-018, FR-019 (pure): refusal reasons for `outputs.prior_work[]` and `outputs.prior_work_stop`.
+/// `shown`: the paths of the hits shown on the card (None: the card has no prior-work check, only the shape is checked).
+/// Every shown hit needs one item with a verdict and a one-line reason; `prior_work_stop` must be true exactly when a
+/// verdict is `duplicate` or `conflicts`; a handoff that stops the lane writes no `spec.md` (the human decides first).
+let priorWorkReasons (shown: string list option) (out: JsonObject) (changed: string list) : string list =
+    let bad (why: string) = sprintf "invalid_output: prior_work: %s" why
+    match out["prior_work"] with
+    | :? JsonArray as arr ->
+        let items =
+            arr
+            |> Seq.indexed
+            |> Seq.map (fun (i, n) ->
+                match n with
+                | :? JsonObject as o -> Ok(i, nonBlankString o["path"], tryString o["verdict"], tryString o["reason"])
+                | _ -> Error(bad (sprintf "item %d is not an object" i)))
+            |> Seq.toList
+        let shape =
+            items
+            |> List.collect (fun r ->
+                match r with
+                | Error e -> [ e ]
+                | Ok(i, path, verdict, reason) ->
+                    [ if path.IsNone then yield bad (sprintf "item %d has no path" i)
+                      match verdict with
+                      | Some v when List.contains v priorVerdicts -> ()
+                      | v -> yield bad (sprintf "item %d verdict '%s' is not duplicate | extends | conflicts | unrelated" i (oneLine (defaultArg v "")))
+                      match reason with
+                      | Some r when r.Trim() = "" -> yield bad (sprintf "item %d has an empty reason (one line in business terms)" i)
+                      | None -> yield bad (sprintf "item %d has no reason (one line in business terms)" i)
+                      | Some r when hasControlChar r -> yield bad (sprintf "item %d reason has a line break or control character (one line)" i)
+                      | Some r when r.Length > maxPriorReasonChars -> yield bad (sprintf "item %d reason is %d chars > %d" i r.Length maxPriorReasonChars)
+                      | Some _ -> () ])
+        let good = items |> List.choose (fun r -> match r with Ok(_, Some p, Some v, _) when List.contains v priorVerdicts -> Some(normalizePath p, v) | _ -> None)
+        let given = items |> List.choose (fun r -> match r with Ok(_, Some p, _, _) -> Some(normalizePath p) | _ -> None)
+        let dups = given |> List.countBy id |> List.filter (fun (_, c) -> c > 1) |> List.map fst
+        let relation =
+            match shown with
+            | Some paths ->
+                let shownKeys = paths |> List.map normalizePath
+                [ for p in paths do
+                      if not (List.contains (normalizePath p) given) then yield sprintf "prior_work_missing: %s (a hit shown in the brief has no item in prior_work)" (oneLine p)
+                  for g in given |> List.distinct do
+                      if not (List.contains g shownKeys) then yield sprintf "prior_work_unknown_hit: %s (it was not shown on the card)" (oneLine g) ]
+            | None -> []
+        let duplicated = dups |> List.map (fun d -> sprintf "prior_work_duplicate_item: %s" (oneLine d))
+        let flagged = good |> List.exists (fun (_, v) -> v = "duplicate" || v = "conflicts")
+        let stop =
+            match out["prior_work_stop"] with
+            | :? JsonValue as v when v.GetValueKind() = Json.JsonValueKind.True -> Some true
+            | :? JsonValue as v when v.GetValueKind() = Json.JsonValueKind.False -> Some false
+            | _ -> None
+        let consistency =
+            match stop with
+            | Some s when s <> flagged && shape.IsEmpty ->
+                [ sprintf "prior_work_stop_mismatch: prior_work_stop is %b but the verdicts %s a duplicate or conflicts" s (if flagged then "include" else "include no") ]
+            | _ -> []
+        let wroteSpec =
+            if stop = Some true then
+                changed
+                |> List.map normalizePath
+                |> List.filter (fun f -> f.StartsWith("specs/", StringComparison.Ordinal) && (f.EndsWith("/spec.md", StringComparison.Ordinal)))
+                |> List.map (fun f -> sprintf "prior_work_stop_wrote_spec: %s (a handoff that stops the lane writes no spec; the human decides first)" (oneLine f))
+            else []
+        shape @ relation @ duplicated @ consistency @ wroteSpec
+    | _ -> [ bad "not a list" ]
+
 /// All refusal reasons for one handoff.
 /// `raw` is the handoff file text, `handoffTokens` the lane's budget, `changed` the changed repo paths.
 /// `escapes rel`: the project-relative path resolves outside the project through a link (IO, given by the caller;
 /// R4). It is asked for artifacts, `parallel_tasks[].files` and the card's declared files.
-let checkWith
+let checkWithPrior
+    (prior: string list option)
     (escapes: string -> bool)
     (raw: string)
     (card: CardInfo)
@@ -465,6 +536,12 @@ let checkWith
                 | Some t -> reasons.AddRange(typedOutputReasonsWith escapes key t card.DeliversCode out[key])
                 | None -> ()
             | _ -> reasons.Add(sprintf "missing_output: %s" key)
+        // Spec 016 FR-018 (T033): the prior-work judgement of the requirements handoff.
+        if List.contains "prior_work" card.RequiredOutputs then
+            match outputs with
+            | Some out when out.ContainsKey "prior_work" -> reasons.AddRange(priorWorkReasons prior out changed)
+            | Some _ -> ()
+            | None -> ()
         match outputs with
         | Some out ->
             for key in out |> Seq.map (fun kv -> kv.Key) |> List.ofSeq do
@@ -501,6 +578,17 @@ let checkWith
 
     { Reasons = List.ofSeq reasons
       FilesCheck = filesCheck }
+
+/// `checkWithPrior` for a card with no prior-work check (the shown hits are not known).
+let checkWith
+    (escapes: string -> bool)
+    (raw: string)
+    (card: CardInfo)
+    (fileExists: string -> bool)
+    (handoffTokens: int)
+    (changed: string list)
+    : Verdict =
+    checkWithPrior None escapes raw card fileExists handoffTokens changed
 
 /// `checkWith` with no file-system link check (pure callers and tests).
 let check (raw: string) (card: CardInfo) (fileExists: string -> bool) (handoffTokens: int) (changed: string list) : Verdict =

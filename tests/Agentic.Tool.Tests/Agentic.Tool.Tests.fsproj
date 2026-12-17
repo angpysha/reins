@@ -48,6 +48,7 @@
     <Compile Include="ReviewCliTests.fs" />
     <Compile Include="ReviewTriageTests.fs" />
     <Compile Include="ReviewGateTests.fs" />
+    <Compile Include="MemoryPriorTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

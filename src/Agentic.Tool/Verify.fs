@@ -363,7 +363,8 @@ let reviewGateProblems (root: YamlMappingNode) : string list =
     [ for m in nodesIn (topSteps root) |> List.filter (fun m -> kindOf m = "gate") do
           let gid = idOf m
           let vf = tryScalar m "verdict_file"
-          if gid = "review-code" || vf.IsSome then
+          // Spec 016 Q-P11: the prior-work gate reads its own file (`prior_work`) and sits inside an `if` on purpose.
+          if vf <> Some "prior_work" && (gid = "review-code" || vf.IsSome) then
               if vf <> Some "review" then
                   let shown = defaultArg vf ""
                   yield $"review gate '{gid}' does not read the verdict file: it declares verdict_file '{shown}', not 'review'; a lane cannot pass its review gate without the tool's verdict.json (spec 017 FR-008, SC-003)"
@@ -373,6 +374,14 @@ let reviewGateProblems (root: YamlMappingNode) : string list =
 /// The lanes of the catalog that carry the review gate (spec 017, decided 2026-12-16); `spike` and `micro` do not.
 let reviewGateLanes = [ "pipeline-short"; "pipeline-fast"; "pipeline-full" ]
 let noReviewGateLanes = [ "pipeline-spike"; "pipeline-micro" ]
+
+/// Spec 016 FR-019, Q-P10 (decided 2026-12-17): short, fast and full carry the prior-work check; spike and micro do not.
+let priorWorkLanes = [ "pipeline-short"; "pipeline-fast"; "pipeline-full" ]
+let noPriorWorkLanes = [ "pipeline-spike"; "pipeline-micro" ]
+
+/// The prior-work gate: a gate with `verdict_file: prior_work`, anywhere in the lane (it sits inside an `if`).
+let hasPriorWorkGate (root: YamlMappingNode) : bool =
+    nodesIn (topSteps root) |> List.exists (fun m -> kindOf m = "gate" && tryScalar m "verdict_file" = Some "prior_work")
 
 /// I3 (pure, FR-023 "no push before final approval"), the positive lane invariants:
 ///   - every step with a role is `type: agent`, the role spelled exactly as in the vocabulary; every agent step has a
@@ -696,7 +705,12 @@ let lanePackageProblems (withDelivers: bool) (l: Lane) : string list =
                     | Core when List.contains l.Workflow reviewGateLanes && not hasReview -> [ "the lane has no review gate (a top-level gate with verdict_file: review); short, fast and full carry it (spec 017)" ]
                     | Core when List.contains l.Workflow noReviewGateLanes && hasReview -> [ "the lane has a review gate; spike and micro have none (spec 017)" ]
                     | _ -> []
-                (laneProblemsWith withDelivers l.DeliversCode root [] @ own) |> List.map (fun p -> $"{shown}: {p}")
+                let prior =
+                    match l.Layer with
+                    | Core when List.contains l.Workflow priorWorkLanes && not (hasPriorWorkGate root) -> [ "the lane has no prior-work gate (a gate with verdict_file: prior_work after the requirements step); short, fast and full carry it (spec 016 FR-019, Q-P10)" ]
+                    | Core when List.contains l.Workflow noPriorWorkLanes && hasPriorWorkGate root -> [ "the lane has a prior-work gate; spike and micro have none (spec 016 Q-P10)" ]
+                    | _ -> []
+                (laneProblemsWith withDelivers l.DeliversCode root [] @ own @ prior) |> List.map (fun p -> $"{shown}: {p}")
 
 /// The installed lane check of one workflow (`.specify/workflows/<wf>/workflow.yml` composed with the installed overlays
 /// the engine would apply): the overlay discovery problems of that workflow (`withDiscovery`), then `laneProblems`.

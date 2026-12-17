@@ -131,7 +131,7 @@ let ``catalog and flows show gates, the security if, the converge loop cap and t
         Assert.Contains("converge-loop: while reconverge.remaining or converge.remaining, max 3", flows)
         Assert.Contains("implement: one run per item of tasks.parallel_tasks, max 3 at once", flows)
         Assert.Contains("{{\"review-final\"}}", flows)
-        Assert.Contains("| 18.1 | `security` | agent | security |", flows)
+        Assert.Contains("| 19.1 | `security` | agent | security |", flows)
         Assert.DoesNotContain("{{ steps.", flows))
 
 [<Fact>]

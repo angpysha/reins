@@ -475,6 +475,11 @@ let bashSecretDecisionWith (cfg: Secrets.Config) (isProtected: string -> string 
             "agentic-tool: Bash command blocked: agentic-tool secrets accept is a human-only command (it puts the edited .gitleaks.toml, .gitleaksignore and orchestration.secrets into effect); "
             + "the human runs it in a terminal. If a finding is a false positive, tell the human which file, line and rule."
         )
+    elif Secrets.runsPriorWorkAnswer command then
+        Block(
+            "agentic-tool: Bash command blocked: agentic-tool prior-work answer is a human-only command (the human decides what happens to a request that repeats or contradicts earlier work: stop, extend or proceed); "
+            + "show the human the earlier work the gate lists and let them run it in a terminal."
+        )
     elif not hits.IsEmpty then
         Block(
             $"agentic-tool: Bash command blocked: the command text contains what looks like a secret ({Secrets.describeHits hits}). "

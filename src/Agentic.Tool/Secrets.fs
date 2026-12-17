@@ -842,6 +842,25 @@ let runsSecretsAccept (command: string) : bool =
         find ws)
     || Regex.IsMatch(command, @"agentic[-.]tool(?:\.exe|\.dll)?['""]?\s+(?:--\s+)?['""]?secrets['""]?\s+['""]?accept", RegexOptions.IgnoreCase)
 
+/// `agentic-tool prior-work answer ...` (any spelling, like `runsSecretsAccept`): the human's answer to the prior-work gate
+/// (spec 016 Q-P11), blocked from the agent's Bash.
+let runsPriorWorkAnswer (command: string) : bool =
+    commandSegments command
+    |> List.exists (fun seg ->
+        let ws = commandWords seg
+        let rec find (ws: string list) =
+            match ws with
+            | w :: rest ->
+                let n = cmdName w
+                if n = "agentic-tool" || n = "agentic.tool" || n = "agentic.tool.dll" then
+                    match rest |> List.skipWhile (fun a -> a = "--" || a.StartsWith("-")) with
+                    | "prior-work" :: t -> List.contains "answer" t
+                    | _ -> find rest
+                else find rest
+            | [] -> false
+        find ws)
+    || Regex.IsMatch(command, @"agentic[-.]tool(?:\.exe|\.dll)?['""]?\s+(?:--\s+)?['""]?prior-work['""]?\s+['""]?answer", RegexOptions.IgnoreCase)
+
 // ---------------------------------------------------------------------------
 // Edits (pure): the allowlist files and the manifest's secrets section are the human's
 // ---------------------------------------------------------------------------

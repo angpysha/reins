@@ -375,6 +375,20 @@ let commands: CommandHelp list =
             "Write a finding (the reviewer)", "agentic-tool review findings add s-2026-12-16 --at src/a.fs:12 --severity major --claim \"null is not handled\" --evidence \"line 12 dereferences x; the diff adds no check\" --suggest \"match on x\""
             "List findings", "agentic-tool review findings list s-2026-12-16" ] }
 
+      { Name = "prior-work"
+        Summary = "Prior-work gate (spec 016 FR-019): the human's answer when the requirements handoff judges the request a duplicate of earlier work, or in conflict with it. Human-only."
+        Usage = [ "agentic-tool prior-work answer <session> stop | extend | proceed [--target DIR]" ]
+        Options =
+          [ "answer", "writes `_code_agent/<session>/prior-work/answer.json` (answer, source cli, the decision entry, the earlier work cited, time) and one `decision` entry (origin human, scope feature or project, with a `cites` field naming the earlier work). The `prior-work` gate of the lane (short, fast, full; spike and micro have none) reads that file: approve passes on `extend` or `proceed`; `stop`, or no answer, refuses approve (the human replies reject to end the lane). The gate's own attestation (the human's reply in the chat) is unchanged. A later answer replaces the file and adds another entry"
+            "when the gate opens", "only when `outputs.prior_work[]` of the requirements handoff holds a `duplicate` or `conflicts` verdict (and `prior_work_stop` is true). Every hit shown in the brief needs one item {path, verdict: duplicate | extends | conflicts | unrelated, reason: one line}; `step done` refuses an omitted hit, a bad verdict, an empty reason, and a stopping handoff that wrote a spec.md. After the answer the requirements step runs again and writes the spec"
+            "candidates", "`agentic-tool runs <session> --report` shows, per prior-work check, the hits shown and the candidates each provider returned (full-text today; `semantic` is reported as not configured) and the tier of the requirements run (strong)"
+            "human-only", "the pre-bash hook blocks this command from an agent's Bash (core/enforcement.yml, row prior-work-answer-by-human)"
+            targetOpt
+            "exit codes", "0 recorded, 1 refused (nothing written), 2 bad arguments" ]
+        Examples =
+          [ "Proceed anyway", "agentic-tool prior-work answer s-2026-12-17 proceed"
+            "Stop the lane", "agentic-tool prior-work answer s-2026-12-17 stop" ] }
+
       { Name = "memory"
         Summary = "Session memory: entries (add, list, show, edit, delete, reindex) and a read-only chat import dry run."
         Usage =

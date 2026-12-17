@@ -2364,6 +2364,13 @@ let private lastRefusal (sdir: string) (key: string) : string list =
     |> Option.map (fun e -> jstrList e.Payload "reasons")
     |> Option.defaultValue []
 
+/// Spec 016 FR-017: the step key `prior_work` of a workflow step: `check` (the requirements step that runs the prior-work
+/// check) or `answered` (the requirements step that runs again after the human answered the prior-work gate).
+let priorWorkMode (workflow: YamlMappingNode option) (stepId: string) : string option =
+    match snd (resolveStep workflow stepId) with
+    | Some step -> Lanes.tryScalar step "prior_work"
+    | None -> None
+
 /// Spec 016 FR-006 (T027): the one line a brief carries when no in-scope entry is listed. Short and fixed.
 let memoryNoneLine = "- Memory: no in-scope entries (agentic-tool recall <query>)."
 
@@ -2567,6 +2574,26 @@ let private prepareAgent
                 refused
         let briefLimit =
             laneBudgets ctx.Project ctx.WorkflowId |> Option.bind (fun b -> b.BriefTokens) |> Option.defaultValue Budget.defaultBriefTokens
+        // Spec 016 FR-017 (T032): the requirements card of a lane with `prior_work: check` lists possible prior work, by path,
+        // within the budget; the hits shown are stored on the card (card.json) and the check is one event.
+        let brief, priorEvents =
+            match priorWorkMode ctx.Workflow stepId with
+            | Some "check" ->
+                let check = MemoryPrior.run ctx.Project ctx.Session ctx.Inputs
+                let room = briefLimit - Budget.estTokens (Encoding.UTF8.GetByteCount(brief))
+                let block, shown = MemoryPrior.block check room
+                MemoryPrior.putOnCard card check shown
+                let cands = JsonObject()
+                for (pr, n) in check.Candidates do cands[pr] <- JsonValue.Create(n)
+                withMemoryBlock brief block,
+                [ event ctx "prior_work_checked" None [ "key", textNode key; "shown", JsonValue.Create(shown.Length); "candidates", cands ] ]
+            | Some "answered" ->
+                match MemoryPrior.readAnswer ctx.Project ctx.Session with
+                | Some a ->
+                    let cited = String.Join(", ", a.Cited)
+                    withMemoryBlock brief $"- Prior-work answer: the human answered {a.Answer} for {cited} (decision entry {a.Entry}). Write the spec now; when the answer is extend, build on that earlier work and cite it.\n", []
+                | None -> brief, []
+            | _ -> brief, []
         // FR-006: entries fit into what the card leaves of the budget; the card is never dropped for them.
         let brief = briefWithMemory ctx.Project ctx.Session card brief briefLimit
         let briefTokens = Budget.estTokens (Encoding.UTF8.GetByteCount(brief))
@@ -2650,7 +2677,7 @@ let private prepareAgent
             writeJson (Path.Combine(runDir, "card.json")) card
             writeText briefPath brief
             Runs.writeRun ctx.SessionDir mirrored
-            Runs.appendEvents ctx.SessionDir ((resolved :: transitionEvents) @ setAside @ overrideEvents @ mirrorEvents)
+            Runs.appendEvents ctx.SessionDir ((resolved :: transitionEvents) @ setAside @ overrideEvents @ mirrorEvents @ priorEvents)
             if not verdict.Overridden.IsEmpty then
                 // One run only: the override is used up by this card.
                 let used = verdict.Overridden |> List.map fst
@@ -2765,6 +2792,7 @@ let private prepareGateCard (ctx: Context) (stepId: string) : Result<Prepared, s
         // A review gate shows the state of the review (verdict file, must-verify summary), read again at every `step next`.
         let g =
             match g.VerdictFile with
+            | Some "prior_work" -> { g with Message = g.Message + "\n\n" + MemoryPrior.gateMessage ctx.Project ctx.Session }
             | Some _ ->
                 let arv = (Tools.resolveExecutable "arv").IsSome
                 { g with Message = g.Message + "\n\n" + ReviewRequest.gateText ctx.Project ctx.Session ctx.WorkflowId arv }
@@ -3446,7 +3474,12 @@ let reviewGateRefusal (project: string) (session: string) (key: string) : string
 /// What `step done` asks of a gate answer: a review gate (`verdict_file`) with no recorded answer yet, answered with
 /// anything but `reject`, needs the approved verdict file. None for any other gate or answer.
 let reviewGateVerdictRefusal (g: GateInfo) (recorded: string option) (answer: string) (project: string) (session: string) (key: string) : string option =
-    if recorded.IsNone && g.VerdictFile.IsSome && answer <> "reject" then reviewGateRefusal project session key else None
+    if recorded.IsNone && answer <> "reject" then
+        match g.VerdictFile with
+        | Some "prior_work" -> MemoryPrior.gateRefusal project session key // spec 016 Q-P11: the human's stop|extend|proceed
+        | Some _ -> reviewGateRefusal project session key
+        | None -> None
+    else None
 
 /// A gate already answered with a different verdict: the refusal text naming the recorded one. The same
 /// verdict again stays idempotent (None).
@@ -3912,7 +3945,9 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
         let exists (p: string) = File.Exists(Path.Combine(project, p)) || Directory.Exists(Path.Combine(project, p))
         // R4: artifacts, parallel_tasks files and the declared set are also resolved through the file system.
         let verdict =
-            let v = HandoffRules.checkWith (declaredEscapes project) raw info exists handoffLimit changedForSet
+            // Spec 016 FR-018: the hits shown on the requirements card; each needs an item in outputs.prior_work.
+            let shownPaths = MemoryPrior.shownOnCard card |> Option.map (List.map (fun (s: MemoryPrior.Shown) -> s.Path))
+            let v = HandoffRules.checkWithPrior shownPaths (declaredEscapes project) raw info exists handoffLimit changedForSet
             let hint (r: string) =
                 if r.StartsWith("file_outside_declared_set: ", StringComparison.Ordinal)
                    && (HandoffRules.protectedAreaOf (r.Substring("file_outside_declared_set: ".Length))).IsNone then

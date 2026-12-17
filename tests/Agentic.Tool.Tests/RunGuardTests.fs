@@ -81,11 +81,12 @@ let private lockOf (gates: string list) (ledger: (string * string) list) : RunGu
 let ``D1 required gates before a step follow the lane order, if branches and the fan-out template`` () =
     let fast = yamlOf (sourceText "fast")
     let ids (target: string option) = fst (RunGuard.requiredBefore fast target) |> List.map (fun g -> g.Id)
-    Assert.Equal<string list>([ "review-spec"; "review-plan"; "review-tasks" ], ids (Some "task"))
-    Assert.Equal<string list>([ "review-spec"; "review-plan"; "review-tasks"; "review-test" ], ids (Some "fix"))
+    // spec 016: the prior-work gate sits in an if after the requirements step (taken only on duplicate or conflicts)
+    Assert.Equal<string list>([ "prior-work"; "review-spec"; "review-plan"; "review-tasks" ], ids (Some "task"))
+    Assert.Equal<string list>([ "prior-work"; "review-spec"; "review-plan"; "review-tasks"; "review-test" ], ids (Some "fix"))
     // the final gate itself is not required before it; the escalation gate in its if is
-    Assert.Equal<string list>([ "review-spec"; "review-plan"; "review-tasks"; "review-test"; "review-converge" ], ids (Some "review-final"))
-    Assert.Equal<string list>([ "review-spec"; "review-plan"; "review-tasks"; "review-test"; "review-converge"; "review-final" ], ids (Some "closeout"))
+    Assert.Equal<string list>([ "prior-work"; "review-spec"; "review-plan"; "review-tasks"; "review-test"; "review-converge" ], ids (Some "review-final"))
+    Assert.Equal<string list>([ "prior-work"; "review-spec"; "review-plan"; "review-tasks"; "review-test"; "review-converge"; "review-final" ], ids (Some "closeout"))
     Assert.False(snd (RunGuard.requiredBefore fast (Some "no-such-step")))
     let conv = fst (RunGuard.requiredBefore fast None) |> List.find (fun g -> g.Id = "review-converge")
     Assert.Equal<(string * bool option) list>([ "converge-escalation", Some true ], conv.Conditions)
@@ -98,7 +99,8 @@ let ``D1 a gate in an untaken if branch is not required; an if with no recorded 
     let fast = yamlOf (sourceText "fast")
     let refs, _ = RunGuard.requiredBefore fast (Some "closeout")
     let ledger = [ for g in [ "review-spec"; "review-plan"; "review-tasks"; "review-test"; "review-final" ] -> ({ Gate = g; Verdict = "approve"; At = ""; Source = "" }: RunGuard.LedgerEntry) ]
-    let miss (c: bool option) = RunGuard.missingGates refs (fun i -> if i = "converge-escalation" then c else None) (fun _ -> false) ledger
+    // the prior-work if was not taken (no duplicate or conflicts verdict): its gate needs no verdict
+    let miss (c: bool option) = RunGuard.missingGates refs (fun i -> if i = "converge-escalation" then c elif i = "prior-work-check" then Some false else None) (fun _ -> false) ledger
     Assert.Empty(miss (Some false))
     Assert.Equal<string list>([ "review-converge" ], miss (Some true))
     Assert.Equal<string list>([ "review-converge" ], miss None)

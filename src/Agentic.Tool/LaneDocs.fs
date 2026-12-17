@@ -264,7 +264,11 @@ let renderStepTable (steps: Step list) : string =
             let gate =
                 if s.Type = "gate" then
                     let opts = String.Join(" / ", s.Options)
-                    let review = if s.VerdictFile.IsSome then "; needs an approved review verdict file" else ""
+                    let review =
+                        match s.VerdictFile with
+                        | Some "prior_work" -> "; needs the human's prior-work answer file (stop | extend | proceed)"
+                        | Some _ -> "; needs an approved review verdict file"
+                        | None -> ""
                     match s.OnReject with
                     | Some r -> $"{opts} (reject: {r}){review}"
                     | None -> opts + review

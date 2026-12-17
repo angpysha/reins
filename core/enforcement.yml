@@ -386,6 +386,24 @@ rules:
     enforced_by:
       - "agentic-tool recall --before-ask (writes recall_asked to the session events.jsonl)"
       - "core/skills/memory-recall/SKILL.md (instruction; module bound to requirements, design, planning, owner)"
+  - id: prior-work-gate
+    rule: "FR-017..FR-019: in short, fast and full the requirements brief lists possible prior work, the handoff judges every hit shown (prior_work[]: duplicate | extends | conflicts | unrelated, with a one-line reason), and a duplicate or conflicts verdict stops the lane at the prior-work gate before any spec is written; the gate passes only on the human's answer extend or proceed"
+    source: "spec 016 FR-017..FR-019, Q-P10, Q-P11 (decided 2026-12-17)"
+    enforcement: partial
+    gap: "the verdict itself is the requirements agent's judgement by business meaning (FR-020): a duplicate it calls unrelated opens no gate (the human still reviews the spec at review-spec); the candidates come from full-text search only, no semantic provider exists yet; a handoff that stops the lane is refused when it changed a specs/**/spec.md file, but a spec written elsewhere is not seen"
+    enforced_by:
+      - "agentic-tool step next (the requirements card of a lane step with prior_work: check lists the hits and stores them on the card; the check is the event prior_work_checked)"
+      - "agentic-tool step done (prior_work_missing, prior_work_unknown_hit, bad verdict, empty reason, prior_work_stop_mismatch and prior_work_stop_wrote_spec refuse the handoff)"
+      - "agentic-tool step done (the prior-work gate, verdict_file: prior_work, refuses approve without the answer file or after stop)"
+      - "verify:V9 (short, fast and full have the prior-work gate, spike and micro none)"
+  - id: prior-work-answer-by-human
+    rule: "The answer to the prior-work gate (stop, extend, proceed) is the human's: `agentic-tool prior-work answer` writes the answer file and the decision entry, and is blocked from an agent's Bash"
+    source: "spec 016 FR-019, Q-P11"
+    enforcement: partial
+    gap: "the pre-bash block exists on Claude Code only; an agent on another host, or a command the Bash guard does not recognise, can write the answer. The gate still needs the human's own reply in the chat (gate ledger), so an answer file alone does not pass the gate"
+    enforced_by:
+      - "agentic-tool hook pre-bash (agentic-tool prior-work answer is refused)"
+      - "agentic-tool step done (the gate verdict is the human's attested reply; the answer file is checked as well)"
   - id: secret-allowlist-human-only
     rule: "Only the human allowlists a secret finding: every check uses the allowlist snapshot (.gitleaks.toml, .gitleaksignore, orchestration.secrets) in the per-user state that the human accepted with agentic-tool secrets accept, never the project files; .gitleaks.toml and .gitleaksignore are protected areas, orchestration.secrets in the manifest is the human's, and a gitleaks:allow comment counts only when the human wrote it"
     source: "spec 019 FR-018..FR-020, FR-023..FR-025"

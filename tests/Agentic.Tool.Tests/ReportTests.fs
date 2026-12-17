@@ -268,3 +268,17 @@ let ``the batch column appears only when a run covers a batch`` () =
     Assert.Contains(" batch |", (tableRows text).Head)
     Assert.Contains(tableRows text, fun row -> row.StartsWith("| test |") && row.EndsWith("| T1, T2 |"))
     Assert.Equal("T1, T2", batchText test)
+
+// --- Spec 016 T036: the prior-work check in the report ---
+
+[<Fact>]
+let ``T036 report.md shows the candidates each provider returned and the tier of the requirements run`` () =
+    let cands = JsonObject()
+    cands["fulltext"] <- JsonValue.Create(7)
+    let events = [ ev "prior_work_checked" [ "key", txt "specify"; "shown", num 2; "candidates", cands ] ]
+    let run = { newRun "specify" 0 with Tier = Strong }
+    let text = render (input [ run ] events)
+    Assert.Contains("## Prior-work check", text)
+    Assert.Contains("- `specify`: 2 hit(s) shown; candidates per provider: fulltext=7, semantic=not configured; requirements run tier: strong", text)
+    // no check, no section
+    Assert.DoesNotContain("Prior-work check", render (input [ run ] []))

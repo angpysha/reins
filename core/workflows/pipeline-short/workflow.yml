@@ -25,6 +25,10 @@ inputs:
     type: string
     enum: ["", approve, reject]
     default: ""
+  prior_work_verdict:
+    type: string
+    enum: ["", approve, reject]
+    default: ""
   plan_verdict:
     type: string
     enum: ["", approve, reject]
@@ -47,11 +51,35 @@ steps:
     type: shell
     run: "pwsh -NoProfile -File .agents/scripts/tools-check.ps1 -Lane short"
 
+  # Prior-work check (spec 016 FR-017..FR-019, Q-P10/Q-P11): the brief lists possible prior work; the handoff judges each hit
+  # (prior_work[]) and sets prior_work_stop when a verdict is duplicate or conflicts. Then no spec is written: the gate opens,
+  # the human answers `agentic-tool prior-work answer <session> stop|extend|proceed`, and the gate passes on extend or
+  # proceed only (reject ends the lane). The requirements step then runs again and writes the spec.
   - id: specify
     type: agent
     command: speckit.specify
     role: requirements
     retry_cap: 2
+    prior_work: check
+    required_outputs: [prior_work, prior_work_stop]
+
+  - id: prior-work-check
+    type: if
+    condition: "{{ steps.specify.output.prior_work_stop | default(false) }}"
+    then:
+      - id: prior-work
+        type: gate
+        message: "Earlier work may already cover this request."
+        options: [approve, reject]
+        on_reject: abort
+        verdict_input: prior_work_verdict
+        verdict_file: prior_work
+      - id: specify-after-prior-work
+        type: agent
+        command: speckit.specify
+        role: requirements
+        retry_cap: 2
+        prior_work: answered
 
   - id: review-spec
     type: gate

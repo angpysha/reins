@@ -328,6 +328,30 @@ let private eventList (events: JournalEvent list) : string list =
     | [] -> [ "- (none)" ]
     | es -> es |> List.map eventLine
 
+/// Spec 016 FR-020 (T036): one line per prior-work check: the hits shown, the candidates each provider returned, and the
+/// tier of the requirements run that judged them (decision: `strong`, 014 FR-088). Empty when no check ran.
+let priorWorkSection (events: JournalEvent list) (runs: Runs.Run list) : string list =
+    let checks = events |> List.filter (fun e -> e.Type = "prior_work_checked")
+    if checks.IsEmpty then []
+    else
+        [ yield "## Prior-work check"
+          yield ""
+          for e in checks do
+              let key = nodeText e.Payload["key"] |> Option.defaultValue "?"
+              let shown = nodeText e.Payload["shown"] |> Option.defaultValue "0"
+              let cands =
+                  match e.Payload["candidates"] with
+                  | :? JsonObject as o -> o |> Seq.choose (fun kv -> nodeText kv.Value |> Option.map (fun n -> $"{kv.Key}={n}")) |> Seq.toList
+                  | _ -> []
+              let semantic = if cands |> List.exists (fun c -> c.StartsWith "semantic=") then [] else [ "semantic=not configured" ]
+              let tier =
+                  match runs |> List.tryFind (fun r -> r.Key = key) with
+                  | Some r -> Escalation.tierName r.Tier
+                  | None -> "unknown"
+              let providers = String.Join(", ", cands @ semantic)
+              yield $"- `{key}`: {shown} hit(s) shown; candidates per provider: {providers}; requirements run tier: {tier}"
+          yield "" ]
+
 /// The whole report. Pure: the same input gives the same text, "\n" line ends, one trailing newline.
 let render (i: ReportInput) : string =
     let runs = orderRuns i.StepOrder i.Runs
@@ -348,7 +372,11 @@ let render (i: ReportInput) : string =
           yield ""
           yield "## Events"
           yield ""
-          yield! eventList i.Events ]
+          yield! eventList i.Events
+          let prior = priorWorkSection i.Events runs
+          if not prior.IsEmpty then
+              yield ""
+              yield! prior ]
     String.Join("\n", lines) + "\n"
 
 // ---------------------------------------------------------------------------

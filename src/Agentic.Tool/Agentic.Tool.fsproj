@@ -70,6 +70,7 @@
     <Compile Include="MemoryDocs.fs" />
     <Compile Include="Memory.fs" />
     <Compile Include="MemoryCapture.fs" />
+    <Compile Include="MemoryPrior.fs" />
     <Compile Include="ReviewStore.fs" />
     <Compile Include="ReviewRequest.fs" />
     <Compile Include="ReviewArv.fs" />
