@@ -16,6 +16,7 @@ let private usage =
     + "       agentic-tool review submit <session> [--round N] [--lane short|fast|full] [--target DIR]\n"
     + "       agentic-tool review verdict <session> approved | changes_requested [--round N] [--target DIR]\n"
     + "       agentic-tool review verdict <session> --arv [--timeout SECONDS] [--round N] [--target DIR]\n"
+    + "       agentic-tool review lessons import [--target DIR]\n"
     + "       agentic-tool review findings add <session> --at FILE:LINE --severity blocker|major|minor|question --claim TEXT --evidence TEXT --suggest TEXT [--round N] [--target DIR]"
 
 /// The card the human pastes into a new chat. The package is the only input it names.
@@ -255,7 +256,12 @@ let runFull (arvOverride: ReviewArv.Arv option) (trackerOverride: (ReviewTriage.
                         | Ok r ->
                             let finish (v: string) =
                                 let shown = ReviewArv.show arv
-                                recordVerdict project session r v "arv" (shown |> Option.bind (fun s -> s.Review)) (shown |> Option.bind (fun s -> s.Round))
+                                let code = recordVerdict project session r v "arv" (shown |> Option.bind (fun s -> s.Review)) (shown |> Option.bind (fun s -> s.Round))
+                                // Marked threads still waiting for a lesson proposal: told to the human, never proposed here.
+                                match shown with
+                                | Some s when not s.Lessons.IsEmpty -> out.WriteLine((ReviewRequest.lessonsBlock s.Lessons).TrimStart('\n'))
+                                | _ -> ()
+                                code
                             match ReviewArv.wait arv secs with
                             | ReviewArv.Approved -> finish "approved"
                             | ReviewArv.ChangesRequested -> finish "changes_requested"
@@ -266,6 +272,32 @@ let runFull (arvOverride: ReviewArv.Arv option) (trackerOverride: (ReviewTriage.
                                 err.WriteLine $"review verdict: {m}"
                                 1
                 | _ -> fail $"review verdict: expected <session> approved | changes_requested, or <session> --arv\n{usage}"
+        | "lessons" :: "import" :: rest ->
+            match common rest { Target = None; Round = None; Json = false; Rest = [] } with
+            | Error e -> fail $"review lessons import: {e}\n{usage}"
+            | Ok c when not c.Rest.IsEmpty -> fail $"review lessons import: unexpected argument '{c.Rest.Head}'\n{usage}"
+            | Ok c ->
+                let project = projectOf cwd c
+                let arv = arvOverride |> Option.defaultWith (fun () -> ReviewArv.real project)
+                let results, notes = ReviewLessons.importAll arv project now
+                for n in notes do
+                    out.WriteLine $"note: {n}"
+                let mutable imported = 0
+                let mutable already = 0
+                let mutable refused = 0
+                for r in results do
+                    match r with
+                    | ReviewLessons.Imported(l, e) ->
+                        imported <- imported + 1
+                        out.WriteLine $"imported {l} as entry {e}"
+                    | ReviewLessons.AlreadyImported l ->
+                        already <- already + 1
+                        out.WriteLine $"already imported {l}"
+                    | ReviewLessons.Refused(l, why) ->
+                        refused <- refused + 1
+                        err.WriteLine $"review lessons import: refused {l}: {why}. Nothing was written for it; edit the lesson file in arv's .arv/lessons/ and run again."
+                out.WriteLine $"lessons: {imported} imported, {already} already imported, {refused} refused"
+                if refused > 0 then 1 else 0
         | "triage" :: rest ->
             match common rest { Target = None; Round = None; Json = false; Rest = [] } with
             | Error e -> fail $"review triage: {e}\n{usage}"

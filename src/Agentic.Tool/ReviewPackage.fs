@@ -219,6 +219,18 @@ let build (project: string) (session: string) (now: DateTime) (o: Options) : Res
                         line $"The human rejected these points in feature {feat}. Do not raise them again; a finding with the same file and claim is stored but marked `previously rejected`."
                         for p in ps do
                             line $"- {p.File}:{p.Line} claim: {p.Claim} (rejected: {p.Reason})"
+                line ""
+                line "## 7. Approved lessons (points already settled)"
+                line ""
+                let lessons = ReviewLessons.approved project feature
+                if lessons.IsEmpty then
+                    line "none: no approved arv lesson is imported for this project or feature."
+                else
+                    line "The human approved these lessons. Do not raise a point a lesson already settles; a finding that repeats one is not wanted."
+                    for l in lessons do
+                        let files = Memory.field "source_files" l
+                        line $"- {ReviewLessons.titleOf l} (entry:{Memory.id l}): {l.Body}"
+                        if files <> "" then line $"  seen in: {files.Replace(';', ' ')}"
                 let pkg = ReviewStore.packagePath project session round
                 PathSafety.SafeFile.WriteAllText(pkg, sb.ToString())
                 let relPkg = Path.GetRelativePath(project, pkg).Replace('\\', '/')
@@ -246,4 +258,5 @@ let build (project: string) (session: string) (now: DateTime) (o: Options) : Res
                           "evidence block", (if evidence.IsSome then "present" else "absent (no evidence block)")
                           "map slice", (if mapSlice.IsSome then "present" else "absent (no map)")
                           "test results", (if tests.IsEmpty then "absent" else $"{tests.Length} entry(ies)")
-                          "rejected points", (if feature.IsNone then "absent (no feature)" else $"{rejected.Length} listed") ] }
+                          "rejected points", (if feature.IsNone then "absent (no feature)" else $"{rejected.Length} listed")
+                          "approved lessons", (if lessons.IsEmpty then "absent (none imported)" else $"{lessons.Length} listed") ] }

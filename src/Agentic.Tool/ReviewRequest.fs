@@ -82,6 +82,11 @@ let toolItems (project: string) (feature: string option) (locations: Map<string,
       if not sources.IsEmpty && not (files |> List.exists isTestFile) then
           for f in sources do
               yield $"[tool] source changed, no test file changed: {f}"
+      // An approved arv lesson (imported by `review lessons import`) names this file: the point it settles is not asked again.
+      let lessons = ReviewLessons.approved project feature
+      for f in files do
+          for l in ReviewLessons.covering lessons f do
+              yield $"[tool] an approved lesson covers this file: {f} (lesson {Memory.id l} \"{ReviewLessons.titleOf l}\"); do not raise a point it settles"
       match feature with
       | Some feat ->
           for p in ReviewStore.rejectedPoints project feat do
@@ -133,17 +138,37 @@ let summary (project: string) (session: string) (lane: string) (r: ReviewStore.R
             if agent.IsEmpty then line "[agent] none given by the implement handoff"
         for t in tool do
             line t
-        if tool.IsEmpty then line "[tool] nothing flagged: no protected or sensitive file, no source without a test, no rejected point touched again"
+        if tool.IsEmpty then line "[tool] nothing flagged: no protected or sensitive file, no source without a test, no rejected point touched again, no approved lesson covering a changed file"
+        let settled = ReviewLessons.approved project r.Feature
+        if not settled.IsEmpty then
+            line ""
+            line "Approved lessons already settle these points; they are not asked again (agentic-tool recall shows them):"
+            for l in settled do
+                line $"[lesson] {ReviewLessons.titleOf l} (entry:{Memory.id l})"
         Ok(sb.ToString().TrimEnd('\n'))
 
-/// The gate card text (from the review state; read again at every `step next`).
-let gateText (project: string) (session: string) (workflowId: string) (arvInstalled: bool) : string =
+/// "Lessons to propose": threads the human marked in arv as lessons, waiting for a proposal (arv `show` lessons table).
+/// Empty when there are none. The pipeline never proposes or approves a lesson: the agent proposes in arv's own review
+/// (`arv lesson propose`), the human approves in arv's UI.
+let lessonsBlock (reqs: ReviewArv.LessonRequest list) : string =
+    if reqs.IsEmpty then ""
+    else
+        let rows = ReviewLessons.proposalLines reqs |> List.map (fun l -> "  " + l)
+        "\n\nLessons to propose (" + string reqs.Length + " thread(s) you marked in arv; this tool proposes and approves nothing: have the agent run arv lesson propose <thread> in arv, then approve in arv):\n" + String.Join("\n", rows)
+
+/// The gate card text (from the review state; read again at every `step next`). `arv`: the arv whose `show` names the
+/// lessons to propose (None: none).
+let gateTextWith (arv: ReviewArv.Arv option) (project: string) (session: string) (workflowId: string) (arvInstalled: bool) : string =
     let lane = laneOfWorkflow workflowId
     let how =
         if arvInstalled then
             $"arv is installed: agentic-tool review submit {session} opens the review in arv (the summary below is its message); when you are done there, agentic-tool review verdict {session} --arv records your verdict. Without arv: agentic-tool review verdict {session} approved|changes_requested."
         else
             $"arv is not installed: read the summary below, then agentic-tool review verdict {session} approved|changes_requested."
+    let lessons () =
+        match arv with
+        | Some a when arvInstalled -> (match ReviewArv.show a with Some sh -> lessonsBlock sh.Lessons | None -> "")
+        | _ -> ""
     match ReviewStore.latestVerdict project session with
     | None ->
         $"REVIEW GATE: no review round for session {session} yet and no verdict file, so approve is refused. Run: agentic-tool review open {session} (in lane short this only records the round; no AI reviewer is started). Then {how}"
@@ -151,8 +176,12 @@ let gateText (project: string) (session: string) (workflowId: string) (arvInstal
         let head =
             $"REVIEW GATE: round {r.Round} has no verdict file, so approve is refused. {how}"
         let body = match summary project session lane r with Ok s -> s | Error e -> e
-        head + "\n\n" + body
+        head + "\n\n" + body + lessons ()
     | Some(r, Some v) when v.Verdict = "approved" ->
-        $"REVIEW GATE: round {r.Round} verdict approved (source {v.Source}, {v.At}). Reply approve to pass the gate, or reject to abort the run."
+        $"REVIEW GATE: round {r.Round} verdict approved (source {v.Source}, {v.At}). Reply approve to pass the gate, or reject to abort the run." + lessons ()
     | Some(r, Some v) ->
         $"REVIEW GATE: round {r.Round} verdict changes_requested (source {v.Source}, {v.At}); approve is refused. Have the changes made and commit them, run agentic-tool review open {session} (the package then holds only the later commits), and record a new verdict; or reply reject to abort the run."
+
+/// The gate card text with the real arv (when installed) asked for the lessons to propose. Same signature as before.
+let gateText (project: string) (session: string) (workflowId: string) (arvInstalled: bool) : string =
+    gateTextWith (if arvInstalled then Some(ReviewArv.real project) else None) project session workflowId arvInstalled
