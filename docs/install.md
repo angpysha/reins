@@ -506,8 +506,9 @@ CI also scans with gitleaks: the pull request range on PRs, the full history on 
 
 3. `.github/workflows/release.yml` checks the tag (valid SemVer; base equals `VERSION`; a prerelease
    suffix is required while in beta), runs the tests, packs `Agentic.Tool` `X.Y.Z-beta.N` and pushes
-   it to the owner's GitHub Packages NuGet feed with the workflow's `GITHUB_TOKEN`. A version that is
-   already published cannot be pushed again: bump `N`.
+   it to the owner's GitHub Packages NuGet feed with the workflow's `GITHUB_TOKEN`, then publishes a
+   GitHub release for the tag (a pre-release when the tag has a hyphen) with the `.nupkg` and
+   `SHA256SUMS` attached. A version that is already published cannot be pushed again: bump `N`.
 
 Check the rules locally: `pwsh .github/scripts/validate-release-version.ps1 -Tag vX.Y.Z-beta.N`
 (and `pwsh .github/scripts/test-validate-release-version.ps1`). To allow stable tags later, set
