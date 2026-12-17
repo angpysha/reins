@@ -777,3 +777,164 @@ Workflow `wc.yml`: agent `planning` -> `fan-out` with `items: "{{ steps.planning
 ### Not verified
 
 Gate or `switch` inside a loop body; `else` branch; `max_concurrency` omitted with the expression form; fan-in `wait_for` of child ids; loop condition turning false on iteration 2 (only the cap path was run in (b)); Windows.
+
+
+## Increment E spike: map provider (2026-12-17)
+
+Question: which tool fills the `map` layer (FR-057, FR-059, FR-060)? Measured, not desk research. Everything ran on copies in a scratch directory (`git clone` of the commit, so no tool wrote into a real repo). Raw data and scripts are not in the repo.
+
+**Versions and sources**
+
+| Tool | Version | Source | Licence |
+|---|---|---|---|
+| graphify | 0.8.13 (already installed); `graphify update` = AST pass only | PyPI package, `~/.local/bin/graphify` | MIT |
+| scip-dotnet | 0.2.16 (writes `tool_info.version` `0.1.0-SNAPSHOT` into the index) | `dotnet tool install scip-dotnet` (nuget.org) | Apache-2.0 |
+| scip CLI (to read and lint `.scip`) | v0.10.0, sha256 `7ea20039…0779` matches the release `.sha256` | GitHub release `scip-darwin-arm64.tar.gz` | Apache-2.0 |
+| codebase-memory-mcp | v0.13.0, sha256 `c4ec889c…93ba` matches `checksums.txt` | GitHub release `codebase-memory-mcp-darwin-arm64.tar.gz` | MIT |
+
+Machine: macOS arm64, .NET SDK 11.0.100, 12 cores. Not run: the `install` verb of codebase-memory-mcp (it edits client configs), any graphify mode that dispatches an LLM, the third-party ScipSharp F# indexer (not an official channel, so not installed).
+
+**Subjects**
+
+| Subject | Commit | Content |
+|---|---|---|
+| this repo, F# | `c6711ef` | `src/Agentic.Tool` 69 `.fs`, plus tests 108 `.fs` in all, 47k lines; also Markdown, PowerShell, YAML |
+| owner's C# project A (from the workspace registry) | (private) | 12 `.csproj`, 77 `.cs` (+20 in `external/`), .NET 10 with C# 14 `extension` blocks |
+
+Of the registered projects with `.csproj` files this one was picked for size: another registered project has 765 `.cs` files, so 20 hand-checked symbols would say less.
+
+### Method for caller accuracy
+
+- 20 symbols per subject: F# 8 public functions, 6 private functions, 6 types; C# 10 public methods, 4 private methods, 6 types. Chosen by a seeded random draw over names that are defined once and used in at least 2 files. Replaced after the draw: one F# local variable that is not a symbol (`mismatches`).
+- Truth: for each symbol, every word match found by `rg`/`grep` read by hand; homonyms (a local `nonBlank` in another file, test-local `withSession`), comments and string literals dropped. Serena was not available in this session, so reading the code is the truth.
+- Unit: **files** that reference the symbol (definition line excluded). Line-level truth would need a compiler. Counts are summed over the 20 symbols: F# truth = 34 file hits, C# truth = 44.
+- Interface calls: a call through an interface counts as a reference to the interface method and its implementation; both are counted as one symbol by name.
+- A field named like a type (`b.Discovery` against `type Discovery`) is not a reference to the type in the truth. This costs codebase-memory-mcp 5 of its 6 F# false positives.
+
+### 1. Coverage
+
+| Tool | F# (this repo) | C# (project A) |
+|---|---|---|
+| graphify | **0 F# files, 0 nodes** (no F# grammar). All 4035 nodes come from Markdown/JSON/PowerShell | 97 `.cs` files, 355 nodes (classes and some methods); no fields, no cross-file symbol resolution |
+| scip-dotnet | **0 documents**: "the file extension `.fsproj` is not associated with a language". It accepts only a `.sln` and loads C#/VB projects | 76 source documents (+44 compiler-generated `obj/` documents), 451 non-local symbols. Missed: 9 files of the one project not in the `.sln` |
+| codebase-memory-mcp | **108 of 108 `.fs` files**; src nodes: 1769 Function, 201 Type, 63 Module. `Steps.fs`: 230 Function nodes against 248 top-level `let` (93%). Module-level values such as `let scanRoots = [...]` have no node. Whole-repo parse: 7.8% of files partly parsed (47 files report error ranges) | 97 `.cs` files, 93 Class, 5 Interface, 165 Method, 136 Field. Understands the C# 14 `extension` members |
+
+### 2. Caller accuracy (files, 20 symbols per subject)
+
+| Tool | Subject | TP | FP | FN | Recall | Precision |
+|---|---|---|---|---|---|---|
+| graphify | F# | 0 | 0 | 34 | 0.00 | n/a |
+| graphify | C# | 5 | 0 | 39 | 0.11 | 1.00 |
+| scip-dotnet | F# | 0 | 0 | 34 | 0.00 | n/a |
+| scip-dotnet | C# | 37 | 0 | 7 | **0.84** | **1.00** |
+| codebase-memory-mcp, `CALLS` edges only | F# | 19 | 1 | 15 | 0.56 | 0.95 |
+| codebase-memory-mcp, `CALLS` edges only | C# | 17 | 0 | 27 | 0.39 | 1.00 |
+| codebase-memory-mcp, `CALLS` + `USAGE` edges | F# | 30 | 6 | 4 | **0.88** | 0.83 |
+| codebase-memory-mcp, `CALLS` + `USAGE` edges | C# | 37 | 0 | 7 | **0.84** | **1.00** |
+
+Why each tool misses or errs:
+
+- **graphify**: only same-file calls are resolved (`calls` 116 of 2909 edges); the 5 hits are private helpers used in their own file. Nothing crosses a file.
+- **scip-dotnet** C#, 7 misses: 6 are members declared in a C# 14 `extension(IServiceCollection services) { ... }` block (two `Add...` service-registration methods, 3 call sites each: the indexer emits no symbol for them), and 1 is a file in a project outside the solution. Interface dispatch is handled: calls to the interface method resolve once the implementation is also taken by name; when only the implementation's symbol is looked up, recall drops to 0.68, so a slice must follow the `relationships` of the symbol.
+- **codebase-memory-mcp** C#, 7 misses, all calls through an interface (4 repository and service methods, 6 call sites) plus one method group inside a lambda. Without `USAGE` edges a type's users are lost, so a slice must read `CALLS` and `USAGE`.
+- **codebase-memory-mcp** F#, 4 misses and 6 FP: `scanRoots` (a value, no node: 2 FN), `UserArtifact` (type annotation in `Apply.fs`: 1 FN), `RoleLimits` (used only in a test: 1 FN). False positives: `nonBlank` (a same-named local in `Verify.fs`: 1 FP, a real homonym error) and `FilesCheck`, `Discovery` (record fields with the type's name: 5 FP, arguable). It resolves by name, not by type.
+
+Not compared: line numbers and the caller's own symbol. codebase-memory-mcp returns the calling function (`trace_call_path`: `Steps.prepareAgent`, `Steps.resolvePlaced`); SCIP returns ranges, and the enclosing symbol needs `enclosing_range` (present for definitions).
+
+### 3. Speed and incrementality
+
+Wall clock, `/usr/bin/time`, warm disk cache, one run each, so read the order of magnitude and not the decimals.
+
+| Tool | F# repo full | F# repo, 1 file touched | C# repo full | C# repo, 1 file touched | Incremental? |
+|---|---|---|---|---|---|
+| graphify `update` | 1.4 s (422 files, 12 workers) | 0.7 s | 1.2 s | 1.4 s | Yes, per-file hash cache (`manifest.json`, `ast_hash`); skips when topology is unchanged |
+| scip-dotnet | not applicable | not applicable | 8.7 s cold (includes its own `dotnet restore`); 6.4 s warm | 6.4 s | **No**: whole solution every time. Needs a prior restore (network for uncached packages), not a compile |
+| codebase-memory-mcp `index_repository` | 1.6 s (`fast` mode 0.4 s; `moderate` 2.8 s) | 2.5 s | 1.5 s | 1.4 s | Yes (file hashes in the store; "no change" re-run 0.9 s), but the result is not byte-identical to a fresh build: 8626 nodes after incremental runs against 8623 from a clean store, 25594 against 25654 edges |
+
+About 1 s of each codebase-memory-mcp CLI call is the temporary daemon start (`daemon start` removes it).
+
+Determinism: scip-dotnet gave **byte-identical** `index.scip` on three runs (including one with a comment line appended to a source file and one with the network denied). codebase-memory-mcp gave identical edge sets on repeated runs over the same store and on two fresh stores; as above, store history changes the result slightly. graphify `update` rewrote nothing on a second run.
+
+### 4. Tokens and network
+
+- LLM tokens: **0** for all three. Evidence beyond "no API key set": the runs were repeated under `sandbox-exec` denying outbound network (`curl` returned 000 in the same sandbox) and indexing still succeeded for codebase-memory-mcp, graphify and scip-dotnet (scip-dotnet after a restore).
+- graphify: `graphify update` is AST only and prints "no LLM needed". `graphify extract` and the skill's semantic pass need a backend (Gemini, Claude, OpenAI, ...) and spend tokens; they were not run. Documents and Markdown nodes in the graph are structural only.
+- codebase-memory-mcp: its default `full` mode is "all + semantic"; the semantic part is local (BM25 and token vectors stored in the SQLite file, `SEMANTICALLY_RELATED` edges), no model call. UI and update checks exist (`--ui`, `update` verb); not exercised.
+
+### 5. Output and slice cutting
+
+| | graphify | scip-dotnet | codebase-memory-mcp |
+|---|---|---|---|
+| Artifact | `graphify-out/graph.json` (networkx node-link; 3.3 MB F#, 8.1 MB C#), `graph.html`, report | `index.scip`, protobuf, 0.5 MB for 76 files | SQLite store in `~/.cache/codebase-memory-mcp/<project>.db` (37 MB F#, 17 MB C#); optional `--persistence true` writes `.codebase-memory/graph.db.zst` (4.2 MB) plus `artifact.json` |
+| Schema documented? | No (`relation` values seen: contains, calls, method, inherits, references) | **Yes**: `scip.proto` in the open SCIP spec, versioned, many consumers | Tool arguments are documented by `--help`; the SQLite tables are not (`user_version` 7); the artifact has `schema_version: 2` |
+| Commit stamp | `built_at_commit` in `graph.json` | none (only `project_root`); the caller adds it | `index_checkout` row and `artifact.json.commit` (`git-clean-head`) |
+| Read from F# | `System.Text.Json`, easy | needs protobuf (`Google.Protobuf`) or `scip print --json`; the CLI has no Windows binary | shell out to `codebase-memory-mcp cli search_graph / trace_call_path / query_graph` (Cypher), or open the SQLite file |
+| Slice cutting | file -> nodes by `source_file`, callers by `calls` edges; fits trivially but empty for F# and cross-file | file -> `Document.symbols`, symbol -> occurrences; callers need an index inverted in memory; no module dependency graph beyond what occurrences show | `search_graph --file-pattern` (symbols of a file), `trace_call_path --direction inbound/outbound --depth`, `get_architecture`; outputs are compact text tables (`cols:` header) |
+
+Effort for `agentic-tool` to cut a slice (files, symbols, direct callers/dependents, within a token budget) from a CLI call or SQLite: a few hundred lines of F#. The budget is applied by ranking (seed symbols first, then direct callers, then dependents) and cutting at `brief_limit` bytes. Format stability is the weak point of codebase-memory-mcp: the CLI text tables are not a contract, so the adapter must pin `version` and the manifest must record which version produced the slice.
+
+### 6. Operations
+
+| | graphify | scip-dotnet (+ scip CLI) | codebase-memory-mcp |
+|---|---|---|---|
+| Licence | MIT | Apache-2.0 | MIT |
+| Binaries | Python package; any OS with Python | .NET tool (needs the SDK, any OS); `scip` CLI releases: darwin and linux only, **no Windows** | static binary: darwin amd64/arm64, linux amd64/arm64 (portable variants), windows amd64/arm64 (`.zip`); release has `checksums.txt` and sigstore bundles |
+| Must the project build? | no | restore yes (network or a warm cache), compile no; fails on a project it cannot load | no |
+| Network at index time | no | only for `dotnet restore` | no |
+| Stamp with a commit | yes, built in | caller adds it | yes, built in |
+| Languages | tree-sitter set without F# | C# and VB only | claims 66+; **F# works**, parse is partial in places (7.8% of files here) |
+
+### Recommendation
+
+1. **Primary `map` provider: codebase-memory-mcp**, called as a CLI by `agentic-tool` (not as an MCP server, so FR-063 holds: the map is a file or CLI output on every host). It is the only candidate that covers F# and C# with one binary on every platform, needs no build, and stamps a commit. Measured: F# recall 0.88 and C# recall 0.84, at precision 0.83 and 1.00.
+2. **Not a per-language split now.** scip-dotnet reaches the same C# recall (0.84, precision 1.00) and is compiler-accurate, but it covers none of F#, adds a restore step, has no incremental mode and no Windows `scip` CLI. Its misses (C# 14 `extension` members) and codebase-memory-mcp's misses (interface dispatch) are different, so the union would be near complete. Keep it as an optional `map` provider `scip-dotnet` for C#-only projects that need precision; it needs a parser for the protobuf and a second adapter, which is more than the first increment should carry.
+3. **Rejected: graphify as `map`.** F# recall 0.00, C# 0.11. It stays useful for docs (its own skill) but not as the code map. The documented caution in FR-062 ("F# is covered by Serena only") is revised: F# is covered by `query` (Serena) and, at the approximate level, by codebase-memory-mcp.
+4. **F# fallback if codebase-memory-mcp is not installed or breaks:** no `map` for F#; `step next` writes a slice from `rg` word matches of the task's symbols (file list only, `approximate`, labelled `provider: fallback`), as FR-062 already allows. Serena `query` plus FR-061 (live confirmation before changing a public signature or deleting a symbol) covers correctness; the map is only for orientation.
+5. **Rule that follows from the numbers:** a slice from codebase-memory-mcp must read `CALLS` and `USAGE` edges together (CALLS only: recall 0.56 F#, 0.39 C#), must state that interface-dispatch callers and same-named homonyms can be wrong, and keeps FR-061 as it is.
+
+### Proposed map slice format
+
+A Markdown file under `_code_agent/<session>/runs/<key>/map-slice.md`, referenced by path from the brief (FR-013), counted in `brief_est_tokens` (FR-045):
+
+```markdown
+---
+map_provider: codebase-memory-mcp
+map_provider_version: 0.13.0
+map_commit: c6711efeba8a87da9bbd3a2ea238e80e2d2cfa31   # commit the map was built from
+head_commit: c6711efeba8a87da9bbd3a2ea238e80e2d2cfa31  # HEAD when the slice was cut
+stale: false                  # true when map_commit != head_commit (FR-060); a stale slice is labelled, never hidden
+approximate: true             # always (FR-060)
+languages: [fsharp]           # with coverage notes below
+budget_tokens: 1500
+truncated: false
+---
+# Map slice: <task id>
+## Seeds
+- src/Agentic.Tool/Steps.fs:858 `resolvePlacedChecked` (Function, public)
+## Files (ranked)
+- src/Agentic.Tool/Steps.fs — 2 symbols
+## Callers (direct, CALLS+USAGE)
+- Steps.prepareAgent (src/Agentic.Tool/Steps.fs:2595) -> resolvePlacedChecked
+## Dependents (files that reference seed files)
+- tests/Agentic.Tool.Tests/LegacyCleanupTests.fs
+## Caveats
+- name-based resolution: interface calls and same-named locals may be wrong or missing
+- not covered: <languages without a map provider>
+```
+
+**Manifest keys** (under the code-intelligence block of FR-057): `code_intel.map.provider` (`codebase-memory-mcp` | `scip-dotnet` | `none`), `code_intel.map.version` (pinned; slice cutting is validated only against it), `code_intel.map.path` (the store or artifact; default `.codebase-memory/graph.db.zst` when persisted, else the tool's cache), `code_intel.map.languages` (declared per FR-062; `verify` reports the rest), `code_intel.map.rebuild` (`on_head_change` | `manual`), `code_intel.map.max_age_commits` (staleness threshold, default 0), `code_intel.map.slice_budget_tokens`, `code_intel.map.edges` (default `[CALLS, USAGE]`), `code_intel.map.persist_in_git` (default false), and `code_intel.map.fallback` (`rg-words`).
+
+### Open questions for the owner
+
+1. Is a **second provider for C#** worth it? scip-dotnet gives compiler precision (recall 0.84, precision 1.00) but adds a restore, a build-ish step and a protobuf parser; the union with codebase-memory-mcp is near complete.
+2. May the map be **committed to git** (`.codebase-memory/graph.db.zst`, 4 MB here, `merge=ours`)? It makes the map reproducible per commit for the dark factory but adds a binary to every commit; the alternative is a CI-built artifact per commit.
+3. Rebuild policy for the dark factory: on every commit (about 2 s here, but the store is not byte-identical to a clean build) or clean rebuild on every commit (about 2 s as well)? Clean is deterministic and is the safe default.
+4. codebase-memory-mcp is a young project with a fast release cadence (v0.12.1 in October, v0.13.0 in December) and an installer that edits client configs. Pin the version and checksum in the installer, and never run its `install` verb?
+5. FR-062 text: change "F# is covered by Serena only" to the measured statement above?
+
+### Not measured
+
+- Windows and Linux runs: only macOS arm64. Binaries exist for windows-x64, linux-x64 and macos-arm64 for codebase-memory-mcp; for scip-dotnet as a .NET tool by design; the `scip` CLI has no Windows build.
+- F# via ScipSharp (not an official channel; not installed), Serena as the truth, line-level and enclosing-symbol accuracy, and a repo above 800 files. Timings are single runs.
+- graphify `extract` and the semantic pass (not run, would spend tokens), and codebase-memory-mcp as an MCP server, its UI and the `update` verb.
+- Whether the F# parse errors (7.8% of files partly parsed here) cluster in constructs that matter (computation expressions, active patterns); only symbol counts were compared.
