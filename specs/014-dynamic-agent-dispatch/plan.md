@@ -276,6 +276,15 @@ Overlay path: `packs/<pack>/workflows/overlays/<workflow-id>/<pack>-<name>.yml` 
   7. `evidence` in the handoff; `step done` refusals; shallow-fix signal list as data (core default + pack extension).
   8. Review brief for the fresh review unit (task, diff, evidence only).
   9. `verify`: language coverage report; update `code-search.mdc` and `code-search/SKILL.md` to the layered model (fixes their priority disagreement and replaces "stop" with labelled degraded mode); record `query` availability per run.
+- **Spike result and decisions (2026-12-17)**: the spike (item 1) is done, see research.md "Increment E spike: map provider (2026-12-17)". The owner took the spike's recommendations:
+  - the `map` provider is **codebase-memory-mcp**, called as a CLI by `agentic-tool` (never as an MCP server and never its `install` verb), with its version and release checksum pinned in `core/tools.yml`;
+  - no second provider for now; `scip-dotnet` for C#-only projects is a later option;
+  - the map is not committed to git: it is built locally (or in CI) under the project's agent state;
+  - the map is rebuilt clean (not incrementally) when HEAD changes, because a clean build is deterministic and costs about the same (~2 s on this repo);
+  - slices read `CALLS` and `USAGE` edges together and state the name-based-resolution caveat; FR-061 (live confirmation) stays;
+  - without the provider, F# and every other language get the `rg-words` fallback slice, labelled `provider: fallback`;
+  - FR-062's "F# is covered by Serena only" is replaced by the measured statement.
+  The code-map part of this increment (items 3, 4, 5 and 9; Validation 7–10) is built first as **E1**. Items 2 and 6–8 (semantic evaluation, `work_kind`/diagnose, evidence refusals, review brief) are **E2**, later.
 - **Exit**: A `fix` task on a fixture cannot close without complete evidence. The same brief carries a slice within budget on two hosts. A stale map is labelled in the slice and in `report.md`.
 - **Closes**: FR-051–FR-063, SC-015–SC-018.
 - **Validation**:
