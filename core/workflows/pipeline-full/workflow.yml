@@ -181,6 +181,8 @@ steps:
       type: agent
       command: speckit.implement
       role: implement
+      reuse_check: check
+      required_outputs: [reuse_check]
       retry_cap: 2
 
   - id: implement-join

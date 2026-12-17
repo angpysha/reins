@@ -2379,6 +2379,13 @@ let priorWorkMode (workflow: YamlMappingNode option) (stepId: string) : string o
     | Some step -> Lanes.tryScalar step "prior_work"
     | None -> None
 
+/// Spec 016 FR-021: the step key `reuse_check: check` of an implement step: its brief lists possible existing code and its
+/// handoff states reuse | extend | new per task.
+let reuseCheckMode (workflow: YamlMappingNode option) (stepId: string) : string option =
+    match snd (resolveStep workflow stepId) with
+    | Some step -> Lanes.tryScalar step "reuse_check"
+    | None -> None
+
 /// Spec 016 FR-006 (T027): the one line a brief carries when no in-scope entry is listed. Short and fixed.
 let memoryNoneLine = "- Memory: no in-scope entries (agentic-tool recall <query>)."
 
@@ -2744,6 +2751,24 @@ let private prepareAgent
                     withMemoryBlock brief $"- Prior-work answer: the human answered {a.Answer} for {cited} (decision entry {a.Entry}). Write the spec now; when the answer is extend, build on that earlier work and cite it.\n", []
                 | None -> brief, []
             | _ -> brief, []
+        // Spec 016 FR-021 (T037): an implement card of a lane with `reuse_check: check` lists existing code that may already
+        // do the job (map symbols, else the labelled word search); the shown candidates are stored on the card.
+        let brief, reuseEvents =
+            match reuseCheckMode ctx.Workflow stepId with
+            | Some "check" when role = "implement" ->
+                let cfg = CodeMap.readConfig ctx.Project
+                let task = String.Join(" ", [ yield defaultArg (jstr card "task") ""; for f in jstrList card "declared_files" -> Path.GetFileNameWithoutExtension f ])
+                let set = CodeMap.reuseCandidates ctx.Project task cfg.ReuseCandidates
+                let room = briefLimit - Budget.estTokens (Encoding.UTF8.GetByteCount(brief))
+                let block, shown = ReuseCheck.block set room
+                ReuseCheck.putOnCard card set shown
+                withMemoryBlock brief block,
+                [ event ctx "reuse_check_listed" None
+                      [ "key", textNode key
+                        "provider", textNode set.Provider
+                        "found", JsonValue.Create(set.Found)
+                        "shown", JsonValue.Create(shown.Length) ] ]
+            | _ -> brief, []
         // FR-006: entries fit into what the card leaves of the budget; the card is never dropped for them.
         let brief = briefWithMemory ctx.Project ctx.Session card brief briefLimit
         // Spec 014 E1 (FR-059): implement cards carry a map slice, counted in the brief's tokens.
@@ -2864,7 +2889,7 @@ let private prepareAgent
                             "rebuilt", JsonValue.Create(sl.Rebuilt) ] ]
                 | None -> []
             Runs.writeRun ctx.SessionDir mirrored
-            Runs.appendEvents ctx.SessionDir ((resolved :: transitionEvents) @ setAside @ overrideEvents @ mirrorEvents @ priorEvents @ sliceEvents)
+            Runs.appendEvents ctx.SessionDir ((resolved :: transitionEvents) @ setAside @ overrideEvents @ mirrorEvents @ priorEvents @ reuseEvents @ sliceEvents)
             if not verdict.Overridden.IsEmpty then
                 // One run only: the override is used up by this card.
                 let used = verdict.Overridden |> List.map fst

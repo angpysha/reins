@@ -430,6 +430,62 @@ let priorWorkReasons (shown: string list option) (out: JsonObject) (changed: str
         shape @ relation @ duplicated @ consistency @ wroteSpec
     | _ -> [ bad "not a list" ]
 
+/// Decisions of a `reuse_check[]` item (spec 016 FR-021).
+let reuseDecisions = [ "reuse"; "extend"; "new" ]
+
+/// Spec 016 FR-021 (pure apart from `fileExists`): refusal reasons for `outputs.reuse_check[]` of an implement handoff.
+/// One item per task: `task` (the card's task id), `decision` (reuse | extend | new), a one-line `reason`, and for `reuse`
+/// and `extend` a `path` of existing code (project-relative, it must exist), with an optional `symbol`.
+/// `tasks`: the ids the card covers (the card's task id). With none known, at least one item is required.
+let reuseCheckReasons (tasks: string list) (fileExists: string -> bool) (out: JsonObject) : string list =
+    let bad (why: string) = sprintf "invalid_output: reuse_check: %s" why
+    match out["reuse_check"] with
+    | :? JsonArray as arr ->
+        let items =
+            arr
+            |> Seq.indexed
+            |> Seq.map (fun (i, n) ->
+                match n with
+                | :? JsonObject as o -> Ok(i, nonBlankString o["task"], tryString o["decision"], tryString o["reason"], nonBlankString o["path"])
+                | _ -> Error(bad (sprintf "item %d is not an object" i)))
+            |> Seq.toList
+        let shape =
+            items
+            |> List.collect (fun r ->
+                match r with
+                | Error e -> [ e ]
+                | Ok(i, task, decision, reason, path) ->
+                    [ if task.IsNone then yield bad (sprintf "item %d has no task (the task id this decision is for)" i)
+                      match decision with
+                      | Some d when List.contains d reuseDecisions -> ()
+                      | d -> yield bad (sprintf "item %d decision '%s' is not reuse | extend | new" i (oneLine (defaultArg d "")))
+                      match reason with
+                      | Some r when r.Trim() = "" -> yield bad (sprintf "item %d has an empty reason (one line)" i)
+                      | None -> yield bad (sprintf "item %d has no reason (one line)" i)
+                      | Some r when hasControlChar r -> yield bad (sprintf "item %d reason has a line break or control character (one line)" i)
+                      | Some r when r.Length > maxPriorReasonChars -> yield bad (sprintf "item %d reason is %d chars > %d" i r.Length maxPriorReasonChars)
+                      | Some _ -> ()
+                      match decision, path with
+                      | Some d, None when d = "reuse" || d = "extend" ->
+                          yield sprintf "reuse_check_no_path: item %d says %s but cites no path (outputs.reuse_check[].path: the existing code used)" i d
+                      | Some d, Some p when d = "reuse" || d = "extend" ->
+                          match fileEntryProblem p with
+                          | Some why -> yield sprintf "reuse_check_path_missing: %s (%s)" (oneLine (withoutFormatChars p)) (fileProblemText why)
+                          | None -> if not (fileExists (normalizePath p)) then yield sprintf "reuse_check_path_missing: %s (no such file or folder in the project)" (oneLine p)
+                      | _ -> () ])
+        let given = items |> List.choose (fun r -> match r with Ok(_, Some t, _, _, _) -> Some t | _ -> None)
+        let dups = given |> List.countBy id |> List.filter (fun (_, c) -> c > 1) |> List.map fst
+        let relation =
+            if tasks.IsEmpty then
+                (if items.IsEmpty then [ bad "no item (one item per task)" ] else [])
+            else
+                [ for t in tasks do
+                      if not (List.contains t given) then yield sprintf "reuse_check_missing: %s (the handoff states no reuse | extend | new for this task)" (oneLine t)
+                  for g in given |> List.distinct do
+                      if not (List.contains g tasks) then yield sprintf "reuse_check_unknown_task: %s (the card does not cover this task)" (oneLine g) ]
+        shape @ relation @ (dups |> List.map (fun d -> sprintf "reuse_check_duplicate_item: %s" (oneLine d)))
+    | _ -> [ bad "not a list" ]
+
 /// All refusal reasons for one handoff.
 /// `raw` is the handoff file text, `handoffTokens` the lane's budget, `changed` the changed repo paths.
 /// `escapes rel`: the project-relative path resolves outside the project through a link (IO, given by the caller;
@@ -542,6 +598,11 @@ let checkWithPrior
             | Some out when out.ContainsKey "prior_work" -> reasons.AddRange(priorWorkReasons prior out changed)
             | Some _ -> ()
             | None -> ()
+        // Spec 016 FR-021 (T037): the reuse | extend | new statement of an implement handoff.
+        if List.contains "reuse_check" card.RequiredOutputs then
+            match outputs with
+            | Some out when out.ContainsKey "reuse_check" -> reasons.AddRange(reuseCheckReasons (Option.toList card.TaskId) fileExists out)
+            | _ -> ()
         match outputs with
         | Some out ->
             for key in out |> Seq.map (fun kv -> kv.Key) |> List.ofSeq do

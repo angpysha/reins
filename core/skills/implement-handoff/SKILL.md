@@ -8,3 +8,22 @@ applies_to: [implement]
 
 Report: code-plan path, files changed, how to verify, known limitations, integration tests
 written or `not required: {reason}`. Do **not** close the issue — TL code-review is next.
+
+## Before you write code: reuse check (spec 016 FR-021)
+
+When the brief has a "Possible existing code" block, read each listed path before writing new code. The list is approximate (a code map, or a word search labelled `fallback`): a name that matches may still do something else, and code that is not listed may exist.
+
+Put `outputs.reuse_check` in the handoff, one item for your task:
+
+```json
+"reuse_check": [
+  { "task": "T012", "decision": "reuse | extend | new", "reason": "one line", "path": "src/Existing.fs", "symbol": "optionalName" }
+]
+```
+
+- `reuse`: existing code already does the job; you call it and write no copy. `path` is required.
+- `extend`: existing code does part of the job; you change it or build on it. `path` is required.
+- `new`: nothing existing fits; the reason says what you looked at and why it does not fit. When the brief says "none found", write `new` with that reason.
+- `task` is the task id of your card. `path` is a project-relative file that exists. The reason is one line.
+
+`step done` refuses a missing item, a decision other than `reuse`, `extend` or `new`, an empty reason, and `reuse` or `extend` with no path or a path that does not exist.

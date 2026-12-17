@@ -36,7 +36,9 @@ type Config =
       Rebuild: string
       SliceBudget: int
       Edges: string list
-      Fallback: string }
+      Fallback: string
+      /// Spec 016 FR-021: the most candidates the "Possible existing code" block of an implement brief lists.
+      ReuseCandidates: int }
 
 /// A project with no `code_intel.map` block has no provider: it still gets the labelled fallback slice.
 let defaultConfig =
@@ -47,7 +49,8 @@ let defaultConfig =
       Rebuild = "on_head_change"
       SliceBudget = 1500
       Edges = [ "CALLS"; "USAGE" ]
-      Fallback = "rg-words" }
+      Fallback = "rg-words"
+      ReuseCandidates = 5 }
 
 // ---- small helpers ----
 let private exitText (code: int option) = match code with Some c -> string c | None -> "none or timeout"
@@ -123,6 +126,15 @@ let readConfigChecked (project: string) : Config * string list =
                 problems.Add("code_intel.map.edges must list edge names such as CALLS and USAGE")
                 defaultConfig.Edges
             | None -> defaultConfig.Edges
+        let reuse =
+            match m["reuse_candidates"] with
+            | :? JsonValue as v ->
+                match v.TryGetValue<int>() with
+                | true, n when n >= 1 && n <= 20 -> n
+                | _ ->
+                    problems.Add("code_intel.map.reuse_candidates must be a whole number from 1 to 20")
+                    defaultConfig.ReuseCandidates
+            | _ -> defaultConfig.ReuseCandidates
         { Provider = oneOf "provider" providers defaultConfig.Provider
           Version = defaultArg (str m "version") defaultConfig.Version
           Path = str m "path"
@@ -130,7 +142,8 @@ let readConfigChecked (project: string) : Config * string list =
           Rebuild = oneOf "rebuild" rebuilds defaultConfig.Rebuild
           SliceBudget = budget
           Edges = edges
-          Fallback = oneOf "fallback" fallbacks defaultConfig.Fallback },
+          Fallback = oneOf "fallback" fallbacks defaultConfig.Fallback
+          ReuseCandidates = reuse },
         List.ofSeq problems
 
 let readConfig (project: string) : Config = fst (readConfigChecked project)
@@ -833,6 +846,151 @@ let namedSymbols (task: string) : string list =
     |> Seq.distinct
     |> Seq.truncate 8
     |> Seq.toList
+
+// ---------------------------------------------------------------------------
+// Possible existing code (spec 016 FR-021, T037)
+// ---------------------------------------------------------------------------
+
+/// One piece of existing code that may already do the job: where it is, what it is called, and why it matched.
+type Candidate =
+    { Path: string
+      Symbol: string
+      Kind: string
+      Line: string
+      Why: string }
+
+/// What the check found. `Provider` is `codebase-memory-mcp` or `fallback` (the labelled word search); `Note` says why
+/// the fallback was used or that nothing could be searched; `Found` counts every candidate before the cut to the lane's N.
+type CandidateSet =
+    { Provider: string
+      Terms: string list
+      Items: Candidate list
+      Found: int
+      Note: string option }
+
+let private stopWords =
+    set [ "add"; "the"; "and"; "for"; "with"; "from"; "into"; "that"; "this"; "when"; "then"; "make"; "must"; "should"; "task"; "file"; "files"
+          "code"; "test"; "tests"; "support"; "update"; "change"; "using"; "used"; "uses"; "each"; "every"; "new"; "all"; "its"; "are"; "not"
+          "can"; "has"; "have"; "does"; "only"; "also"; "than"; "per"; "any"; "one"; "two"; "let"; "type"; "module"; "function"; "implement"; "write"
+          "create"; "build"; "need"; "needs"; "which"; "where"; "what"; "about"; "after"; "before"; "over"; "such"; "like"; "more"; "most"; "some" ]
+
+/// Pure: the terms to look for, from the task text and the names the task says in backticks. Words of 4+ letters, a
+/// camelCase or snake_case name is split into its words as well as kept whole; lower case, distinct, at most 12.
+let reuseTerms (task: string) : string list =
+    let named = namedSymbols task
+    let words =
+        Regex.Matches(task, @"[A-Za-z][A-Za-z0-9]*")
+        |> Seq.collect (fun m ->
+            let w = m.Value
+            let parts = Regex.Matches(w, @"[A-Z]?[a-z0-9]+|[A-Z]+(?![a-z])") |> Seq.map (fun x -> x.Value) |> Seq.toList
+            if parts.Length > 1 then w :: parts else [ w ])
+        |> Seq.toList
+    (named @ words)
+    |> List.map (fun w -> w.ToLowerInvariant())
+    |> List.filter (fun w -> w.Length >= 4 && not (stopWords.Contains w))
+    |> List.distinct
+    |> List.truncate 12
+
+/// Pure: rank and cut. A candidate matched by more distinct terms ranks first; ties by path then symbol, so the order is stable.
+let rankCandidates (terms: string list) (max: int) (found: Candidate list) : Candidate list * int =
+    let score (c: Candidate) =
+        let hay = (c.Symbol + " " + c.Path).ToLowerInvariant()
+        terms |> List.filter (fun t -> hay.Contains t) |> List.length
+    let distinct = found |> List.distinctBy (fun c -> c.Path, c.Symbol)
+    let kept = distinct |> List.filter (fun c -> score c > 0) |> List.sortBy (fun c -> -(score c), c.Path, c.Symbol)
+    List.truncate max kept, kept.Length
+
+let private whyOf (terms: string list) (c: Candidate) =
+    let nameHit = terms |> List.filter (fun t -> c.Symbol.ToLowerInvariant().Contains t)
+    let pathHit = terms |> List.filter (fun t -> c.Path.ToLowerInvariant().Contains t && not (List.contains t nameHit))
+    match nameHit, pathHit with
+    | [], [] -> "name"
+    | n, [] -> "name matches " + String.Join(", ", n)
+    | [], p -> "path matches " + String.Join(", ", p)
+    | n, p -> "name matches " + String.Join(", ", n) + "; path matches " + String.Join(", ", p)
+
+let private withWhy (terms: string list) (c: Candidate) = { c with Why = whyOf terms c }
+
+/// Symbols of the whole graph whose name contains a term (one query, case variants of each term).
+let private symbolsNamed (p: Provider) (name: string) (terms: string list) : Result<Sym list, string> =
+    let variants =
+        terms
+        |> List.collect (fun t -> [ t; t.Substring(0, 1).ToUpperInvariant() + t.Substring 1 ])
+        |> List.filter (fun t -> Regex.IsMatch(t, @"^[A-Za-z0-9]+$"))
+        |> List.distinct
+    if variants.IsEmpty then Ok []
+    else
+        let cond = String.Join(" OR ", variants |> List.map (fun t -> $"n.name CONTAINS {lit t}"))
+        let q =
+            $"MATCH (n:Function|Method|Class|Interface|Type|Struct|Enum|Module) WHERE {cond} RETURN n.name AS name, labels(n) AS kind, n.file_path AS file, n.start_line AS line LIMIT 400"
+        cypher p name q
+        |> Result.map (fun rows ->
+            rows
+            |> List.map (fun r -> { Name = cell r [ "name"; "n.name" ]; Kind = cleanKind (cell r [ "kind"; "labels(n)" ]); File = cell r [ "file"; "n.file_path" ]; Line = cell r [ "line"; "n.start_line" ] })
+            |> List.filter (fun s -> s.Name <> "" && s.File <> ""))
+
+/// The word-search fallback: definitions (and file names) in the project's code files that contain a term.
+/// Bounded like `wordMatches`: 4000 files of 300 KB.
+let fallbackCandidates (project: string) (terms: string list) : Candidate list =
+    if terms.IsEmpty then []
+    else
+        projectFiles project
+        |> List.filter (fun f -> codeExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()))
+        |> List.truncate 4000
+        |> List.collect (fun f ->
+            let byName =
+                let stem = Path.GetFileNameWithoutExtension(f).ToLowerInvariant()
+                if terms |> List.exists (fun t -> stem.Contains t) then [ { Path = f; Symbol = ""; Kind = "file"; Line = ""; Why = "" } ] else []
+            let defs =
+                try
+                    let p = Path.Combine(project, f)
+                    if File.Exists p && FileInfo(p).Length < 300_000L then
+                        let text = File.ReadAllText p
+                        definitionName.Matches text
+                        |> Seq.filter (fun m -> let n = m.Groups[1].Value.ToLowerInvariant() in terms |> List.exists (fun t -> n.Contains t))
+                        |> Seq.map (fun m ->
+                            let line = 1 + (text.Substring(0, m.Index) |> Seq.filter (fun c -> c = '\n') |> Seq.length)
+                            { Path = f; Symbol = m.Groups[1].Value; Kind = "definition"; Line = string line; Why = "" })
+                        |> Seq.toList
+                    else []
+                with _ -> []
+            byName @ defs)
+
+/// Existing code that may already do the job: the map's symbols whose name or path matches a task term, else (no usable
+/// map) the labelled word search. Never raises and never blocks. The declared files are searched as well: code that the
+/// task will change may already hold the function. `max` is the lane's N (manifest `code_intel.map.reuse_candidates`).
+let reuseCandidates (project: string) (task: string) (max: int) : CandidateSet =
+    let cfg = readConfig project
+    let terms = reuseTerms task
+    let ofFallback (note: string option) =
+        if cfg.Fallback = "none" then
+            { Provider = "none"; Terms = terms; Items = []; Found = 0; Note = Some "no search ran: code_intel.map.fallback is none and no usable map" }
+        else
+            let items, found = rankCandidates terms max (fallbackCandidates project terms)
+            { Provider = "fallback"; Terms = terms; Items = items |> List.map (withWhy terms); Found = found; Note = note }
+    if terms.IsEmpty then
+        { Provider = "none"; Terms = []; Items = []; Found = 0; Note = Some "the task text has no term to search for" }
+    else
+        try
+            match resolveProvider project cfg with
+            | Error why -> ofFallback (Some why)
+            | Ok p ->
+                match readStamp (storeDir project cfg) with
+                | None -> ofFallback (Some "no map built (run `agentic-tool map build`)")
+                | Some s ->
+                    match symbolsNamed p s.ProjectName terms with
+                    | Error e -> ofFallback (Some e)
+                    | Ok syms ->
+                        let cands = syms |> List.map (fun x -> { Path = x.File.Replace('\\', '/'); Symbol = x.Name; Kind = x.Kind; Line = x.Line; Why = "" })
+                        let items, found = rankCandidates terms max cands
+                        let head = headCommit project |> Option.defaultValue "unknown"
+                        let stale = not (head <> "unknown" && s.Commit = head && s.ProviderVersion = cfg.Version)
+                        { Provider = providerName
+                          Terms = terms
+                          Items = items |> List.map (withWhy terms)
+                          Found = found
+                          Note = (if stale then Some "the map is STALE (built for another commit)" else None) }
+        with ex -> ofFallback (Some $"provider error: {ex.Message}")
 
 // ---------------------------------------------------------------------------
 // Coverage (FR-062)

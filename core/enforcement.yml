@@ -448,6 +448,14 @@ rules:
       - "agentic-tool step done (prior_work_missing, prior_work_unknown_hit, bad verdict, empty reason, prior_work_stop_mismatch and prior_work_stop_wrote_spec refuse the handoff)"
       - "agentic-tool step done (the prior-work gate, verdict_file: prior_work, refuses approve without the answer file or after stop)"
       - "verify:V9 (short, fast and full have the prior-work gate, spike and micro none)"
+  - id: reuse-check-per-task
+    rule: "FR-021: in short, fast and full the brief of an implement task lists existing code that may already do the job (\"Possible existing code\": path, symbol, why it matched; at most code_intel.map.reuse_candidates, default 5; the labelled word search when there is no map), and the handoff states reuse, extend or new per task (outputs.reuse_check[]) with a one-line reason and, for reuse and extend, a path that exists"
+    source: "spec 016 FR-021, Q-P9 (decided 2026-12-17)"
+    enforcement: partial
+    gap: "the list is approximate: a map matches symbol names by substring and the fallback matches definition names in text, so code that does the job under another name is not listed; whether the agent really read or reused the cited code is its own claim (only that the cited path exists is checked); the cypher query for the map was checked against a fake provider, not recorded from the real binary; spike and micro have no check; a fix step in the converge loop has no task and no check"
+    enforced_by:
+      - "agentic-tool step next (the implement card of a lane step with reuse_check: check lists the candidates and stores them on the card; the event reuse_check_listed)"
+      - "agentic-tool step done (reuse_check_missing, reuse_check_unknown_task, reuse_check_duplicate_item, bad decision, empty reason, reuse_check_no_path and reuse_check_path_missing refuse the handoff)"
   - id: prior-work-answer-by-human
     rule: "The answer to the prior-work gate (stop, extend, proceed) is the human's: `agentic-tool prior-work answer` writes the answer file and the decision entry, and is blocked from an agent's Bash"
     source: "spec 016 FR-019, Q-P11"

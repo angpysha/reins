@@ -97,7 +97,8 @@
       "rebuild": "on_head_change",
       "slice_budget_tokens": 1500,
       "edges": ["CALLS", "USAGE"],
-      "fallback": "rg-words"
+      "fallback": "rg-words",
+      "reuse_candidates": 5
     }
   },
   "spec_kit": {

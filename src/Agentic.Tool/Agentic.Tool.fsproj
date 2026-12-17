@@ -73,6 +73,7 @@
     <Compile Include="Memory.fs" />
     <Compile Include="MemoryCapture.fs" />
     <Compile Include="MemoryPrior.fs" />
+    <Compile Include="ReuseCheck.fs" />
     <Compile Include="ReviewStore.fs" />
     <Compile Include="ReviewArv.fs" />
     <Compile Include="Independence.fs" />
