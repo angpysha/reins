@@ -322,7 +322,9 @@ let commands: CommandHelp list =
 
       { Name = "owner"
         Summary = "Feature owner: check the feature dossier (dossier.md) against the ids the tool reads from spec.md, tasks.md and memory (spec 017 FR-013, FR-014, FR-016, FR-024)."
-        Usage = [ "agentic-tool owner check [--feature DIR] [--target DIR] [--write-hashes]" ]
+        Usage =
+          [ "agentic-tool owner check [--feature DIR] [--target DIR] [--write-hashes]"
+            "agentic-tool owner accept-unknown <session> <id> --reason TEXT [--feature DIR] [--target DIR]" ]
         Options =
           [ "--feature DIR", "feature directory (default: feature_directory of .specify/feature.json in the target)"
             targetOpt
@@ -330,11 +332,13 @@ let commands: CommandHelp list =
             "expected ids", "every FR-###, SC-###, acceptance scenario (AS-<story>.<n>) of spec.md, every T### of tasks.md when it exists, and every accepted, not superseded decision, preference and open_question memory entry of project scope or of this feature; each must be covered in the dossier (memory entries with their meaning in words) or listed there as unknown. Prior-work hits are not checked yet (a notice is printed)"
             "sections", "Request, Goal and scope and Coverage must be present and not empty (refused, section named)"
             "budget", "the dossier line limit is artifact_lines.dossier of the lane (default 200, ## Sources not counted); over it is flagged, not refused"
-            "exit codes", "0 accepted (unknowns are counted, they do not fail), 1 ids or sections missing (named) or dossier stale (changed file and ids named), 2 bad arguments, no feature directory or spec.md" ]
+            "exit codes", "0 accepted (unknowns are counted, they do not fail), 1 ids or sections missing (named) or dossier stale (changed file and ids named), 2 bad arguments, no feature directory or spec.md"
+            "accept-unknown", "HUMAN-ONLY (the pre-bash hook blocks it while an agent-step session is in progress): mark an open unknown of the dossier \"accepted as unknown\" with a reason, so the feature owner's handoff is no longer refused for it; stored in _code_agent/<session>/review/owner/accepted-unknown.json (Q-R12, proposed by increment E). Exit 1 when the id is not an open unknown or the reason is empty" ]
         Examples =
           [ "Check the current feature", "agentic-tool owner check"
             "Record the hashes once the dossier is complete", "agentic-tool owner check --write-hashes"
-            "Another feature", "agentic-tool owner check --feature specs/017-local-review" ] }
+            "Another feature", "agentic-tool owner check --feature specs/017-local-review"
+            "Accept an unknown the human will not answer", "agentic-tool owner accept-unknown s1 AS-2.1 --reason \"out of scope for this release\"" ] }
 
       { Name = "review"
         Summary = "Local review (spec 017): build the review package of a session, print the reviewer card, store and read findings, give the human the must-verify summary and record the verdict. The tool never starts a host session."

@@ -89,6 +89,13 @@ steps:
         retry_cap: 2
         prior_work: answered
 
+  # Feature owner (spec 017 FR-017): assesses the result against the spec before the spec gate; the human decides.
+  - id: owner-spec
+    type: agent
+    role: owner
+    owner_gate: spec
+    retry_cap: 2
+
   - id: review-spec
     type: gate
     message: "Review initial spec before clarify."
@@ -121,6 +128,13 @@ steps:
     role: design
     retry_cap: 2
 
+  # Feature owner: assessment before the plan gate.
+  - id: owner-plan
+    type: agent
+    role: owner
+    owner_gate: plan
+    retry_cap: 2
+
   - id: review-plan
     type: gate
     message: "Review plan + checklist before tasks."
@@ -141,6 +155,13 @@ steps:
     type: agent
     command: speckit.analyze
     role: planning
+    retry_cap: 2
+
+  # Feature owner: assessment before the tasks gate.
+  - id: owner-tasks
+    type: agent
+    role: owner
+    owner_gate: tasks
     retry_cap: 2
 
   - id: review-tasks
@@ -233,6 +254,13 @@ steps:
   - id: docs
     type: agent
     role: docs
+    retry_cap: 2
+
+  # Feature owner: assessment before the final gate.
+  - id: owner-final
+    type: agent
+    role: owner
+    owner_gate: final
     retry_cap: 2
 
   # Review gate (spec 017 FR-008, SC-003): `step done` passes it only when the tool wrote an `approved` verdict.json

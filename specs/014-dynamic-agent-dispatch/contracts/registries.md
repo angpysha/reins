@@ -12,6 +12,7 @@ when: "One-file or trivial chore; no design or plan needed"
 cost_rank: 20
 risks_if_wrong: "Hidden design impact ships without a plan or tester pass"
 delivers_code: true
+feature_owner: true        # optional, default false (spec 017 FR-022): the lane has a feature owner; core/feature-owner.yml says which catalog lanes must have one
 order: 20
 budgets:                      # optional; est_tokens = bytes / 4; missing keys take core defaults (FR-045)
   orchestrator_tokens: 30000

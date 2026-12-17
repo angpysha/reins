@@ -54,3 +54,40 @@ the hashes were recorded: update the coverage for the changed parts, write the h
 A missing or empty `Request`, `Goal and scope` or `Coverage` is refused. When a source changed, the `stale:` line names the changed, new and removed ids: update only those.
 Prior-work hits are not checked yet; the check prints a notice.
 Exit code 0 is accepted; 1 is refused or stale; 2 is a usage error.
+
+## Unknowns
+
+For every `unknown` in the dossier, in this order:
+
+1. `agentic-tool recall --before-ask "<question>"`: an in-scope `decision` or `preference` may already answer it. Cite it as `entry:<id>`.
+2. If recall does not answer, ask the human, once, through the coordinator. Do not guess.
+3. Record the answer: put it in the handoff `memory[]` as a `decision` (or `preference`) entry, replace the `unknown:` text of that id in the dossier with the answer in your own words, run `agentic-tool owner check --write-hashes`.
+
+You do not mark an unknown "accepted": only the human does (`agentic-tool owner accept-unknown <session> <id> --reason TEXT`, a human-only command). Your handoff is refused while an `unknown` is open and not accepted.
+
+## Assessment
+
+Your owner step has a gate (`owner_gate` on the card: `spec`, `plan`, `tasks` or `final`). Put the assessment in the handoff as `outputs.assessment`:
+
+```json
+{
+  "gate": "tasks",
+  "scenarios": [
+    {"id": "AS-1.1", "status": "met", "evidence": "src/Login.fs:42"},
+    {"id": "AS-1.2", "status": "not met", "evidence": "no task or test covers an expired link"},
+    {"id": "AS-2.1", "status": "not verifiable yet", "evidence": "needs the implementation; no code yet"}
+  ],
+  "drift": {"asked_but_absent": ["password reset"], "present_but_not_asked": []},
+  "verdict_read": {"round": 1, "verdict": "approved"}
+}
+```
+
+- One row for every acceptance scenario id of `spec.md` (the tool reads them; a missing or extra id refuses the handoff). Status is exactly `met`, `not met` or `not verifiable yet`.
+- `evidence` is one line: a path, a test name or `file:line`; for `not verifiable yet`, what is missing. Keep it short: the handoff has a token budget.
+- `drift` lists scope in both directions: asked but absent, and present but not asked. Use empty lists when there is none.
+- `verdict_read` only at the final gate: read the verdict file named on the card (`Review verdict to read`) when it exists, and write its `round` and `verdict`. When it does not exist yet, write `{"round": 0, "verdict": "none"}`. The tool compares it with the file. The verdict is the human's, not a reviewer's: use it as input, do not repeat it as your own.
+- Judge the result against the spec, not against the implementer's summary. A scenario the plan, tasks or code leave out is `not met` at once; do not wait for the final gate.
+
+The assessment is a recommendation. The tool refuses the handoff when `owner check` fails, when the dossier is `stale`, when an `unknown` is open and not accepted, or when the assessment is incomplete. It stores the accepted assessment per gate with the run records; you never write that file.
+
+You are read-only: change nothing but `dossier.md`. A change you want is a finding for the human, in your summary.

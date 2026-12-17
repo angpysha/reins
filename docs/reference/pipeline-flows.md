@@ -54,9 +54,9 @@ machine pre-check (§5). See `core/skills/spec-kit/SKILL.md`. If Spec Kit is una
 |------|----------|-------------|---------------|-----------|--------------------|--------------------------------|------------|---------------------|
 | **spike** | `pipeline-spike` | Explore an approach; no shipped code | no | 10 | 3 (1) | 1 (0) | requirements | tokens orchestrator 12000, brief 800, handoff 600; lines spec 80 |
 | **micro** | `pipeline-micro` | One-file or trivial chore; no API, data, infra or auth change | yes | 20 | 7 (3) | 2 (0) | requirements, implement, infra | tokens orchestrator 20000, brief 1000, handoff 800; lines code 150, spec 60 |
-| **short** | `pipeline-short` | Small change, unit-testable only; no API, data, infra or auth change | yes | 30 | 23 (11) | 6 (2) | requirements, design, planning, implement, test, review, infra | tokens orchestrator 40000, brief 1200, handoff 1000; lines code 300, dossier 200, plan 150, spec 100, tasks 100 |
-| **fast** | `pipeline-fast` | Bug with a clear repro; no contract or data change | yes | 40 | 25 (12) | 7 (2) | requirements, design, planning, implement, test, review, infra | tokens orchestrator 50000, brief 1300, handoff 1000; lines code 300, dossier 200, plan 150, spec 100, tasks 120 |
-| **full** | `pipeline-full` | Feature, contract, data, infra or auth change | yes | 50 | 30 (15) | 8 (3) | requirements, design, planning, implement, test, review, security, docs, infra | tokens orchestrator 90000, brief 1500, handoff 1200; lines code 400, dossier 200, plan 200, spec 120, tasks 150 |
+| **short** | `pipeline-short` | Small change, unit-testable only; no API, data, infra or auth change | yes | 30 | 27 (15) | 6 (2) | requirements, owner, design, planning, implement, test, review, infra | tokens orchestrator 40000, brief 1200, handoff 1000; lines code 300, dossier 200, plan 150, spec 100, tasks 100 |
+| **fast** | `pipeline-fast` | Bug with a clear repro; no contract or data change | yes | 40 | 29 (16) | 7 (2) | requirements, owner, design, planning, implement, test, review, infra | tokens orchestrator 50000, brief 1300, handoff 1000; lines code 300, dossier 200, plan 150, spec 100, tasks 120 |
+| **full** | `pipeline-full` | Feature, contract, data, infra or auth change | yes | 50 | 34 (19) | 8 (3) | requirements, owner, design, planning, implement, test, review, security, docs, infra | tokens orchestrator 90000, brief 1500, handoff 1200; lines code 400, dossier 200, plan 200, spec 120, tasks 150 |
 <!-- generated:lane-catalog:end -->
 
 The coordinator **proposes** the **cheapest lane that is still safe** (lowest cost rank whose
@@ -329,196 +329,14 @@ flowchart TD
     n5{{"prior-work"}}
     n6["specify-after-prior-work (requirements)"]
   end
-  n7{{"review-spec"}}
-  n8["plan (design)"]
-  n9{{"review-plan"}}
-  n10["tasks (planning)"]
-  n11["analyze (planning)"]
-  n12{{"review-tasks"}}
-  subgraph g13 ["implement: one run per item of tasks.parallel_tasks, max 3 at once"]
-    n14["task (implement)"]
-  end
-  n15(["implement-join (fan-in)"])
-  n16["test (test)"]
-  n17["converge (review)"]
-  n18{"converge-loop: while reconverge.remaining or converge.remaining, max 3"}
-  subgraph g19 ["converge-loop body"]
-    n20["fix (implement)"]
-    n21["reconverge (review)"]
-  end
-  n22{"converge-escalation: if reconverge.remaining or converge.remaining"}
-  subgraph g23 ["converge-escalation then"]
-    n24{{"review-converge"}}
-  end
-  n25{{"review-final"}}
-  n26["closeout (infra)"]
-  n27(["done"])
-  n1 --> n2
-  n5 -->|approve| n6
-  n3 -->|yes| n5
-  n2 --> n3
-  n6 --> n7
-  n3 -->|no| n7
-  n7 -->|approve| n8
-  n8 --> n9
-  n9 -->|approve| n10
-  n10 --> n11
-  n11 --> n12
-  n12 -->|approve| n14
-  n14 --> n15
-  n15 --> n16
-  n16 --> n17
-  n20 --> n21
-  n18 -->|yes| n20
-  n21 --> n18
-  n17 --> n18
-  n22 -->|yes| n24
-  n18 -->|no| n22
-  n24 -->|approve| n25
-  n22 -->|no| n25
-  n25 -->|approve| n26
-  n26 --> n27
-```
-
-| # | Step | Type | Role | Command | Gate options | Condition |
-|---|------|------|------|---------|--------------|-----------|
-| 1 | `specify-ready` | shell |  |  |  |  |
-| 2 | `specify` | agent | requirements | `speckit.specify` |  |  |
-| 3 | `prior-work-check` | if |  |  |  | if specify.prior_work_stop (default false) |
-| 3.1 | `prior-work` | gate |  |  | approve / reject (reject: abort); needs the human's prior-work answer file (stop \| extend \| proceed) | inside prior-work-check (then) |
-| 3.2 | `specify-after-prior-work` | agent | requirements | `speckit.specify` |  | inside prior-work-check (then) |
-| 4 | `review-spec` | gate |  |  | approve / reject (reject: abort) |  |
-| 5 | `plan` | agent | design | `speckit.plan` |  |  |
-| 6 | `review-plan` | gate |  |  | approve / reject (reject: abort) |  |
-| 7 | `tasks` | agent | planning | `speckit.tasks` |  |  |
-| 8 | `analyze` | agent | planning | `speckit.analyze` |  |  |
-| 9 | `review-tasks` | gate |  |  | approve / reject (reject: abort) |  |
-| 10 | `implement` | fan-out |  |  |  | for each item of tasks.parallel_tasks (max 3 at once) |
-| 10.1 | `task` | agent | implement | `speckit.implement` |  | inside implement |
-| 11 | `implement-join` | fan-in |  |  |  |  |
-| 12 | `test` | agent | test |  |  |  |
-| 13 | `converge` | agent | review | `speckit.converge` |  |  |
-| 14 | `converge-loop` | while |  |  |  | while reconverge.remaining or converge.remaining (max 3) |
-| 14.1 | `fix` | agent | implement | `speckit.implement` |  | inside converge-loop |
-| 14.2 | `reconverge` | agent | review | `speckit.converge` |  | inside converge-loop |
-| 15 | `converge-escalation` | if |  |  |  | if reconverge.remaining or converge.remaining |
-| 15.1 | `review-converge` | gate |  |  | approve / reject (reject: abort) | inside converge-escalation (then) |
-| 16 | `review-final` | gate |  |  | approve / reject (reject: abort); needs an approved review verdict file |  |
-| 17 | `closeout` | agent | infra |  |  |  |
-
-### fast (`pipeline-fast`)
-
-```mermaid
-flowchart TD
-  n1[/"specify-ready (shell)"/]
-  n2["specify (requirements)"]
-  n3{"prior-work-check: if specify.prior_work_stop (default false)"}
-  subgraph g4 ["prior-work-check then"]
-    n5{{"prior-work"}}
-    n6["specify-after-prior-work (requirements)"]
-  end
-  n7{{"review-spec"}}
-  n8["plan (design)"]
-  n9{{"review-plan"}}
-  n10["tasks (planning)"]
-  n11["analyze (planning)"]
-  n12{{"review-tasks"}}
-  subgraph g13 ["implement: one run per item of tasks.parallel_tasks, max 3 at once"]
-    n14["task (implement)"]
-  end
-  n15(["implement-join (fan-in)"])
-  n16["test (test)"]
-  n17["reanalyze (review)"]
-  n18{{"review-test"}}
-  n19["converge (review)"]
-  n20{"converge-loop: while reconverge.remaining or converge.remaining, max 3"}
-  subgraph g21 ["converge-loop body"]
-    n22["fix (implement)"]
-    n23["reconverge (review)"]
-  end
-  n24{"converge-escalation: if reconverge.remaining or converge.remaining"}
-  subgraph g25 ["converge-escalation then"]
-    n26{{"review-converge"}}
-  end
-  n27{{"review-final"}}
-  n28["closeout (infra)"]
-  n29(["done"])
-  n1 --> n2
-  n5 -->|approve| n6
-  n3 -->|yes| n5
-  n2 --> n3
-  n6 --> n7
-  n3 -->|no| n7
-  n7 -->|approve| n8
-  n8 --> n9
-  n9 -->|approve| n10
-  n10 --> n11
-  n11 --> n12
-  n12 -->|approve| n14
-  n14 --> n15
-  n15 --> n16
-  n16 --> n17
-  n17 --> n18
-  n18 -->|approve| n19
-  n22 --> n23
-  n20 -->|yes| n22
-  n23 --> n20
-  n19 --> n20
-  n24 -->|yes| n26
-  n20 -->|no| n24
-  n26 -->|approve| n27
-  n24 -->|no| n27
-  n27 -->|approve| n28
-  n28 --> n29
-```
-
-| # | Step | Type | Role | Command | Gate options | Condition |
-|---|------|------|------|---------|--------------|-----------|
-| 1 | `specify-ready` | shell |  |  |  |  |
-| 2 | `specify` | agent | requirements | `speckit.specify` |  |  |
-| 3 | `prior-work-check` | if |  |  |  | if specify.prior_work_stop (default false) |
-| 3.1 | `prior-work` | gate |  |  | approve / reject (reject: abort); needs the human's prior-work answer file (stop \| extend \| proceed) | inside prior-work-check (then) |
-| 3.2 | `specify-after-prior-work` | agent | requirements | `speckit.specify` |  | inside prior-work-check (then) |
-| 4 | `review-spec` | gate |  |  | approve / reject (reject: abort) |  |
-| 5 | `plan` | agent | design | `speckit.plan` |  |  |
-| 6 | `review-plan` | gate |  |  | approve / reject (reject: abort) |  |
-| 7 | `tasks` | agent | planning | `speckit.tasks` |  |  |
-| 8 | `analyze` | agent | planning | `speckit.analyze` |  |  |
-| 9 | `review-tasks` | gate |  |  | approve / reject (reject: abort) |  |
-| 10 | `implement` | fan-out |  |  |  | for each item of tasks.parallel_tasks (max 3 at once) |
-| 10.1 | `task` | agent | implement | `speckit.implement` |  | inside implement |
-| 11 | `implement-join` | fan-in |  |  |  |  |
-| 12 | `test` | agent | test |  |  |  |
-| 13 | `reanalyze` | agent | review | `speckit.analyze` |  |  |
-| 14 | `review-test` | gate |  |  | approve / reject (reject: abort) |  |
-| 15 | `converge` | agent | review | `speckit.converge` |  |  |
-| 16 | `converge-loop` | while |  |  |  | while reconverge.remaining or converge.remaining (max 3) |
-| 16.1 | `fix` | agent | implement | `speckit.implement` |  | inside converge-loop |
-| 16.2 | `reconverge` | agent | review | `speckit.converge` |  | inside converge-loop |
-| 17 | `converge-escalation` | if |  |  |  | if reconverge.remaining or converge.remaining |
-| 17.1 | `review-converge` | gate |  |  | approve / reject (reject: abort) | inside converge-escalation (then) |
-| 18 | `review-final` | gate |  |  | approve / reject (reject: abort); needs an approved review verdict file |  |
-| 19 | `closeout` | agent | infra |  |  |  |
-
-### full (`pipeline-full`)
-
-```mermaid
-flowchart TD
-  n1[/"specify-ready (shell)"/]
-  n2["specify (requirements)"]
-  n3{"prior-work-check: if specify.prior_work_stop (default false)"}
-  subgraph g4 ["prior-work-check then"]
-    n5{{"prior-work"}}
-    n6["specify-after-prior-work (requirements)"]
-  end
-  n7{{"review-spec"}}
-  n8["clarify (requirements)"]
-  n9{{"review-clarify"}}
-  n10["plan (design)"]
-  n11["checklist (design)"]
-  n12{{"review-plan"}}
-  n13["tasks (planning)"]
-  n14["analyze (planning)"]
+  n7["owner-spec (owner)"]
+  n8{{"review-spec"}}
+  n9["plan (design)"]
+  n10["owner-plan (owner)"]
+  n11{{"review-plan"}}
+  n12["tasks (planning)"]
+  n13["analyze (planning)"]
+  n14["owner-tasks (owner)"]
   n15{{"review-tasks"}}
   subgraph g16 ["implement: one run per item of tasks.parallel_tasks, max 3 at once"]
     n17["task (implement)"]
@@ -535,27 +353,22 @@ flowchart TD
   subgraph g26 ["converge-escalation then"]
     n27{{"review-converge"}}
   end
-  n28{"security-check: if tasks.touches_security (default true)"}
-  subgraph g29 ["security-check then"]
-    n30["security (security)"]
-    n31{{"review-security"}}
-  end
-  n32["docs (docs)"]
-  n33{{"review-final"}}
-  n34["closeout (infra)"]
-  n35(["done"])
+  n28["owner-final (owner)"]
+  n29{{"review-final"}}
+  n30["closeout (infra)"]
+  n31(["done"])
   n1 --> n2
   n5 -->|approve| n6
   n3 -->|yes| n5
   n2 --> n3
   n6 --> n7
   n3 -->|no| n7
-  n7 -->|approve| n8
-  n8 --> n9
-  n9 -->|approve| n10
+  n7 --> n8
+  n8 -->|approve| n9
+  n9 --> n10
   n10 --> n11
-  n11 --> n12
-  n12 -->|approve| n13
+  n11 -->|approve| n12
+  n12 --> n13
   n13 --> n14
   n14 --> n15
   n15 -->|approve| n17
@@ -568,15 +381,11 @@ flowchart TD
   n20 --> n21
   n25 -->|yes| n27
   n21 -->|no| n25
-  n30 --> n31
-  n28 -->|yes| n30
   n27 -->|approve| n28
   n25 -->|no| n28
-  n31 -->|approve| n32
-  n28 -->|no| n32
-  n32 --> n33
-  n33 -->|approve| n34
-  n34 --> n35
+  n28 --> n29
+  n29 -->|approve| n30
+  n30 --> n31
 ```
 
 | # | Step | Type | Role | Command | Gate options | Condition |
@@ -586,14 +395,14 @@ flowchart TD
 | 3 | `prior-work-check` | if |  |  |  | if specify.prior_work_stop (default false) |
 | 3.1 | `prior-work` | gate |  |  | approve / reject (reject: abort); needs the human's prior-work answer file (stop \| extend \| proceed) | inside prior-work-check (then) |
 | 3.2 | `specify-after-prior-work` | agent | requirements | `speckit.specify` |  | inside prior-work-check (then) |
-| 4 | `review-spec` | gate |  |  | approve / reject (reject: abort) |  |
-| 5 | `clarify` | agent | requirements | `speckit.clarify` |  |  |
-| 6 | `review-clarify` | gate |  |  | approve / reject (reject: abort) |  |
-| 7 | `plan` | agent | design | `speckit.plan` |  |  |
-| 8 | `checklist` | agent | design | `speckit.checklist` |  |  |
-| 9 | `review-plan` | gate |  |  | approve / reject (reject: abort) |  |
-| 10 | `tasks` | agent | planning | `speckit.tasks` |  |  |
-| 11 | `analyze` | agent | planning | `speckit.analyze` |  |  |
+| 4 | `owner-spec` | agent | owner |  |  |  |
+| 5 | `review-spec` | gate |  |  | approve / reject (reject: abort) |  |
+| 6 | `plan` | agent | design | `speckit.plan` |  |  |
+| 7 | `owner-plan` | agent | owner |  |  |  |
+| 8 | `review-plan` | gate |  |  | approve / reject (reject: abort) |  |
+| 9 | `tasks` | agent | planning | `speckit.tasks` |  |  |
+| 10 | `analyze` | agent | planning | `speckit.analyze` |  |  |
+| 11 | `owner-tasks` | agent | owner |  |  |  |
 | 12 | `review-tasks` | gate |  |  | approve / reject (reject: abort) |  |
 | 13 | `implement` | fan-out |  |  |  | for each item of tasks.parallel_tasks (max 3 at once) |
 | 13.1 | `task` | agent | implement | `speckit.implement` |  | inside implement |
@@ -605,12 +414,239 @@ flowchart TD
 | 17.2 | `reconverge` | agent | review | `speckit.converge` |  | inside converge-loop |
 | 18 | `converge-escalation` | if |  |  |  | if reconverge.remaining or converge.remaining |
 | 18.1 | `review-converge` | gate |  |  | approve / reject (reject: abort) | inside converge-escalation (then) |
-| 19 | `security-check` | if |  |  |  | if tasks.touches_security (default true) |
-| 19.1 | `security` | agent | security |  |  | inside security-check (then) |
-| 19.2 | `review-security` | gate |  |  | approve / reject (reject: abort) | inside security-check (then) |
-| 20 | `docs` | agent | docs |  |  |  |
-| 21 | `review-final` | gate |  |  | approve / reject (reject: abort); needs an approved review verdict file |  |
-| 22 | `closeout` | agent | infra |  |  |  |
+| 19 | `owner-final` | agent | owner |  |  |  |
+| 20 | `review-final` | gate |  |  | approve / reject (reject: abort); needs an approved review verdict file |  |
+| 21 | `closeout` | agent | infra |  |  |  |
+
+### fast (`pipeline-fast`)
+
+```mermaid
+flowchart TD
+  n1[/"specify-ready (shell)"/]
+  n2["specify (requirements)"]
+  n3{"prior-work-check: if specify.prior_work_stop (default false)"}
+  subgraph g4 ["prior-work-check then"]
+    n5{{"prior-work"}}
+    n6["specify-after-prior-work (requirements)"]
+  end
+  n7["owner-spec (owner)"]
+  n8{{"review-spec"}}
+  n9["plan (design)"]
+  n10["owner-plan (owner)"]
+  n11{{"review-plan"}}
+  n12["tasks (planning)"]
+  n13["analyze (planning)"]
+  n14["owner-tasks (owner)"]
+  n15{{"review-tasks"}}
+  subgraph g16 ["implement: one run per item of tasks.parallel_tasks, max 3 at once"]
+    n17["task (implement)"]
+  end
+  n18(["implement-join (fan-in)"])
+  n19["test (test)"]
+  n20["reanalyze (review)"]
+  n21{{"review-test"}}
+  n22["converge (review)"]
+  n23{"converge-loop: while reconverge.remaining or converge.remaining, max 3"}
+  subgraph g24 ["converge-loop body"]
+    n25["fix (implement)"]
+    n26["reconverge (review)"]
+  end
+  n27{"converge-escalation: if reconverge.remaining or converge.remaining"}
+  subgraph g28 ["converge-escalation then"]
+    n29{{"review-converge"}}
+  end
+  n30["owner-final (owner)"]
+  n31{{"review-final"}}
+  n32["closeout (infra)"]
+  n33(["done"])
+  n1 --> n2
+  n5 -->|approve| n6
+  n3 -->|yes| n5
+  n2 --> n3
+  n6 --> n7
+  n3 -->|no| n7
+  n7 --> n8
+  n8 -->|approve| n9
+  n9 --> n10
+  n10 --> n11
+  n11 -->|approve| n12
+  n12 --> n13
+  n13 --> n14
+  n14 --> n15
+  n15 -->|approve| n17
+  n17 --> n18
+  n18 --> n19
+  n19 --> n20
+  n20 --> n21
+  n21 -->|approve| n22
+  n25 --> n26
+  n23 -->|yes| n25
+  n26 --> n23
+  n22 --> n23
+  n27 -->|yes| n29
+  n23 -->|no| n27
+  n29 -->|approve| n30
+  n27 -->|no| n30
+  n30 --> n31
+  n31 -->|approve| n32
+  n32 --> n33
+```
+
+| # | Step | Type | Role | Command | Gate options | Condition |
+|---|------|------|------|---------|--------------|-----------|
+| 1 | `specify-ready` | shell |  |  |  |  |
+| 2 | `specify` | agent | requirements | `speckit.specify` |  |  |
+| 3 | `prior-work-check` | if |  |  |  | if specify.prior_work_stop (default false) |
+| 3.1 | `prior-work` | gate |  |  | approve / reject (reject: abort); needs the human's prior-work answer file (stop \| extend \| proceed) | inside prior-work-check (then) |
+| 3.2 | `specify-after-prior-work` | agent | requirements | `speckit.specify` |  | inside prior-work-check (then) |
+| 4 | `owner-spec` | agent | owner |  |  |  |
+| 5 | `review-spec` | gate |  |  | approve / reject (reject: abort) |  |
+| 6 | `plan` | agent | design | `speckit.plan` |  |  |
+| 7 | `owner-plan` | agent | owner |  |  |  |
+| 8 | `review-plan` | gate |  |  | approve / reject (reject: abort) |  |
+| 9 | `tasks` | agent | planning | `speckit.tasks` |  |  |
+| 10 | `analyze` | agent | planning | `speckit.analyze` |  |  |
+| 11 | `owner-tasks` | agent | owner |  |  |  |
+| 12 | `review-tasks` | gate |  |  | approve / reject (reject: abort) |  |
+| 13 | `implement` | fan-out |  |  |  | for each item of tasks.parallel_tasks (max 3 at once) |
+| 13.1 | `task` | agent | implement | `speckit.implement` |  | inside implement |
+| 14 | `implement-join` | fan-in |  |  |  |  |
+| 15 | `test` | agent | test |  |  |  |
+| 16 | `reanalyze` | agent | review | `speckit.analyze` |  |  |
+| 17 | `review-test` | gate |  |  | approve / reject (reject: abort) |  |
+| 18 | `converge` | agent | review | `speckit.converge` |  |  |
+| 19 | `converge-loop` | while |  |  |  | while reconverge.remaining or converge.remaining (max 3) |
+| 19.1 | `fix` | agent | implement | `speckit.implement` |  | inside converge-loop |
+| 19.2 | `reconverge` | agent | review | `speckit.converge` |  | inside converge-loop |
+| 20 | `converge-escalation` | if |  |  |  | if reconverge.remaining or converge.remaining |
+| 20.1 | `review-converge` | gate |  |  | approve / reject (reject: abort) | inside converge-escalation (then) |
+| 21 | `owner-final` | agent | owner |  |  |  |
+| 22 | `review-final` | gate |  |  | approve / reject (reject: abort); needs an approved review verdict file |  |
+| 23 | `closeout` | agent | infra |  |  |  |
+
+### full (`pipeline-full`)
+
+```mermaid
+flowchart TD
+  n1[/"specify-ready (shell)"/]
+  n2["specify (requirements)"]
+  n3{"prior-work-check: if specify.prior_work_stop (default false)"}
+  subgraph g4 ["prior-work-check then"]
+    n5{{"prior-work"}}
+    n6["specify-after-prior-work (requirements)"]
+  end
+  n7["owner-spec (owner)"]
+  n8{{"review-spec"}}
+  n9["clarify (requirements)"]
+  n10{{"review-clarify"}}
+  n11["plan (design)"]
+  n12["checklist (design)"]
+  n13["owner-plan (owner)"]
+  n14{{"review-plan"}}
+  n15["tasks (planning)"]
+  n16["analyze (planning)"]
+  n17["owner-tasks (owner)"]
+  n18{{"review-tasks"}}
+  subgraph g19 ["implement: one run per item of tasks.parallel_tasks, max 3 at once"]
+    n20["task (implement)"]
+  end
+  n21(["implement-join (fan-in)"])
+  n22["test (test)"]
+  n23["converge (review)"]
+  n24{"converge-loop: while reconverge.remaining or converge.remaining, max 3"}
+  subgraph g25 ["converge-loop body"]
+    n26["fix (implement)"]
+    n27["reconverge (review)"]
+  end
+  n28{"converge-escalation: if reconverge.remaining or converge.remaining"}
+  subgraph g29 ["converge-escalation then"]
+    n30{{"review-converge"}}
+  end
+  n31{"security-check: if tasks.touches_security (default true)"}
+  subgraph g32 ["security-check then"]
+    n33["security (security)"]
+    n34{{"review-security"}}
+  end
+  n35["docs (docs)"]
+  n36["owner-final (owner)"]
+  n37{{"review-final"}}
+  n38["closeout (infra)"]
+  n39(["done"])
+  n1 --> n2
+  n5 -->|approve| n6
+  n3 -->|yes| n5
+  n2 --> n3
+  n6 --> n7
+  n3 -->|no| n7
+  n7 --> n8
+  n8 -->|approve| n9
+  n9 --> n10
+  n10 -->|approve| n11
+  n11 --> n12
+  n12 --> n13
+  n13 --> n14
+  n14 -->|approve| n15
+  n15 --> n16
+  n16 --> n17
+  n17 --> n18
+  n18 -->|approve| n20
+  n20 --> n21
+  n21 --> n22
+  n22 --> n23
+  n26 --> n27
+  n24 -->|yes| n26
+  n27 --> n24
+  n23 --> n24
+  n28 -->|yes| n30
+  n24 -->|no| n28
+  n33 --> n34
+  n31 -->|yes| n33
+  n30 -->|approve| n31
+  n28 -->|no| n31
+  n34 -->|approve| n35
+  n31 -->|no| n35
+  n35 --> n36
+  n36 --> n37
+  n37 -->|approve| n38
+  n38 --> n39
+```
+
+| # | Step | Type | Role | Command | Gate options | Condition |
+|---|------|------|------|---------|--------------|-----------|
+| 1 | `specify-ready` | shell |  |  |  |  |
+| 2 | `specify` | agent | requirements | `speckit.specify` |  |  |
+| 3 | `prior-work-check` | if |  |  |  | if specify.prior_work_stop (default false) |
+| 3.1 | `prior-work` | gate |  |  | approve / reject (reject: abort); needs the human's prior-work answer file (stop \| extend \| proceed) | inside prior-work-check (then) |
+| 3.2 | `specify-after-prior-work` | agent | requirements | `speckit.specify` |  | inside prior-work-check (then) |
+| 4 | `owner-spec` | agent | owner |  |  |  |
+| 5 | `review-spec` | gate |  |  | approve / reject (reject: abort) |  |
+| 6 | `clarify` | agent | requirements | `speckit.clarify` |  |  |
+| 7 | `review-clarify` | gate |  |  | approve / reject (reject: abort) |  |
+| 8 | `plan` | agent | design | `speckit.plan` |  |  |
+| 9 | `checklist` | agent | design | `speckit.checklist` |  |  |
+| 10 | `owner-plan` | agent | owner |  |  |  |
+| 11 | `review-plan` | gate |  |  | approve / reject (reject: abort) |  |
+| 12 | `tasks` | agent | planning | `speckit.tasks` |  |  |
+| 13 | `analyze` | agent | planning | `speckit.analyze` |  |  |
+| 14 | `owner-tasks` | agent | owner |  |  |  |
+| 15 | `review-tasks` | gate |  |  | approve / reject (reject: abort) |  |
+| 16 | `implement` | fan-out |  |  |  | for each item of tasks.parallel_tasks (max 3 at once) |
+| 16.1 | `task` | agent | implement | `speckit.implement` |  | inside implement |
+| 17 | `implement-join` | fan-in |  |  |  |  |
+| 18 | `test` | agent | test |  |  |  |
+| 19 | `converge` | agent | review | `speckit.converge` |  |  |
+| 20 | `converge-loop` | while |  |  |  | while reconverge.remaining or converge.remaining (max 3) |
+| 20.1 | `fix` | agent | implement | `speckit.implement` |  | inside converge-loop |
+| 20.2 | `reconverge` | agent | review | `speckit.converge` |  | inside converge-loop |
+| 21 | `converge-escalation` | if |  |  |  | if reconverge.remaining or converge.remaining |
+| 21.1 | `review-converge` | gate |  |  | approve / reject (reject: abort) | inside converge-escalation (then) |
+| 22 | `security-check` | if |  |  |  | if tasks.touches_security (default true) |
+| 22.1 | `security` | agent | security |  |  | inside security-check (then) |
+| 22.2 | `review-security` | gate |  |  | approve / reject (reject: abort) | inside security-check (then) |
+| 23 | `docs` | agent | docs |  |  |  |
+| 24 | `owner-final` | agent | owner |  |  |  |
+| 25 | `review-final` | gate |  |  | approve / reject (reject: abort); needs an approved review verdict file |  |
+| 26 | `closeout` | agent | infra |  |  |  |
 <!-- generated:lane-flows:end -->
 
 ---

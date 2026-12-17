@@ -1115,6 +1115,14 @@ and renderBriefWith
     match jstrList card "declared_files" with
     | [] -> ()
     | files -> line $"""- Files you may change (changes outside are refused): {String.Join(", ", files)}"""
+    match jstr card "dossier" with
+    | Some d ->
+        line $"""- Dossier: {d}. Start from it, not from chat history; agentic-tool owner check must accept it before you assess (module owner-dossier)"""
+        line $"""- Assessment: gate {s "owner_gate"}; put outputs.assessment in the handoff (schema in module owner-dossier). You are read-only: write nothing but the dossier"""
+    | None -> ()
+    match jstr card "review_verdict_file" with
+    | Some v -> line $"""- Review verdict to read: {v} (when it exists); record what you read in assessment.verdict_read"""
+    | None -> ()
     match jstrList card "batch" with
     | [] -> ()
     | tasks -> line $"""- Batch under test: tasks {String.Join(", ", tasks)}; report a failure for the batch as a whole"""
@@ -2450,6 +2458,71 @@ let setAsidePreexisting (sessionDir: string) (key: string) : string option =
         None
 
 /// Enrich an agent card behind the tool gate. Blocked by a failed required tool → Error (no card).
+// ---------------------------------------------------------------------------
+// Feature owner (spec 017 FR-012, FR-017, FR-024; T024, T026, T028, T029)
+// ---------------------------------------------------------------------------
+
+/// Assign the owner of a session whose confirmed lane has `feature_owner: true`, before its first card (FR-012). Written once.
+let assignOwner (project: string) (session: string) (confirmedLane: string option) (registry: JsonObject option) (now: DateTime) : unit =
+    match confirmedLane with
+    | None -> ()
+    | Some lane ->
+        let _, lanes, _ = Lanes.loadForTarget project
+        if lanes |> List.exists (fun l -> l.Lane = lane && l.FeatureOwner) then
+            let agent =
+                registry
+                |> Option.bind (fun r -> roleEntry r Roles.ownerRole)
+                |> Option.map (fun e -> e.Agent)
+                |> Option.defaultValue Roles.ownerAgent
+            Owner.assign project session lane agent now |> ignore
+
+/// The owner gate of an owner step and whether the human gate after it reads the review verdict (`verdict_file`),
+/// from the run's workflow. None when the step is not an owner step.
+let ownerGateInfo (workflow: YamlMappingNode option) (stepId: string) : (string * bool) option =
+    match workflow, snd (resolveStep workflow stepId) with
+    | Some wf, Some step ->
+        match OwnerLane.ownerGateOf step with
+        | None -> None
+        | Some gate ->
+            let top = match Lanes.trySequence wf "steps" with Some s -> [ for c in s.Children do match c with :? YamlMappingNode as m -> yield m | _ -> () ] | None -> []
+            let after = top |> List.skipWhile (fun m -> Lanes.tryScalar m "id" <> Some stepId) |> List.skip 1
+            let reads =
+                after |> List.tryFind (fun m -> Lanes.tryScalar m "type" = Some "gate")
+                |> Option.exists (fun g -> (Lanes.tryScalar g "verdict_file").IsSome)
+            Some(gate, reads)
+    | _ -> None
+
+/// The fields an owner card carries: the dossier path, the gate, the only file it may change (read-only, T028) and, at
+/// the gate that reads the review verdict, the verdict file path (T029). Error when the feature directory is unknown.
+let ownerCardFields (project: string) (session: string) (workflow: YamlMappingNode option) (stepId: string) (card: JsonObject) : Result<unit, string> =
+    match Dossier.featureDirOf project with
+    | Error e -> Error $"card_refused: the owner card needs the feature directory ({e}); the specify step writes .specify/feature.json"
+    | Ok dir ->
+        let dossier = Path.GetRelativePath(project, Path.Combine(dir, "dossier.md")).Replace('\\', '/')
+        card["dossier"] <- JsonValue.Create(dossier)
+        card["declared_files"] <- strArray [ dossier ]
+        match ownerGateInfo workflow stepId with
+        | Some(gate, reads) ->
+            card["owner_gate"] <- JsonValue.Create(gate)
+            if reads then card["review_verdict_file"] <- JsonValue.Create(Owner.verdictFileFor project session)
+        | None -> ()
+        Ok()
+
+/// Why an owner handoff is refused (T026): the dossier check, a stale dossier, an open unknown, the assessment schema.
+/// Empty for a handoff that is not `done` (it is refused for its result anyway). Pure over what it reads from disk.
+let ownerHandoffReasons (project: string) (session: string) (card: JsonObject) (parsed: JsonObject option) : string list =
+    match jstr card "owner_gate" with
+    | None -> [ "owner_assessment: the card has no owner_gate; the owner step needs owner_gate in workflow.yml" ]
+    | Some gate ->
+        match Dossier.featureDirOf project |> Result.bind (fun dir -> Dossier.evaluateIn project dir |> Result.map (fun r -> dir, r)) with
+        | Error e -> [ $"owner_check_refused: {e}" ]
+        | Ok(_, r) ->
+            let accepted = Owner.readAccepted project session |> List.map (fun a -> a.Id)
+            let scenarios = r.Expected |> List.filter (fun e -> e.Kind = Dossier.Scenario) |> List.map (fun e -> e.Id)
+            let assessment = parsed |> Option.bind (fun o -> jobj o "outputs") |> Option.bind (fun x -> x["assessment"] |> Option.ofObj)
+            Owner.dossierProblems r accepted
+            @ Owner.assessmentProblems gate scenarios (jstr card "review_verdict_file").IsSome (Owner.verdictState project session) (match assessment with Some a -> a | None -> null)
+
 let private prepareAgent
     (ctx: Context)
     (cf: CardFile)
@@ -2527,6 +2600,10 @@ let private prepareAgent
                     let fkey = keyOf fid
                     fid, fkey, rel ctx.Project (Runs.handoffPath ctx.SessionDir fkey)) }
         let card = enrichCard cf.Card e
+        let ownerCard = if role = Roles.ownerRole then ownerCardFields ctx.Project ctx.Session ctx.Workflow stepId card else Ok()
+        match ownerCard with
+        | Error msg -> Error msg
+        | Ok() ->
         // E1: a declared file set (step `declared_files`/`files`, or a fan-out item's `files`) is project-relative.
         // R4/R5/R13: lexical rules first, then the file system (a link that leaves the project); stored normalised.
         let declaredProblem (f: string) =
@@ -3213,6 +3290,8 @@ let next (opts: NextOptions) (now: DateTime) : Result<NextResult, Refusal> =
     match begun with
     | Error e -> Error e
     | Ok(workflowId, runId) ->
+    // Spec 017 FR-012 (T024): the feature owner of an owner lane is assigned once, before the first card of the session.
+    assignOwner project opts.Session session.ConfirmedLane registry now
     // 2. Crash recovery: paused with every pending card closed or failed (stamped, not resumed), or at a
     //    gate whose run already holds the verdict: resume once.
     match Timing.time "next.resumeIfDone" (fun () -> resumeIfBatchDone project sdir runId now |> Result.bind (fun (_, e) -> resumeAnsweredGate project sdir runId now e)) with
@@ -3955,7 +4034,12 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
                     let sub = if isSubmodule project p then $"; {p} is a git submodule: declare its path ({p}/) to change files in it" else ""
                     $"{r} (not in the card's declared files{sub}; a file a tool generates belongs in orchestration.generated_files of pipeline.manifest.json; if the human changed this file, a retry is theirs to run in a terminal: agentic-tool step next {opts.Session} --retry {key})"
                 else r
-            { v with Reasons = v.Reasons |> List.map hint }
+            let isOwner = jstr card "role" = Some Roles.ownerRole
+            let ownerHint (r: string) =
+                if isOwner && r.StartsWith("file_outside_declared_set: ", StringComparison.Ordinal) then
+                    r + " (the feature owner is read-only: it writes nothing but dossier.md; a change it wants is a finding for the human)"
+                else r
+            { v with Reasons = v.Reasons |> List.map (hint >> ownerHint) }
         // T044 (FR-070): only for a card with work_kind.
         let usageReasons, usageVerified =
             match jstr card "work_kind" with
@@ -3989,8 +4073,15 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
             | Some o, [] ->
                 MemoryCapture.handoffProblems (now.ToString("yyyy-MM-dd")) memProvenance o |> List.map (fun m -> "invalid_memory: " + m)
             | _ -> []
+        // Spec 017 FR-014, FR-015, FR-016, FR-017 (T026): an owner handoff is accepted only with a dossier the check accepts,
+        // not stale, with no open unknown, and a complete assessment.
+        let ownerReasons =
+            if jstr card "role" = Some Roles.ownerRole && resultField = Some "done" && verdict.Reasons.IsEmpty then
+                ownerHandoffReasons project opts.Session card parsed
+            else []
         let reasons =
             verdict.Reasons
+            @ ownerReasons
             @ memoryReasons
             @ linkReasons
             @ nonCodeReasons
@@ -4058,6 +4149,11 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
                 // T045: tracker status must match the result; a mismatch is recorded, never a failure.
                 let mirrored, mirrorEvents = Runs.mirrorTracker tracker project now (Some "done") checkedRun
                 writeHandoff handoffPath o
+                // Spec 017 FR-024 (T026): the accepted assessment is stored per gate with the run records, by the tool.
+                match jstr card "owner_gate", jobj o "outputs" |> Option.bind (fun x -> x["assessment"] |> Option.ofObj), Dossier.featureDirOf project with
+                | Some gate, Some assessment, Ok dir when jstr card "role" = Some Roles.ownerRole ->
+                    Owner.storeAssessment project opts.Session gate key dir assessment now |> ignore
+                | _ -> ()
                 Runs.writeRun sdir mirrored
                 Runs.appendEvents sdir (events @ warnings @ mirrorEvents)
                 // Spec 016 FR-003, T021: only an accepted handoff writes entries (idempotent by run key and item index) and is indexed once.

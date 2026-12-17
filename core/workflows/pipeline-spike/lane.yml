@@ -4,6 +4,7 @@ when: "Explore an approach; no shipped code"
 cost_rank: 10
 risks_if_wrong: "Exploration is mistaken for delivery; nothing ships, so the human must re-run as another lane"
 delivers_code: false
+feature_owner: false
 order: 10
 # estimates, not yet tuned from run metrics
 budgets:

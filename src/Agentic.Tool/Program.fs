@@ -695,7 +695,7 @@ let private mainWith (argv: string array) : int =
             Memory.runRecall root Console.Out Console.Error rest
         | "memory" :: _ -> fail "usage: agentic-tool memory add|list|show|edit|delete|reindex|import (see: agentic-tool help memory)"
         | "owner" :: rest ->
-            Dossier.runCli rest
+            Owner.runCli rest
         | "review" :: rest ->
             ReviewCli.runCli rest
         // Spec 016 FR-019 (Q-P11): the human's answer to the prior-work gate; the pre-bash hook blocks it from an agent's Bash.

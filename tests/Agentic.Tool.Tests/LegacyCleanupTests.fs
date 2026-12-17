@@ -323,7 +323,7 @@ let ``E3 a copy equal to the previous pipeline.home's source is tool-made, so it
         let lanes : Lanes.Lane list =
             [ for id in [ "micro"; "short"; "fast"; "full"; "spike" ] ->
                   { Lane = id; Workflow = "pipeline-" + id; Layer = Lanes.Core; SourceDir = ""; Path = ""; When = ""; CostRank = 0
-                    RisksIfWrong = ""; DeliversCode = true; Order = 0; StepRoles = []; Budgets = None } ]
+                    RisksIfWrong = ""; DeliversCode = true; Order = 0; StepRoles = []; Budgets = None; FeatureOwner = false } ]
         Assert.Empty(Verify.literalListHits proj lanes))
 
 [<Fact>]

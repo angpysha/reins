@@ -4,6 +4,7 @@ when: "Small change, unit-testable only; no API, data, infra or auth change"
 cost_rank: 30
 risks_if_wrong: "No clarify, checklist, security or docs step; wider impact than expected ships after one batch test and the converge review only"
 delivers_code: true
+feature_owner: true
 order: 30
 # estimates, not yet tuned from run metrics
 budgets:

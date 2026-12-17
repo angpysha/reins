@@ -56,7 +56,9 @@ type Lane =
       DeliversCode: bool
       Order: int
       Budgets: Budgets option
-      StepRoles: StepRole list }
+      StepRoles: StepRole list
+      /// Spec 017 FR-022: the lane has a feature owner (`feature_owner` in lane.yml; absent means false).
+      FeatureOwner: bool }
 
 type Discovery =
     { /// Resolved lanes (one per id, highest layer wins), ordered by `order` then lane id.
@@ -224,6 +226,16 @@ let parsePackage (layer: Layer) (layerRoot: string) (dir: string) (errors: Resiz
                     | _ ->
                         errors.Add($"lane: {pkgLabel}: field 'delivers_code' must be true or false (got '{v}')")
                         None)
+            let featureOwner =
+                match tryScalar m "feature_owner" with
+                | None -> false
+                | Some v ->
+                    match v.ToLowerInvariant() with
+                    | "true" -> true
+                    | "false" -> false
+                    | _ ->
+                        errors.Add($"lane: {pkgLabel}: field 'feature_owner' must be true or false (got '{v}')")
+                        false
             laneId
             |> Option.iter (fun id ->
                 if not (laneIdPattern.IsMatch(id)) then
@@ -265,7 +277,8 @@ let parsePackage (layer: Layer) (layerRoot: string) (dir: string) (errors: Resiz
                           DeliversCode = dc
                           Order = o
                           Budgets = budgets
-                          StepRoles = stepRoles |> Seq.toList }
+                          StepRoles = stepRoles |> Seq.toList
+                          FeatureOwner = featureOwner }
                 | _ -> None
 
 let private packageDirs (root: string) =
@@ -357,7 +370,11 @@ let tryReadRegistryLanes (target: string) : Lane list option =
                          | _ -> false)
                       Order = num el "order"
                       Budgets = None
-                      StepRoles = [] })
+                      StepRoles = []
+                      FeatureOwner =
+                        (match el.TryGetProperty("feature_owner") with
+                         | true, v when v.ValueKind = JsonValueKind.True -> true
+                         | _ -> false) })
                 |> Seq.filter (fun l -> l.Lane <> "")
                 |> Seq.toList
                 |> Some

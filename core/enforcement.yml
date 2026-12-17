@@ -275,6 +275,34 @@ rules:
     enforcement: partial
     gap: "the package builder reads only evidence and map_slice of the implement handoff, but the reviewer's chat can still read the handoff file in the repository (see reviewer-package-only)"
     enforced_by: ["agentic-tool review open (the package never reads outputs.must_verify)", "core/skills/review-request/SKILL.md (text)"]
+  - id: feature-owner-in-lanes
+    rule: "The feature owner is mandatory in short, fast and full and absent in spike and micro: `feature_owner` in lane.yml matches core/feature-owner.yml, and a lane with an owner has an owner step (role owner, owner_gate) before each of the spec, plan, tasks and final gates"
+    source: "spec 017 FR-017, FR-022, Q-R11, T023, T025"
+    enforcement: full
+    enforced_by: ["verify:FR022 (feature_owner against core/feature-owner.yml; owner steps before the four gates, top level)", "verify:V9 (lane invariants accept the owner steps)"]
+  - id: owner-assigned-before-first-card
+    rule: "The feature owner is assigned when the lane is confirmed, before the first card, and every owner card carries the dossier path and starts from it"
+    source: "spec 017 FR-012, T024"
+    enforcement: partial
+    gap: "the assignment is recorded by `step next` (owner_assigned event and assignment.json) on the first call after the lane is confirmed; the coordinator can confirm a lane in state.json without calling the tool, and the dossier first exists after the specify step (Q-R3), so the first owner card is the one before the spec gate"
+    enforced_by: ["agentic-tool step next (assignOwner before the first card; owner card fields dossier, declared_files, owner_gate)"]
+  - id: owner-assessment-refusals
+    rule: "An owner handoff is accepted only when owner check accepts the dossier, the dossier is not stale, no unknown is open and not accepted by the human, and the assessment gives met / not met / not verifiable yet with evidence for every acceptance scenario, scope drift both ways, and at the final gate the verdict it read"
+    source: "spec 017 FR-014..FR-017, SC-005, T026, T029"
+    enforcement: full
+    enforced_by: ["agentic-tool step done (owner_check_refused, dossier_stale, open_unknown, owner_assessment reasons; the accepted assessment is stored by the tool in review/owner/<gate>.json)"]
+  - id: owner-accept-unknown-human-only
+    rule: "Only the human marks an unknown \"accepted as unknown\" (owner accept-unknown, with a reason)"
+    source: "spec 017 FR-015, T027"
+    enforcement: partial
+    gap: "the pre-bash hook blocks the command text while an agent-step session is in progress on a host with hooks (Claude Code); an agent on another host, or one that writes review/owner/accepted-unknown.json through a script the guard does not read, can still accept an unknown. The file is under _code_agent/, which the pre-edit hook blocks for edits"
+    enforced_by: ["agentic-tool hook pre-bash (owner accept-unknown is a human-only command)", "agentic-tool owner accept-unknown (a reason is required; the id must be an open unknown)"]
+  - id: owner-read-only
+    rule: "The feature owner changes nothing but dossier.md and its own assessment; a change it wants is a finding for the human"
+    source: "spec 017 FR-020, T028"
+    enforcement: partial
+    gap: "the card declares only dossier.md and step done refuses a diff outside it (file_outside_declared_set, naming the file), but that check reads the git diff since dispatch: with no git, or a file another run changed in the meantime, it is skipped or excused; the owner agent's own text is an instruction"
+    enforced_by: ["agentic-tool step done (declared set of the owner card = dossier.md)", "core/agents/feature-owner.md (text)"]
   - id: br-not-bd
     rule: "The beads tracker is driven with `br` only, never the legacy `bd`"
     source: "rules/beads.mdc"

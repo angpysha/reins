@@ -488,6 +488,8 @@ let guardTable : (string * bool) list =
       "agentic-tool step override s1 ast-grep --reason x", true
       "agentic-tool step next s1 --retry implement__task__0", true
       "agentic-tool skills add ./x --all-roles", true
+      "agentic-tool owner accept-unknown s1 AS-1.1 --reason because", true
+      "agentic-tool owner check", false
       // hook calls, headless claude, the state directory
       "agentic-tool hook prompt-submit < x.json", true
       "/usr/local/bin/agentic-tool hook prompt-submit", true

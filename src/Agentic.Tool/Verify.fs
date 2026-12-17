@@ -38,7 +38,7 @@ let literalLaneListSeverity = Fail
 
 /// Checks this verify implements; `verify:<id>` enforcement points must name one of them.
 let implementedChecks =
-    [ "V1"; "V2"; "V3"; "V4"; "V5"; "V6"; "V7"; "V8"; "V9"; "V10"; "V11"; "V12"; "V14"; "V15"; "V16"; "V17"; "V18"; "tier"; "tools"; "hosts"; "secrets" ]
+    [ "V1"; "V2"; "V3"; "V4"; "V5"; "V6"; "V7"; "V8"; "V9"; "V10"; "V11"; "V12"; "V14"; "V15"; "V16"; "V17"; "V18"; "FR022"; "tier"; "tools"; "hosts"; "secrets" ]
 
 let private finding check severity message =
     { Check = check; Severity = severity; Message = message }
@@ -783,6 +783,25 @@ let v9Findings (lanes: Lane list) : Finding list =
     match problems with
     | [] -> [ finding "V9" Pass $"{files.Length} lane workflow file(s) on agent steps: step ids match ^[a-z0-9][a-z0-9-]*$; control-flow bodies hold only repeat-safe steps; a code lane ends with its final gate, then only closeout and shell steps (I3)" ]
     | ps -> ps
+
+/// Spec 017 FR-022, T023/T025 (FR022): `feature_owner` of every lane against `core/feature-owner.yml` (the lane lists are
+/// data, not code), and the owner steps of a lane with an owner. A catalog without the file is skipped with a warning.
+let ownerFindings (catalog: string) (lanes: Lane list) : Finding list =
+    match OwnerLane.loadRules catalog with
+    | None -> [ finding "FR022" Warn "skipped: core/feature-owner.yml not in catalog (catalog predates 017 E)" ]
+    | Some(Error e) -> [ finding "FR022" Fail e ]
+    | Some(Ok rules) ->
+        let problems =
+            [ for l in lanes do
+                  let wf = Path.Combine(l.SourceDir, "workflow.yml")
+                  match (if File.Exists wf then loadYamlRoot wf else Error "") with
+                  | Ok root ->
+                      for p in OwnerLane.laneProblems rules l.Lane l.FeatureOwner root do
+                          yield finding "FR022" Fail $"{laneSourceShown l}: {p}"
+                  | Error _ -> () ]
+        match problems with
+        | [] -> [ finding "FR022" Pass $"feature_owner of {lanes.Length} lane(s) matches core/feature-owner.yml; a lane with an owner has an owner step before each of its {rules.Gates.Length} gates" ]
+        | ps -> ps
 
 /// I4/R16: lane folders under `.specify/workflows/` that hold a `lane.yml` but are no resolved lane (a deleted project
 /// lane package whose copy the tool could not attribute).
@@ -1665,6 +1684,7 @@ let run (target: string) : int =
         printfn "INFO  pipeline.manifest.json orchestration.dispatch is ignored since D: every lane runs on agent steps (the key can be deleted)"
     for f in v8Findings catalog target b.Discovery.Lanes do add f
     for f in v9Findings b.Discovery.Lanes do add f
+    for f in ownerFindings catalog b.Discovery.Lanes do add f
     // I4: a project lane package that overrides a catalog lane id is allowed; it passes the same lane check.
     // Q8: a pack lane with a core lane's id overrides it too, and is named the same way. Shown only when the package
     // passes; a failing package has its FAILs instead (Q14).
