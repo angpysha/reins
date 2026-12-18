@@ -483,6 +483,26 @@ let scanNew (cfg: Config) (path: string option) (honour: string -> bool) (existi
 /// Scan with no allow configuration; inline markers are never honoured.
 let scan (text: string) : Hit list = scanWith emptyConfig None (fun _ -> false) text
 
+/// Spec 016 FR-030: removes the secret part of every built-in hit from `text` (all its occurrences, longest first) and
+/// returns the new text and the number of spans removed. A span becomes `[redacted:<rule>]`. No allow configuration, inline
+/// markers are never honoured. Callers rescan the result: a leftover hit means the text is not safe to keep.
+let redact (text: string) : string * int =
+    let values =
+        scanValues emptyConfig None (fun _ -> false) text
+        |> List.map (fun (h, v) -> v, h.Rule)
+        |> List.filter (fun (v, _) -> v <> "")
+        |> List.distinctBy fst
+        |> List.sortWith (fun (a, _) (b, _) -> match compare b.Length a.Length with 0 -> String.CompareOrdinal(a, b) | c -> c)
+    let mutable t = text
+    let mutable n = 0
+    for (v, rule) in values do
+        let mutable i = t.IndexOf(v, StringComparison.Ordinal)
+        while i >= 0 do
+            n <- n + 1
+            t <- t.Substring(0, i) + "[redacted:" + rule + "]" + t.Substring(i + v.Length)
+            i <- t.IndexOf(v, i, StringComparison.Ordinal)
+    t, n
+
 /// `rule on line n, …` (at most 5), never a value.
 let describeHits (hits: Hit list) : string =
     let shown = hits |> List.truncate 5 |> List.map (fun h -> $"{h.Rule} on line {h.Line}")

@@ -28,7 +28,7 @@ Same text as the CLI: `agentic-tool help <command>` (or `agentic-tool <command> 
 | [`review`](#review) | Local review (spec 017): build the review package of a session, print the reviewer card, store and read findings, give the human the must-verify summary and record the verdict. The tool never starts a host session. |
 | [`prior-work`](#prior-work) | Prior-work gate (spec 016 FR-019): the human's answer when the requirements handoff judges the request a duplicate of earlier work, or in conflict with it. Human-only. |
 | [`map`](#map) | The code map (spec 014 FR-057, FR-060, increment E1): a commit-stamped index of symbols, callers and dependents built by codebase-memory-mcp, from which `step next` cuts a slice for implement cards. The map is never committed and never loaded whole. |
-| [`memory`](#memory) | Session memory: entries (add, list, show, edit, delete, reindex) and a read-only chat import dry run. |
+| [`memory`](#memory) | Session memory: entries (add, list, show, edit, delete, reindex), review of proposals, and import from existing chats (dry run, extraction card, collect). |
 | [`recall`](#recall) | Full-text recall over the memory entries and the documents (spec, plan, tasks, glossary, ADR) of this project (spec 016); no model is called. |
 | [`toon`](#toon) | Encode JSON as TOON (compact, token-efficient) for agent context. |
 | [`version`](#version) | Print the catalog version of the installed tool. |
@@ -1045,7 +1045,7 @@ agentic-tool map status
 
 ## memory
 
-Session memory: entries (add, list, show, edit, delete, reindex) and a read-only chat import dry run.
+Session memory: entries (add, list, show, edit, delete, reindex), review of proposals, and import from existing chats (dry run, extraction card, collect).
 
 ```text
 agentic-tool memory add --type T --body TEXT [--scope S] [--scope-ref R] [--state S] [--origin O] [--author A] [--supersedes ID] [--session X] [--run X] [--commit X] [--target DIR]
@@ -1055,7 +1055,11 @@ agentic-tool memory show <id> [--target DIR]
 agentic-tool memory delete <id> [--force] [--target DIR]
 agentic-tool memory edit <id> [--body TEXT] [--type T] [--scope S] [--scope-ref R] [--state S] [...]
 agentic-tool memory reindex [--target DIR]
+agentic-tool memory proposals [--target DIR]
+agentic-tool memory accept|reject <id>... | --all [--target DIR]
 agentic-tool memory import --dry-run [--host claude|copilot] [--target DIR]
+agentic-tool memory import [--host claude|copilot] [--limit N] [--target DIR]
+agentic-tool memory import --collect BATCH [--file PATH] [--target DIR]
 ```
 
 | Option | Meaning |
@@ -1069,6 +1073,11 @@ agentic-tool memory import --dry-run [--host claude|copilot] [--target DIR]
 | `run handoff` | a run handoff may carry an optional memory[] with the same items; step done validates every item (an invalid one refuses the handoff and names it) and writes the entries only when it accepts, keyed by run key and item index so a retry never duplicates; the cap per session is memory.session_cap in pipeline.manifest.json (default 10), extra items are dropped and counted in the step done output; an accepted run handoff is also indexed once as source run_handoff (tokens, path and hash; a refused one is not), and memory reindex rebuilds these records from the files on disk |
 | `--topic KEY, --conflicts-with REF` | explicit links for recall: a topic key shared with a different decision, or the entry id, document path or path#heading this entry disagrees with (comma separated) |
 | `--supersedes ID` | keeps the old entry and marks it superseded_by; superseded entries are not recalled |
+| `proposals, accept, reject` | entries from chats are written `proposed` and recall never returns them. `proposals` lists them with provenance, `supersedes` and `CONFLICTING with ...` marks; `accept` or `reject` take ids or --all. A rejected entry stays on disk as `rejected`, and a later import never proposes it again. `memory edit <id>` changes a proposal's text. Who may call accept, reject, edit and delete is spec 016 Q-P2 (open): no caller check exists |
+| `import (real run)` | reads the transcripts of this project through the adapters (read-only), takes the turns after each chat's cursor, newest chats first, up to the cap (default 20 chats or ~40000 estimated tokens; manifest memory.import.max_chats and memory.import.max_tokens; --limit N changes the chats; the next run continues where this one stopped), removes secret spans, writes a redacted input file in the per-user state (never in the project) and prints an EXTRACTION CARD. The orchestrator dispatches the card as ONE subagent on a cheap model with two tools (read the input file, write the output file); no model is called by this command and nothing runs in the background |
+| `import --collect BATCH` | validates the subagent's output (JSON: {batch, entries: [{type decision\|preference\|dead_end\|open_question, body, host, chat, turn, topic?, conflicts_with?}]}) into `proposed` entries: a cited turn must be in the batch, a decision or preference needs a human turn (else it becomes open_question), the body rules and the secret scan apply again, at most memory.import.per_chat_cap (default memory.session_cap, 10) per chat, duplicates of entries in any state are skipped, and a later decision with the same topic key supersedes the earlier one. Then the cursors move. --file reads the output from another path |
+| `import metrics` | counts only (never chat text) go to .agents/memory/import/events.jsonl; `runs <session> --report` shows ## Chat import: transcripts and turns per host, records skipped, entries proposed, accepted, rejected and waiting, secret spans removed (summed over runs) |
+| `offer` | install and update print one line when the project has no memory entry and transcripts of it exist; nothing is read or written until you run memory import |
 | `import --dry-run` | list the chat transcripts of this project per host with human and agent turn counts, skipped records and format mismatches, then a total; no model is called and no host file is changed. Without --dry-run: exit 1 (not implemented yet) |
 | `--host H` | claude (~/.claude/projects) \| copilot (Copilot CLI ~/.copilot/session-state and VS Code chat sessions); default: both |
 | `--target DIR` | target repository (default: current directory) |

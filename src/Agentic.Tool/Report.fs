@@ -372,6 +372,31 @@ let memorySection (events: JournalEvent list) : string list =
           $"- stale (`check`) entries cited: {stale}"
           "" ]
 
+/// Spec 016 FR-033 (T049): the import metrics, from the `memory_import_totals` event the report command adds (project-wide:
+/// the import has no session). Per host: transcripts and turns read; records skipped; entries proposed, accepted, rejected;
+/// secret spans removed. Empty when nothing was imported.
+let importSection (events: JournalEvent list) : string list =
+    match events |> List.tryFind (fun e -> e.Type = "memory_import_totals") with
+    | None -> []
+    | Some e ->
+        let n (o: JsonNode | null) = nodeText o |> Option.defaultValue "0"
+        let p (k: string) = n e.Payload[k]
+        [ yield "## Chat import"
+          yield ""
+          match e.Payload["hosts"] with
+          | :? JsonObject as hs ->
+              for kv in hs do
+                  match kv.Value with
+                  | :? JsonObject as o ->
+                      let t, h, a = n o["transcripts"], n o["human"], n o["agent"]
+                      yield $"- {kv.Key}: {t} transcript(s), {h} human turn(s), {a} agent turn(s)"
+                  | _ -> ()
+          | _ -> ()
+          yield "- records skipped: " + p "skipped" + "; format mismatches: " + p "mismatches"
+          yield "- entries proposed: " + p "proposed" + " (accepted " + p "accepted" + ", rejected " + p "rejected" + ", waiting " + p "pending" + ")"
+          yield "- secret spans removed: " + p "spans_removed"
+          yield "" ]
+
 /// Spec 014 E1 (FR-060, FR-063, SC-018): per run, the code-intelligence layers it had. A run without `query` is in
 /// degraded mode; a stale map slice and a fallback slice are labelled. Empty when no run recorded the layers.
 let codeIntelSection (runs: Runs.Run list) : string list =
@@ -432,6 +457,10 @@ let render (i: ReportInput) : string =
           if not mem.IsEmpty then
               yield ""
               yield! mem
+          let imp = importSection i.Events
+          if not imp.IsEmpty then
+              yield ""
+              yield! imp
           let intel = codeIntelSection runs
           if not intel.IsEmpty then
               yield ""
@@ -527,6 +556,7 @@ let runCli (args: string list) : int =
                 | Ok(_, boardProblems) ->
                     let runs, problems = listRuns dir
                     let events, malformed = Journal.readAll (eventsPath dir)
+                    let events = events @ (Memory.importTotalsEvent target |> Option.toList)
                     let briefLimit, handoffLimit = limitsFor target dir
                     let text =
                         render

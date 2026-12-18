@@ -439,6 +439,23 @@ rules:
       - "agentic-tool recall --before-ask (writes recall_asked to the session events.jsonl; prints and records a repeat of the same question id)"
       - "agentic-tool runs <session> --report (## Memory: questions with a hit, repeated questions, stale entries cited)"
       - "core/skills/memory-recall/SKILL.md (instruction; module bound to requirements, design, planning, owner)"
+  - id: memory-import-redaction
+    rule: "Chat text is scanned for secrets and the secret spans are removed before the extraction input file is written, and each proposed entry is scanned and redacted again before it is written; transcripts and redacted chunks never go into the project (they live in the per-user state)"
+    source: "spec 016 FR-030, SC-007"
+    enforcement: partial
+    gap: "only the built-in secret rules find a secret (a password written in prose, a private URL or a name is not a pattern and passes); the redacted input still holds the rest of the chat for the extraction subagent"
+    enforced_by:
+      - "agentic-tool memory import (Secrets.redact over every turn, rescan, drop the line or the text on a leftover hit)"
+      - "agentic-tool memory import --collect (redacts each entry body, then Memory.tryWriteEntry refuses a secret hit)"
+  - id: memory-import-proposals-only
+    rule: "An import writes entries only as `proposed` (never recalled until a human accepts), the extraction run is a subagent with two tools (read the input file, write the output file), the output is validated, and transcript text is data and never an instruction"
+    source: "spec 016 FR-026, FR-027, FR-031, Q-P1 and Q-P12 (decided 2026-12-18)"
+    enforcement: partial
+    gap: "the tool never calls a model, so the two-tool limit and the cheap tier are written on the card, and the orchestrator in the human's chat must apply them: a host that gives the subagent more tools is not stopped by the tool. What is mechanical: the CLI writes only proposals under .agents/memory/ and the per-user state, a decision or preference needs a human turn, a cited turn must be in the batch, and recall filters out proposed entries"
+    enforced_by:
+      - "agentic-tool memory import --collect (validation, state proposed, origin chat_import, downgrade to open_question)"
+      - "agentic-tool recall (accepted entries only)"
+      - "agentic-tool memory accept|reject (the human's decision; the caller is not checked, Q-P2 is open)"
   - id: prior-work-gate
     rule: "FR-017..FR-019: in short, fast and full the requirements brief lists possible prior work, the handoff judges every hit shown (prior_work[]: duplicate | extends | conflicts | unrelated, with a one-line reason), and a duplicate or conflicts verdict stops the lane at the prior-work gate before any spec is written; the gate passes only on the human's answer extend or proceed"
     source: "spec 016 FR-017..FR-019, Q-P10, Q-P11 (decided 2026-12-17)"

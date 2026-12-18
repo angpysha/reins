@@ -709,6 +709,57 @@ let private entriesFiltered (root: string) (opts: Map<string, string>) =
     |> List.filter (fun e -> (sc.IsNone || Some(field "scope" e) = sc) && (ty.IsNone || Some(field "type" e) = ty) && (st.IsNone || Some(field "state" e) = st))
     |> fun l -> l, bad
 
+
+// ---------------------------------------------------------------------------
+// Review of proposals (T042): proposed entries stay out of `recall` until a human accepts them
+// ---------------------------------------------------------------------------
+
+/// Marks for the proposals view (T043): the same explicit-link rule as `recall` (Q-P8), over the live accepted entries and
+/// the proposals, against every document section. proposal id -> labels of what it loses to.
+let proposalConflicts (root: string) : Map<string, string list> =
+    let entries, _ = loadAll root
+    let sup = supersededBy entries
+    let live = entries |> List.filter (fun e -> (field "state" e = "accepted" && not (sup.ContainsKey(id e))) || field "state" e = "proposed")
+    let secs = loadIndexAll root |> snd
+    linkedConflicts live secs
+    |> List.groupBy (fun (l, _, _) -> l)
+    |> List.map (fun (l, ws) -> l.Replace("entry:", ""), ws |> List.map (fun (_, _, label) -> label) |> List.distinct |> List.sortWith (fun a b -> String.CompareOrdinal(a, b)))
+    |> Map.ofList
+
+let private reviewProposals (root: string) (out: TextWriter) =
+    let entries, _ = loadAll root
+    let marks = proposalConflicts root
+    let proposed = entries |> List.filter (fun e -> field "state" e = "proposed")
+    for e in proposed do
+        let conf = match Map.tryFind (id e) marks with Some ws -> $"""  CONFLICTING with {String.concat ", " ws}""" | None -> ""
+        let sup = if field "supersedes" e <> "" then $"""  supersedes {field "supersedes" e}""" else ""
+        let head = describe e ""
+        out.WriteLine(head + sup + conf)
+        out.WriteLine("  " + provenance e)
+        out.WriteLine $"  {e.Body.Replace('\n', ' ')}"
+    out.WriteLine $"{proposed.Length} proposals"
+
+let private setProposalState (root: string) (out: TextWriter) (verb: string) (newState: string) (ids: string list) (all: bool) =
+    let entries, _ = loadAll root
+    let proposed = entries |> List.filter (fun e -> field "state" e = "proposed")
+    let targets =
+        if all then
+            if not ids.IsEmpty then raise (Usage $"memory {verb}: give ids or --all, not both")
+            proposed
+        else
+            if ids.IsEmpty then raise (Usage $"usage: agentic-tool memory {verb} <id>... | --all [--target DIR]")
+            ids |> List.map (fun i ->
+                match entries |> List.tryFind (fun e -> id e = i) with
+                | None -> raise (Usage $"no entry {i}")
+                | Some e when field "state" e <> "proposed" ->
+                    let st = field "state" e
+                    raise (Usage $"{i} is not a proposal (state {st})")
+                | Some e -> e)
+    for e in targets do
+        checkAndWrite root { e with Fields = Map.add "state" newState e.Fields }
+        out.WriteLine $"{newState} {id e}"
+    out.WriteLine $"{targets.Length} {newState}"
+
 /// `memory add|list|show|edit|delete|reindex`. Returns the exit code.
 let runMemory (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: TextWriter) (args: string list) : int =
     try
@@ -769,6 +820,14 @@ let runMemory (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: Te
                 out.WriteLine $"deleted {i}"
                 0
             | _ -> raise (Usage "usage: agentic-tool memory delete <id> [--force] [--target DIR]")
+        | "proposals" :: rest ->
+            let opts, _ = parseOpts [ "--target" ] [] rest
+            reviewProposals (projectRoot defaultTarget opts) out
+            0
+        | ("accept" | "reject" as verb) :: rest ->
+            let opts, pos = parseOpts [ "--target" ] [ "--all" ] rest
+            setProposalState (projectRoot defaultTarget opts) out verb (if verb = "accept" then "accepted" else "rejected") pos (Map.containsKey "--all" opts)
+            0
         | "reindex" :: rest ->
             let opts, _ = parseOpts [ "--target" ] [] rest
             let r = reindexAll (projectRoot defaultTarget opts)
@@ -777,7 +836,7 @@ let runMemory (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: Te
                 + (if r.Skipped > 0 then $", skipped {r.Skipped} unreadable" else "")
                 + (if r.Sections > 0 || r.Dropped > 0 then $", {r.Sections} document sections ({r.Reindexed.Length} re-indexed, {r.Dropped} dropped)" else ""))
             0
-        | _ -> raise (Usage "usage: agentic-tool memory add|list|show|edit|delete|reindex|import ...")
+        | _ -> raise (Usage "usage: agentic-tool memory add|list|show|edit|delete|reindex|proposals|accept|reject|import ...")
     with Usage m ->
         err.WriteLine $"ERROR {m}"
         1
@@ -857,3 +916,61 @@ let tryWriteEntry (root: string) (e: Entry) : Result<unit, string> =
         match secretHits e with
         | "" -> writeEntry root e; Ok()
         | hits -> Error $"matches secret rule(s): {hits}"
+
+// ---------------------------------------------------------------------------
+// Import metrics (T049, FR-033): counts only, never chat text
+// ---------------------------------------------------------------------------
+
+/// Project-level journal of `memory import` runs (git-ignored with the rest of `.agents/memory/`).
+let importJournalPath (root: string) : string = Path.Combine(memoryDir root, "import", "events.jsonl")
+
+let private intOf (n: JsonNode | null) : int =
+    match n with
+    | :? JsonValue as v -> (match v.TryGetValue<int>() with | true, i -> i | _ -> 0)
+    | _ -> 0
+
+/// One `memory_import_totals` event for the report: sums over the import journal, and the live state of the entries that
+/// came from chats. None when nothing was ever imported. Host counts come from `memory_import` events (transcripts read,
+/// human and agent turns), the rest from `memory_import` and `memory_import_collected`.
+let importTotalsEvent (root: string) : Journal.JournalEvent option =
+    let path = importJournalPath root
+    if not (File.Exists path) then None
+    else
+        let es, _ = Journal.readAll path
+        let imports = es |> List.filter (fun e -> e.Type = "memory_import")
+        let collected = es |> List.filter (fun e -> e.Type = "memory_import_collected")
+        if imports.IsEmpty && collected.IsEmpty then None
+        else
+            let hosts = Collections.Generic.SortedDictionary<string, int * int * int>(StringComparer.Ordinal)
+            for e in imports do
+                match e.Payload["hosts"] with
+                | :? JsonObject as h ->
+                    for kv in h do
+                        match kv.Value with
+                        | :? JsonObject as o ->
+                            let (t, hu, ag) = match hosts.TryGetValue kv.Key with | true, v -> v | _ -> (0, 0, 0)
+                            hosts[kv.Key] <- (t + intOf o["transcripts"], hu + intOf o["human"], ag + intOf o["agent"])
+                        | _ -> ()
+                | _ -> ()
+            let sum (events: Journal.JournalEvent list) (k: string) = events |> List.sumBy (fun e -> intOf e.Payload[k])
+            let entries, _ = loadAll root
+            let fromChats = entries |> List.filter (fun e -> field "origin" e = "chat_import")
+            let count st = fromChats |> List.filter (fun e -> field "state" e = st) |> List.length
+            let p = JsonObject()
+            let h = JsonObject()
+            for kv in hosts do
+                let (t, hu, ag) = kv.Value
+                let o = JsonObject()
+                o["transcripts"] <- JsonValue.Create t
+                o["human"] <- JsonValue.Create hu
+                o["agent"] <- JsonValue.Create ag
+                h[kv.Key] <- o
+            p["hosts"] <- h
+            p["skipped"] <- JsonValue.Create(sum imports "skipped")
+            p["mismatches"] <- JsonValue.Create(sum imports "mismatches")
+            p["proposed"] <- JsonValue.Create(sum collected "proposed")
+            p["accepted"] <- JsonValue.Create(count "accepted")
+            p["rejected"] <- JsonValue.Create(count "rejected")
+            p["pending"] <- JsonValue.Create(count "proposed")
+            p["spans_removed"] <- JsonValue.Create(sum imports "spans_removed" + sum collected "spans_removed")
+            Some { At = Runs.utcStamp DateTime.UtcNow; Type = "memory_import_totals"; Agent = None; Payload = p }
