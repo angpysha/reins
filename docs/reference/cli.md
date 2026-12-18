@@ -1067,6 +1067,7 @@ agentic-tool memory import --dry-run [--host claude|copilot] [--target DIR]
 | `delete` | an entry that another entry names in its supersedes is refused (the message names the other entry); --force deletes it and removes that reference. Deleting the superseding entry is allowed and clears the superseded mark |
 | `--session-handoff` | the orchestrator writes typed entries at checkpoint and at session end from a JSON file ({"memory": [{type, body, scope, scope_ref?}]} or a bare array); each item is validated like memory add, one invalid item refuses the file and nothing is written; entries are origin handoff, author agent, state accepted; the same item twice is one entry; at most 10 per session (--cap N), the rest is dropped and counted; --file defaults to _code_agent/ID/session-handoff.json, and a valid file there is also indexed once as source session_handoff; checkpoint done calls this itself when that file exists |
 | `run handoff` | a run handoff may carry an optional memory[] with the same items; step done validates every item (an invalid one refuses the handoff and names it) and writes the entries only when it accepts, keyed by run key and item index so a retry never duplicates; the cap per session is memory.session_cap in pipeline.manifest.json (default 10), extra items are dropped and counted in the step done output; an accepted run handoff is also indexed once as source run_handoff (tokens, path and hash; a refused one is not), and memory reindex rebuilds these records from the files on disk |
+| `--topic KEY, --conflicts-with REF` | explicit links for recall: a topic key shared with a different decision, or the entry id, document path or path#heading this entry disagrees with (comma separated) |
 | `--supersedes ID` | keeps the old entry and marks it superseded_by; superseded entries are not recalled |
 | `import --dry-run` | list the chat transcripts of this project per host with human and agent turn counts, skipped records and format mismatches, then a total; no model is called and no host file is changed. Without --dry-run: exit 1 (not implemented yet) |
 | `--host H` | claude (~/.claude/projects) \| copilot (Copilot CLI ~/.copilot/session-state and VS Code chat sessions); default: both |
@@ -1093,7 +1094,7 @@ agentic-tool memory import --dry-run --host copilot --target ~/src/shop-api
 Full-text recall over the memory entries and the documents (spec, plan, tasks, glossary, ADR) of this project (spec 016); no model is called.
 
 ```text
-agentic-tool recall <query> | --before-ask <question> [--source S] [--scope project|feature|session] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]
+agentic-tool recall <query> | --before-ask <question> [--question-id KEY] [--source S] [--scope project|feature|session] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]
 ```
 
 | Option | Meaning |
@@ -1104,7 +1105,9 @@ agentic-tool recall <query> | --before-ask <question> [--source S] [--scope proj
 | `ties` | equal scores order by authority: spec, plan, ADR, glossary, then tasks, then entries, then handoffs |
 | `check` | an entry with --commit shows `check: files` when a file its body cites (a path like src/Foo.fs) differs between that commit and the working tree; read-only git, never in a directory that is not a git repository |
 | `--limit N` | number of hits (default 5) |
-| `--before-ask Q` | Q is the question about to be put to the human (it is also the query); needs --session REF; appends `recall_asked` to that session's events.jsonl with a hash of Q (never the text), hit (any result) or miss, and the entry ids. It records only; a repeated question is not detected (spec 016 Q-P13 is open) |
+| `--before-ask Q` | Q is the question about to be put to the human (it is also the query); needs --session REF; appends `recall_asked` to that session's events.jsonl with a hash of Q (never the text), the question id, hit (any result) or miss, the entry ids and the `check` ones. Q-P13: a question is repeated (`repeat: true`, and a line is printed) when a `recall_asked` event with the same question id already is in that journal or an entry with that id exists; the id is --question-id KEY, else the hash of Q. A rephrased question is not detected |
+| `--question-id KEY` | the exact id of the question for the repeat rule (default: the hash of the question) |
+| `conflicts` | Q-P8: only explicit links. An entry that names another entry in `supersedes` or `conflicts_with` (an entry id, a document path or path#heading), or two entries with the same `topic` and different bodies, disagree; the lower source in the order spec, plan, ADR, glossary > tasks > entries > handoffs is marked `CONFLICTING with ...`, kept in the result and ranked below the one it disagrees with. Between two entries the older loses. No model and no guessing |
 | `scope rules` | project entries are always eligible; a feature entry only when its scope_ref is the current feature (--feature, else the last segment of feature_directory in <target>/.specify/feature.json); a session entry only when --session is given and equals its scope_ref |
 | `--feature REF, --session REF` | the current feature and session for the scope rules above |
 | `--all-scopes` | skip the scope rules and return entries of every scope (for a human who wants everything) |

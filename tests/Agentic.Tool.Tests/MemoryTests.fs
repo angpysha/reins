@@ -766,3 +766,104 @@ let ``T031 the FR-007 row is partial with its gap and a verify point that exists
         Assert.Contains("no hook or command can see a question", r.Gap.Value)
         Assert.Contains(r.EnforcedBy, fun p -> p.Contains "recall --before-ask")
     | other -> failwithf "rules did not load: %A" other
+
+// --- T023: Q-P8 conflict marking by explicit links only ---
+
+[<Fact>]
+let ``T023 a decision that names an ADR section in conflicts_with is returned marked and below the ADR`` () =
+    let r = tmp ()
+    write r "docs/adr/0001-db.md" "# Use SQLite\n\n## Decision\n\nWe pick SQLite for the pangolin store.\n"
+    // the entry matches the query better than the ADR, yet it must not rank above the ADR it disagrees with
+    let i = add r [ "--type"; "decision"; "--body"; "pangolin pangolin pangolin store uses Postgres."; "--conflicts-with"; "docs/adr/0001-db.md" ]
+    let other = add r [ "--type"; "fact"; "--body"; "The pangolin store is nice." ]
+    let hits = Memory.recallSources r None None false None "pangolin store" None None false 5
+    let at (pred: Memory.Found -> bool) = hits |> List.findIndex pred
+    let adr = at (fun h -> h.Source = "adr")
+    let ent = at (fun h -> h.Path = i)
+    Assert.True(adr < ent, "the ADR ranks above the conflicting entry")
+    Assert.Equal<string list>([ "docs/adr/0001-db.md" ], hits[ent].Conflict)
+    Assert.Empty(hits[adr].Conflict)
+    Assert.Empty((hits |> List.find (fun h -> h.Path = other)).Conflict) // no link, no mark: nothing is guessed
+    let _, o, _ = recall r [ "pangolin store" ]
+    Assert.Contains("CONFLICTING with docs/adr/0001-db.md", o)
+    Assert.Equal(1, o.Split("CONFLICTING").Length - 1)
+
+[<Fact>]
+let ``T023 supersedes conflicts_with and a shared topic mark the lower hit, text alone never does`` () =
+    let r = tmp ()
+    let older = add r [ "--type"; "decision"; "--date"; "2026-01-01"; "--topic"; "db"; "--body"; "The store is Postgres." ]
+    let newer = add r [ "--type"; "decision"; "--date"; "2026-02-01"; "--topic"; "db"; "--body"; "The store is SQLite." ]
+    let same = add r [ "--type"; "decision"; "--date"; "2026-03-01"; "--topic"; "db"; "--body"; "The store is SQLite." ]
+    let free = add r [ "--type"; "decision"; "--body"; "Never use the store; use a flat file instead." ]
+    let hits = Memory.recallSources r None None false (Some [ "entry" ]) "store" None None false 10
+    let mark (i: string) = (hits |> List.find (fun h -> h.Path = i)).Conflict
+    // same topic, different decision: the older one loses to the newest
+    Assert.Equal<string list>([ $"entry:{same}" ], mark older)
+    Assert.Empty(mark newer) // the same decision as the newest is agreement, not conflict
+    Assert.Empty(mark same) // the winner is not marked
+    Assert.Empty(mark free) // contradicting words without a link are not a conflict
+    Assert.True(
+        (hits |> List.findIndex (fun h -> h.Path = same)) < (hits |> List.findIndex (fun h -> h.Path = older)),
+        "the loser ranks below the winner")
+    // an explicit conflicts_with between two entries marks the older one
+    let a = add r [ "--type"; "fact"; "--date"; "2026-01-05"; "--body"; "Walrus module is async." ]
+    let b = add r [ "--type"; "fact"; "--date"; "2026-01-06"; "--conflicts-with"; a; "--body"; "Walrus module is sync." ]
+    let hits2 = Memory.recallSources r None None false (Some [ "entry" ]) "walrus module" None None false 10
+    Assert.Equal<string list>([ $"entry:{b}" ], (hits2 |> List.find (fun h -> h.Path = a)).Conflict)
+    Assert.Empty((hits2 |> List.find (fun h -> h.Path = b)).Conflict)
+
+// --- T029 / Q-P13: a repeated question is an exact id match ---
+
+[<Fact>]
+let ``T029 Q-P13 the same question id twice is a repeat and a rephrased question is not`` () =
+    let r = tmp ()
+    let i = add r [ "--type"; "preference"; "--body"; "Tabs, not spaces." ]
+    let events () =
+        let es, _ = Journal.readAll (Runs.eventsPath (Runs.sessionDir r "s1"))
+        es |> List.filter (fun e -> e.Type = "recall_asked")
+    let ask q extra = recall r ([ "--before-ask"; q; "--session"; "s1" ] @ extra)
+    let _, o1, _ = ask "tabs or spaces" [ "--question-id"; "indent-style" ]
+    Assert.DoesNotContain("repeated question", o1)
+    let _, o2, _ = ask "tabs or spaces" [ "--question-id"; "indent-style" ]
+    Assert.Contains("repeated question", o2)
+    let _, o3, _ = ask "which indentation do we use" [] // another id: not detected
+    Assert.DoesNotContain("repeated question", o3)
+    let _, o4, _ = ask "which indentation do we use" [] // the same text, so the same hash id
+    Assert.Contains("repeated question", o4)
+    let _, o5, _ = ask "anything" [ "--question-id"; i ] // an entry with that id exists
+    Assert.Contains("repeated question", o5)
+    Assert.Equal<bool list>([ false; true; false; true; true ], events () |> List.map (fun e -> e.Payload["repeat"].GetValue<bool>()))
+
+// --- T048: the numbers in the report ---
+
+[<Fact>]
+let ``T048 runs report shows recall hits, repeated questions and stale entries from the event log`` () =
+    let es =
+        [ Memory.recallAskedEvent DateTime.UtcNow "q1" "k1" false true [ "m-1" ] [ "m-1" ]
+          Memory.recallAskedEvent DateTime.UtcNow "q1" "k1" true true [ "m-1" ] [ "m-1" ]
+          Memory.recallAskedEvent DateTime.UtcNow "q2" "k2" false false [] [] ]
+    let text = Report.render { Session = "s1"; Runs = []; Events = es; BriefLimit = 1500; HandoffLimit = 1200; StepOrder = Map.empty }
+    Assert.Contains("## Memory", text)
+    Assert.Contains("- recall before asking: 3 question(s), 2 with a hit", text)
+    Assert.Contains("- repeated questions (same question id): 1", text)
+    Assert.Contains("- stale (`check`) entries cited: 2", text)
+    Assert.DoesNotContain("## Memory", Report.render { Session = "s1"; Runs = []; Events = []; BriefLimit = 1500; HandoffLimit = 1200; StepOrder = Map.empty })
+
+[<Fact>]
+let ``T031 SC-002 trace on a fixture feature: an in-scope preference answers the question and no question repeats`` () =
+    let r = tmp ()
+    let pref = add r [ "--type"; "preference"; "--scope"; "feature"; "--scope-ref"; "042-export"; "--body"; "Export files use UTF-8 with a BOM." ]
+    let events () = fst (Journal.readAll (Runs.eventsPath (Runs.sessionDir r "s1"))) |> List.filter (fun e -> e.Type = "recall_asked")
+    let report () = Report.render { Session = "s1"; Runs = []; Events = events (); BriefLimit = 1500; HandoffLimit = 1200; StepOrder = Map.empty }
+    // the orchestrator recalls before asking: the entry is in scope and answers, so the human is not asked again
+    let c, o, _ = recall r [ "--before-ask"; "which encoding do export files use"; "--question-id"; "export-encoding"; "--session"; "s1"; "--feature"; "042-export" ]
+    Assert.Equal(0, c)
+    Assert.Contains(pref, o)
+    Assert.Contains("- repeated questions (same question id): 0", report ())
+    // the same question id again is what the trace flags
+    recall r [ "--before-ask"; "export encoding again"; "--question-id"; "export-encoding"; "--session"; "s1"; "--feature"; "042-export" ] |> ignore
+    Assert.Contains("- repeated questions (same question id): 1", report ())
+    // an entry of another feature does not answer it (scope rule), so that recall is a miss
+    let c2, o2, _ = recall r [ "--before-ask"; "which encoding do export files use"; "--session"; "s1"; "--feature"; "099-other" ]
+    Assert.Equal(0, c2)
+    Assert.DoesNotContain(pref, o2)

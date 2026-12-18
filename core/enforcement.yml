@@ -434,9 +434,10 @@ rules:
     rule: "The orchestrator recalls before asking the human, does not re-ask what an in-scope preference or decision answers, and cites the entry it relies on"
     source: "spec 016 FR-007, SC-002"
     enforcement: partial
-    gap: "the rule itself is an instruction (module text): no hook or command can see a question put to the human; the tool only records `recall_asked` (hash of the question, hit or miss, entry ids) when `recall --before-ask` runs, so a question asked without recall leaves no trace, and the repeat of a question is not counted (spec 016 Q-P13 is open)"
+    gap: "the rule itself is an instruction (module text): no hook or command can see a question put to the human; the tool only records `recall_asked` (hash of the question, question id, hit or miss, entry ids, repeat flag) when `recall --before-ask` runs, so a question asked without recall leaves no trace; a repeat is an exact question-id match (Q-P13, decided 2026-12-18), so a rephrased question is not detected and the report counts only what the orchestrator recorded"
     enforced_by:
-      - "agentic-tool recall --before-ask (writes recall_asked to the session events.jsonl)"
+      - "agentic-tool recall --before-ask (writes recall_asked to the session events.jsonl; prints and records a repeat of the same question id)"
+      - "agentic-tool runs <session> --report (## Memory: questions with a hit, repeated questions, stale entries cited)"
       - "core/skills/memory-recall/SKILL.md (instruction; module bound to requirements, design, planning, owner)"
   - id: prior-work-gate
     rule: "FR-017..FR-019: in short, fast and full the requirements brief lists possible prior work, the handoff judges every hit shown (prior_work[]: duplicate | extends | conflicts | unrelated, with a one-line reason), and a duplicate or conflicts verdict stops the lane at the prior-work gate before any spec is written; the gate passes only on the human's answer extend or proceed"
