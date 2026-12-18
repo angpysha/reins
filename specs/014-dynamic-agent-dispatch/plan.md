@@ -284,7 +284,7 @@ Overlay path: `packs/<pack>/workflows/overlays/<workflow-id>/<pack>-<name>.yml` 
   - slices read `CALLS` and `USAGE` edges together and state the name-based-resolution caveat; FR-061 (live confirmation) stays;
   - without the provider, F# and every other language get the `rg-words` fallback slice, labelled `provider: fallback`;
   - FR-062's "F# is covered by Serena only" is replaced by the measured statement.
-  The code-map part of this increment (items 3, 4, 5 and 9; Validation 7–10) is built first as **E1**. Items 2 and 6–8 (semantic evaluation, `work_kind`/diagnose, evidence refusals, review brief) are **E2**, later.
+  The code-map part of this increment (items 3, 4, 5 and 9; Validation 7–10) is built first as **E1**. Items 2 and 6–8 (semantic evaluation, `work_kind`/diagnose, evidence refusals, review brief) are **E2**. **Decided 2026-12-18 (owner)**: E2 is built now without the semantic layer: full evidence is required only for tasks with `work_kind: fix`, other tasks only cite the map; the semantic evaluation (item 2) is deferred.
 - **Exit**: A `fix` task on a fixture cannot close without complete evidence. The same brief carries a slice within budget on two hosts. A stale map is labelled in the slice and in `report.md`.
 - **Closes**: FR-051–FR-063, SC-015–SC-018.
 - **Validation**:

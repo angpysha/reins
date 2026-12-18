@@ -80,8 +80,8 @@ Planned as its own session, with no spec yet (owner, 2026-12-17): a new interfac
 - **Q2** The never-auto list of FR-015.
 - **Q3** The audit share of FR-016, and whether it decreases as agreement holds.
 - **Q4** Which role and tier run the predictor (no `predictor` role exists in `core/roles.yml`).
-- **Q5** Whether gates of `spike` and `micro` take part (they have no review gate and no owner).
-- **Q6** Whether a chat answer (gate word in the host chat) counts as `chat` source with the same weight as a CLI answer.
-- **Q7** Where decision records live so they survive across sessions and worktrees. `_code_agent/` is git-ignored and per checkout, and session worktrees are deleted after merge, so FR-003 as written loses the corpus. Option: the main checkout through git's common directory, as 016 Q-P5 does for memory.
+- **Q5** Whether gates of `spike` and `micro` take part (they have no review gate and no owner). **Decided 2026-12-18 (owner)**: yes, every human gate of every lane is recorded; automation is still enabled gate by gate.
+- **Q6** Whether a chat answer (gate word in the host chat) counts as `chat` source with the same weight as a CLI answer. **Decided 2026-12-18 (owner)**: same weight; each record keeps `source: chat|cli` so the two can be split later.
+- **Q7** Where decision records live so they survive across sessions and worktrees. `_code_agent/` is git-ignored and per checkout, and session worktrees are deleted after merge, so FR-003 as written loses the corpus. Option: the main checkout through git's common directory, as 016 Q-P5 does for memory. **Decided 2026-12-18 (owner)**: the main checkout through git's common directory, as 016 Q-P5 does for memory; never committed, shared by every worktree of the project.
 - **Q8** How sealed FR-008 can be on a chat host, where the orchestrator dispatches the predictor in the transcript the human reads. Likely `partial` with its gap stated, like 017 reviewer isolation (Q-R8).
 - **Q9** How an auto pass (FR-014) is attested, given that gate verdicts are attested and reports flag `verdict_unattested`, and how it is reconciled with 017 FR-008 ("resumes only on the human's verdict") and the human-only `prior-work answer` (016 Q-P11). For `prior_work` the answers are stop, extend or proceed, so the "agent approve, human reject" direction of FR-013 needs its own form there.
