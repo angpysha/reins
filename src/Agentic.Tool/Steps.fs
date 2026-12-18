@@ -1133,9 +1133,9 @@ and renderBriefWith
     // Spec 014 E2 (FR-051, FR-052): what a `fix` task must prove, or why the task is not treated as one.
     match jstr card "work_kind", cardIsDiagnose card with
     | Some "fix", true ->
-        line "- Work kind: fix, DIAGNOSE run: read and run code, change no tracked file; hand back outputs.evidence (symptom, reproduction, cause as file:line, mechanism, alternatives_ruled_out)"
+        line "- Work kind: fix, DIAGNOSE run: read and run code, change no tracked file; hand back the top-level evidence object (symptom, reproduction, cause as file:line, mechanism, ruled_out)"
     | Some "fix", false ->
-        line "- Work kind: fix. outputs.evidence is required: symptom, reproduction, cause (file:line), mechanism, alternatives_ruled_out, blast_radius{found_by: map|query|structural|fallback}, test{name} or no_test_reason; a citation to a missing file:line or a symbol absent from the code map is refused (skill: evidence)"
+        line "- Work kind: fix. The top-level evidence object is required: symptom, reproduction, cause (file:line), mechanism, ruled_out, blast_radius{found_by: map|query|structural|fallback}, test{ref} or {none_reason}; a citation to a missing file:line or a symbol absent from the code map is refused (module implement-evidence)"
     | Some k, _ -> line $"- Work kind: {k}. Cite the map or search you used; evidence is checked only when you cite file:line or a symbol"
     | None, _ ->
         match jstr card "work_kind_note" with
@@ -1594,6 +1594,8 @@ type RefusalNext =
     | Reissue of attempt: int * tier: string * escalated: bool
     /// Escalation used up (decision Q-B2): no further card; the last reasons.
     | HumanStop of reasons: string list
+    /// A step that started at `strong` reached `retry_cap` on refusals (spec 014 E2: evidence refusals): no further card.
+    | CapReached of reasons: string list
 
 /// The line after `step done`: a human stop first, then a finished engine run, then a re-issue, then the
 /// open cards of the batch, else the next `step next`.
@@ -1614,6 +1616,13 @@ let doneNextLine
                 " the refused evidence is in the run folder (handoff.json and handoff.rejected.N.json) for the human to read;"
             else ""
         $"next: stop and ask the human: step {key} was refused at tier simple and again at tier strong (last reasons: {last}); no further card is issued;{evidenceNote} a retry is theirs to run in a terminal: agentic-tool step next {session} --retry {key}"
+    | CapReached reasons ->
+        let last = String.Join("; ", reasons)
+        let evidenceNote =
+            if reasons |> List.exists Evidence.isEvidenceReason then
+                " the refused evidence is in the run folder (handoff.json and handoff.rejected.N.json) for the human to read;"
+            else ""
+        $"next: stop and ask the human: step {key} reached its retry cap (last reasons: {last}); no further card is issued;{evidenceNote} a retry is theirs to run in a terminal: agentic-tool step next {session} --retry {key}"
     | _ ->
     match terminalLine session engineStatus failedKey error with
     | Some line -> line
@@ -2337,7 +2346,7 @@ let private gitChanged (project: string) (baseline: JsonObject option) : Result<
 let evidenceOutcomeOf (project: string) (card: JsonObject) (parsed: JsonObject option) (resultField: string option) : Evidence.Outcome =
     let isDiagnose = cardIsDiagnose card
     if resultField = Some "done" && (jstr card "role" = Some "implement" || isDiagnose) then
-        let ev = parsed |> Option.bind (fun o -> jobj o "outputs") |> Option.bind (fun o -> jobj o "evidence")
+        let ev = parsed |> Option.bind Evidence.blockOf
         Evidence.check project (jstr card "work_kind") (if isDiagnose then Evidence.Diagnose else Evidence.Implement) ev
     else Evidence.noEvidence
 
@@ -2365,11 +2374,11 @@ let private event (ctx: Context) (t: string) (agent: string option) (fields: (st
 
 /// Tool statuses for one card (FR-068): `.agents/tools.status.json` while fresh, else a new check with the
 /// card's lane and role (written back). `need` always comes from the card's lane and role.
-let private toolChecks (ctx: Context) (role: string) : ToolCheck list =
+let private toolChecks (ctx: Context) (role: string) (workKind: string option) : ToolCheck list =
     let catalog = try PipelineHome.resolveTargetHome ctx.Project with _ -> ctx.Project
     let packs = Lanes.manifestPacks ctx.Project
     let reqs = Tools.load catalog packs ctx.Project
-    let tctx: Tools.Context = { Lane = ctx.LaneId; Role = Some role; WorkKind = None }
+    let tctx: Tools.Context = { Lane = ctx.LaneId; Role = Some role; WorkKind = workKind }
     let statusesOf (file: JsonObject) =
         match file["tools"] with
         | :? JsonArray as arr ->
@@ -2651,6 +2660,11 @@ let queryAvailability (catalog: string) (degraded: string list) : string =
     elif queryTools |> List.exists (fun id -> not (List.contains id degraded)) then "available"
     else "unavailable"
 
+/// The work kind of a card file as the tool gate sees it: the plan item, a marker in the task line, else the step's kind.
+let workKindOfStub (stepKind: string option) (stub: JsonObject) : string option =
+    let item = fanItem stub
+    fst (Evidence.resolveWorkKind (item |> Option.bind (fun i -> i.WorkKind)) (item |> Option.bind (fun i -> i.Title)) stepKind)
+
 let private prepareAgent
     (ctx: Context)
     (cf: CardFile)
@@ -2662,7 +2676,11 @@ let private prepareAgent
     let key = cf.Key
     let role = defaultArg (jstr cf.Card "role") ""
     let overrides = readOverrides ctx.SessionDir
-    let verdict = toolGate (Timing.time "card.toolChecks" (fun () -> toolChecks ctx role)) overrides
+    // Spec 014 E2: the tool gate sees the card's resolved work kind (plan item, task-line marker, step), so a `fix` task in
+    // the full and fast lanes needs the `query` tool (core/tools.yml rule on serena).
+    let gateKind =
+        workKindOfStub (match ctx.Workflow with Some wf -> (stepConfig wf (defaultArg (jstr cf.Card "step_id") key)).WorkKind | None -> None) cf.Card
+    let verdict = toolGate (Timing.time "card.toolChecks" (fun () -> toolChecks ctx role gateKind)) overrides
     if not verdict.Blocked.IsEmpty then
         Error(blockedMessage (Tools.currentOs ()) key role verdict.Blocked)
     else
@@ -4243,7 +4261,7 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
                 let log = if File.Exists(logPath) then Some(parseUsage (File.ReadAllText(logPath))) else None
                 let foundBy =
                     parsed
-                    |> Option.bind (fun o -> jobj o "evidence")
+                    |> Option.bind Evidence.blockOf
                     |> Option.bind (fun e -> jobj e "blast_radius")
                     |> Option.bind (fun b -> jstr b "found_by")
                 let rs, v = usageCheck kind run.Degraded log foundBy
@@ -4448,6 +4466,7 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
                     if r.State = Failed then resumeIfBatchDone project sdir runId now else Ok(false, engine)
                 let refusal =
                     if r.StoppedForHuman then HumanStop reasons
+                    elif r.State = Failed && reasons |> List.exists Evidence.isEvidenceReason then CapReached reasons
                     elif r.State = Rejected then Reissue(r.Attempt + 1, tierName r.Tier, r.Tier <> run.Tier)
                     else NoRefusal
                 match resumedAfter with

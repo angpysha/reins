@@ -3,7 +3,7 @@ module Agentic.Tool.ReviewPackage
 // Review package (spec 017 FR-002, FR-003; task T009): the only input of the reviewer.
 // Five parts: the base..head diff, the task, the evidence block of the implement handoff, the map slice, the test
 // results. A part that does not exist is stated as absent, never left out. The implementer's summary, brief and
-// reasoning are never read into the package: of the implement handoff only `outputs.evidence` and
+// reasoning are never read into the package: of the implement handoff only `evidence` (top-level or `outputs.evidence`) and
 // `outputs.map_slice` are taken.
 
 open System
@@ -71,7 +71,7 @@ let private runsOfTask (runs: Runs.Run list) (role: string) (task: string option
         | own -> own
     | None -> ofRole
 
-let private handoffOutput (project: string) (session: string) (role: string) (task: string option) (name: string) : string option =
+let private handoffOutputRun (project: string) (session: string) (role: string) (task: string option) (name: string) : (Runs.Run * string) option =
     let sd = Runs.sessionDir project session
     let runs, _ = Runs.listRuns sd
     runsOfTask runs role task
@@ -84,14 +84,22 @@ let private handoffOutput (project: string) (session: string) (role: string) (ta
             try
                 match JsonNode.Parse(File.ReadAllText p) with
                 | :? JsonObject as o ->
+                    // `evidence` is a top-level handoff field in the contract; `outputs.evidence` is read as well.
+                    let top = match o[name] with null -> None | n when name = "evidence" -> Some(jsonText n) | _ -> None
+                    match top with
+                    | Some t -> Some(r, t)
+                    | None ->
                     match o["outputs"] with
                     | :? JsonObject as out ->
                         match out[name] with
                         | null -> None
-                        | n -> Some(jsonText n)
+                        | n -> Some(r, jsonText n)
                     | _ -> None
                 | _ -> None
             with _ -> None)
+
+let private handoffOutput (project: string) (session: string) (role: string) (task: string option) (name: string) : string option =
+    handoffOutputRun project session role task name |> Option.map snd
 
 /// Test results already recorded in the session: for each closed `test` run, its result and artifact paths
 /// (paths only, no summary text).
@@ -169,11 +177,12 @@ let build (project: string) (session: string) (now: DateTime) (o: Options) : Res
                         match taskLine project o.Feature id with
                         | Some l -> l, $"{id}"
                         | None -> $"{id}: no line for this id was found in tasks.md of the feature", $"{id} (no tasks.md line)"
-                let evidence = handoffOutput project session "implement" taskId "evidence"
+                // The label comes from the run whose evidence is shown, never from another run of the task.
+                let evidenceRun = handoffOutputRun project session "implement" taskId "evidence"
+                let evidence = evidenceRun |> Option.map snd
                 let evidenceBasis =
-                    runsOfTask (fst (Runs.listRuns sd)) "implement" taskId
-                    |> List.rev
-                    |> List.tryPick (fun r ->
+                    evidenceRun
+                    |> Option.bind (fun (r, _) ->
                         match r.Extra["evidence_basis"] |> Option.ofObj |> Option.map (fun n -> n.ToString()) with
                         | Some b when b <> "map" ->
                             let note = match r.Extra["evidence_note"] |> Option.ofObj with Some n -> n.ToString() | None -> ""

@@ -123,7 +123,20 @@ let private wordIn (project: string) (file: string option) (name: string) : bool
     | Some f when File.Exists(Path.Combine(project, f)) -> inFile f
     | _ -> CodeMap.projectFiles project |> List.truncate 4000 |> List.exists inFile
 
-/// The refusals of one handoff's evidence. `evidence` is `outputs.evidence` (None when the handoff has none).
+/// The evidence block of a handoff: the top-level `evidence` of the contract (data-model.md), else `outputs.evidence`, the
+/// place the review package of spec 017 reads. The top-level block wins when both exist.
+let blockOf (handoff: JsonObject) : JsonObject option =
+    match handoff["evidence"] with
+    | :? JsonObject as e -> Some e
+    | _ ->
+        match handoff["outputs"] with
+        | :? JsonObject as out ->
+            match out["evidence"] with
+            | :? JsonObject as e -> Some e
+            | _ -> None
+        | _ -> None
+
+/// The refusals of one handoff's evidence. `evidence` comes from `blockOf` (None when the handoff has none).
 let check (project: string) (workKind: string option) (mode: Mode) (evidence: JsonObject option) : Outcome =
     let isFix = (workKind = Some "fix")
     let reasons = ResizeArray<string>()
@@ -137,24 +150,29 @@ let check (project: string) (workKind: string option) (mode: Mode) (evidence: Js
         if isFix then
             for f in [ "symptom"; "reproduction"; "mechanism" ] do
                 if text e f = "" then missing f
-            if items e "alternatives_ruled_out" |> List.isEmpty then missing "alternatives_ruled_out"
+            if (items e "alternatives_ruled_out" @ items e "ruled_out") |> List.isEmpty then missing "alternatives_ruled_out"
             if mode = Implement then
                 let by = obj e "blast_radius" |> Option.map (fun b -> text b "found_by") |> Option.defaultValue ""
                 if by = "" then missing "blast_radius.found_by"
                 elif not (List.contains by [ "map"; "query"; "structural"; "fallback" ]) then
                     reasons.Add $"bad_field: evidence.blast_radius.found_by is '{by}', one of map | query | structural | fallback"
-                let hasTest = (obj e "test" |> Option.exists (fun t -> text t "name" <> "")) || text e "no_test_reason" <> ""
-                if not hasTest then missing "test (name, or no_test_reason)"
+                // data-model: test {before_fail, after_pass, ref} or {none_reason}; also {name} and a top-level no_test_reason.
+                let hasTest =
+                    obj e "test" |> Option.exists (fun t -> text t "name" <> "" || text t "ref" <> "" || text t "none_reason" <> "")
+                    || text e "no_test_reason" <> ""
+                if not hasTest then missing "test"
         // The cause: a root cause cited as file:line, required for `fix`.
-        let causeNode = e["cause"] |> Option.ofObj
         let cites = ResizeArray<Cite>()
         let addCite (label: string) (n: JsonNode) =
             match parseCite n with
             | Ok c -> cites.Add c
             | Error raw -> reasons.Add $"bad_citation: {label} '{raw}' is not file:line"
-        match causeNode with
-        | Some n -> addCite "evidence.cause" n
-        | None -> if isFix then reasons.Add "missing_field: evidence.cause (a root cause as file:line)"
+        // data-model: `cause[]` is a list of {file, line, symbol?}; one citation (a string or an object) is accepted too.
+        match e["cause"] with
+        | :? JsonArray as a when a.Count > 0 -> for n in a do (if not (isNull n) then addCite "evidence.cause" n)
+        | :? JsonArray -> if isFix then reasons.Add "missing_field: evidence.cause (a root cause as file:line)"
+        | null -> if isFix then reasons.Add "missing_field: evidence.cause (a root cause as file:line)"
+        | n -> addCite "evidence.cause" n
         for n in items e "citations" do addCite "evidence.citations item" n
         let named =
             items e "symbols"

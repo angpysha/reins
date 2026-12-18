@@ -337,6 +337,11 @@ let typedOutputReasonsWith (escapes: string -> bool) (name: string) (t: OutputTy
                               | Some t when t.Length > maxTaskTitleChars ->
                                   yield bad (sprintf "%s title is %d chars > %d" label t.Length maxTaskTitleChars)
                               | Some _ -> ()
+                              // Spec 014 E2: an optional `work_kind` must be one of the four kinds (a bad one is refused, not guessed).
+                              match nonBlankString o["work_kind"] with
+                              | Some k when not (List.contains (k.Trim().ToLowerInvariant()) Evidence.workKinds) ->
+                                  yield bad (sprintf "%s work_kind must be one of %s" label (String.Join(" | ", Evidence.workKinds)))
+                              | _ -> ()
                               match stringList o["files"] with
                               | Some(_ :: _ as files) ->
                                   for f in files do

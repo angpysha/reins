@@ -30,4 +30,4 @@ Put `outputs.reuse_check` in the handoff, one item for your task:
 
 ## Evidence (spec 014 E2)
 
-If the card says `Work kind: fix`, `outputs.evidence` is required, and a citation of a missing file:line or of a symbol that is not in the code map is refused. Load the module `implement-evidence` for the block and the rules. A card with no kind is treated as not `fix`.
+If the card says `Work kind: fix`, the top-level `evidence` object is required, and a citation of a missing file:line or of a symbol that is not in the code map is refused. Load the module `implement-evidence` for the block and the rules. A card with no kind is treated as not `fix`.

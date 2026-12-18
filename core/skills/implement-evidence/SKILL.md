@@ -4,7 +4,7 @@ description: "Evidence block of an implement or diagnose handoff (spec 014 FR-05
 applies_to: [implement]
 ---
 
-# Evidence (`outputs.evidence`)
+# Evidence (`evidence` in the handoff)
 
 The card's `Work kind` line says how much proof the handoff needs:
 
@@ -16,23 +16,24 @@ The card's `Work kind` line says how much proof the handoff needs:
 
 Diagnose before you patch. A card marked `DIAGNOSE run` is read-and-run only: change **no tracked file**; `step done` refuses the run if one differs. Put the diagnosis in the handoff. The implement run that follows reuses and extends it.
 
+The block is the top-level `evidence` object of the handoff (data-model.md; `outputs.evidence` is read too, and the top-level one wins):
+
 ```json
-"outputs": {
-  "evidence": {
-    "symptom": "what the user or test sees",
-    "reproduction": "the command or steps that show it, and what they print",
-    "cause": "src/Core.fs:2",
-    "symbols": ["resolvePlaced"],
-    "mechanism": "why that code produces the symptom",
-    "alternatives_ruled_out": ["what else it could be, and how you excluded it"],
-    "blast_radius": { "found_by": "query | structural | map | fallback", "callers": ["src/Use.fs:2"] },
-    "test": { "name": "Core.zero", "failed_before": true, "passes_after": true },
-    "citations": ["src/Use.fs:2"]
-  }
+"evidence": {
+  "symptom": "what the user or test sees",
+  "reproduction": "the command or steps that show it, and what they print",
+  "cause": [ { "file": "src/Core.fs", "line": 2, "symbol": "resolvePlaced" } ],
+  "mechanism": "why that code produces the symptom",
+  "ruled_out": ["what else it could be, and how you excluded it"],
+  "blast_radius": { "items": ["src/Use.fs:2"], "found_by": "query | structural | map | fallback" },
+  "test": { "before_fail": true, "after_pass": true, "ref": "Core.zero" },
+  "citations": ["src/Use.fs:2"]
 }
 ```
 
-- `cause` is `file:line` (or `{file, line, symbol}`), a project-relative path to code that exists now. A diagnose run needs symptom, reproduction, cause, mechanism and alternatives; the implement run adds `blast_radius.found_by` and a `test` (or `no_test_reason: "why no test is possible"`).
+`cause` may also be one `"file:line"` string; `alternatives_ruled_out` is accepted for `ruled_out`; `test` may be `{ "none_reason": "why no test is possible" }`.
+
+- Each `cause` item is `file:line` or `{file, line, symbol}`: a project-relative path to code that exists now. A diagnose run needs symptom, reproduction, cause, mechanism and `ruled_out`; the implement run adds `blast_radius.found_by` and a `test` (`ref`, or `none_reason`). `reproduction` is an E2 addition to the data-model list: how to see the symptom before the fix.
 - `step done` refuses: a missing field, a cited file or line that does not exist, and a symbol that is absent from the code map. A refusal counts as an attempt. At the cap the run goes to the human with your refused evidence; nothing more is dispatched.
 - A symbol you are adding in this change is not in the map: cite the existing code as `file:line`, not the new name.
 

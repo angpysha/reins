@@ -547,7 +547,7 @@ rules:
     enforced_by:
       - "agentic-tool step done (diagnose_changed_tracked_file)"
   - id: fix-evidence-complete
-    rule: "FR-052, FR-053, SC-015: a done handoff of a `fix` implement or diagnose card carries `outputs.evidence` with symptom, reproduction, cause as file:line, mechanism, alternatives ruled out (and for implement: blast radius with how it was found, a test or the reason there is none); a missing field is refused and counts as an attempt"
+    rule: "FR-052, FR-053, SC-015: a done handoff of a `fix` implement or diagnose card carries the top-level `evidence` with symptom, reproduction, cause as file:line, mechanism, alternatives ruled out (and for implement: blast radius with how it was found, a test or the reason there is none); a missing field is refused and counts as an attempt"
     source: "spec 014 FR-052, FR-053, plan E Validation 1"
     enforcement: partial
     gap: "checks that the fields exist and cite real places, not that the diagnosis is true (FR-056); the shallow-fix signal list (assertion removed, test skipped, exception swallowed, warning suppressed, only tests changed; Validation 3) is not built; the `step done` path needs a Spec Kit engine run and was tested through its pure check, not end to end"
@@ -564,14 +564,15 @@ rules:
   - id: evidence-refusal-cap
     rule: "FR-055, Validation 5: evidence refusals count as attempts; at the cap the run is stopped for the human, the refused evidence stays in the run folder (handoff.json, handoff.rejected.N.json) and no further card is issued"
     source: "spec 014 FR-055, plan E Validation 5"
-    enforcement: full
+    enforcement: partial
+    gap: "the cap itself is the B escalation rule (Runs.refuse, tested for a simple and a strong start); step done after the cap was tested through its parts (the refusal reasons and the next: line), not through a live engine run"
     enforced_by:
       - "agentic-tool step done (Runs.refuse and the human-stop line name the refused evidence)"
   - id: evidence-basis-labelled
     rule: "Validation 9 (second half): evidence checked against fallback search or a stale map is labelled in the run record (evidence_basis), in `runs --report` (section Evidence) and in the review package"
     source: "spec 014 SC-018, plan E Validation 9"
     enforcement: partial
-    gap: "the label says how the citations were checked, not whether the agent's own searches were degraded; the agent's claim in blast_radius.found_by is trusted unless the host's usage log disagrees (FR-070)"
+    gap: "the label says how the citations were checked, not whether the agent's own searches were degraded; blast_radius.found_by is cross-checked only where the host gives a usage log (FR-070), else recorded unverified"
     enforced_by:
       - "agentic-tool step done (evidence_basis, evidence_note in the run record)"
       - "agentic-tool runs --report (section Evidence)"
@@ -582,4 +583,4 @@ rules:
     enforcement: partial
     gap: "the reviewer's own chat can still read the handoff file in the repository (see reviewer-package-only); independent confirmation of the mechanism is the reviewer's instruction, not a check"
     enforced_by:
-      - "agentic-tool review open (ReviewPackage: reads only outputs.evidence and outputs.map_slice of the reviewed task's implement run)"
+      - "agentic-tool review open (ReviewPackage: reads only evidence (top-level or outputs.evidence) and outputs.map_slice of the reviewed task's implement run)"

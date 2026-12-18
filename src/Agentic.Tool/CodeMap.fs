@@ -1074,7 +1074,7 @@ let lookupSymbol (project: string) (cfg: Config) (cited: string) : SymbolLookup 
             | Error why -> NoMap why
             | Ok p ->
                 let q =
-                    $"MATCH (n:Function|Method|Class|Interface|Type|Struct|Enum|Module) WHERE n.name = {lit name} RETURN n.name AS name, labels(n) AS kind, n.file_path AS file, n.start_line AS line LIMIT 50"
+                    $"MATCH (n) WHERE n.name = {lit name} RETURN n.name AS name, labels(n) AS kind, n.file_path AS file, n.start_line AS line LIMIT 50"
                 match cypher p stamp.ProjectName q with
                 | Error why -> NoMap why
                 | Ok rows ->

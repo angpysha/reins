@@ -119,7 +119,7 @@ steps:
     on_reject: abort
     verdict_input: plan_verdict
 
-  # Handoff outputs: parallel_tasks (list of {id, title, files[]}; [] when nothing to parallelise).
+  # Handoff outputs: parallel_tasks (list of {id, title, files[], work_kind?: feature | fix | refactor | docs}; [] when nothing to parallelise).
   - id: tasks
     type: agent
     command: speckit.tasks

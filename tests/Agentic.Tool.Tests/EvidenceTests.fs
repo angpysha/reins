@@ -152,7 +152,7 @@ let ``fix: no alternatives, no blast radius method and no test are each refused`
         let o = Evidence.check dir (Some "fix") Evidence.Implement (Some e)
         Assert.Contains("missing_field: evidence.alternatives_ruled_out", o.Reasons)
         Assert.Contains("missing_field: evidence.blast_radius.found_by", o.Reasons)
-        Assert.Contains(o.Reasons, fun r -> r.StartsWith "missing_field: evidence.test")
+        Assert.Contains("missing_field: evidence.test", o.Reasons)
         // a recorded reason why no test is possible is accepted
         let e2 = (fixEvidence good "").Value
         e2.Remove "test" |> ignore
@@ -269,34 +269,57 @@ let private newRun: Runs.NewRun =
       Tier = Escalation.Strong
       Model = None }
 
-[<Fact>]
-let ``refusals up to the cap stop the run for the human and the human line names the refused evidence`` () =
+/// Refuses a dispatched run until it is failed; returns the run and every event the refusals wrote.
+let private refuseToCap (session: string) (tier: Escalation.Tier) (reasons: string list) =
     let now = DateTime(2026, 12, 18, 10, 0, 0, DateTimeKind.Utc)
-    let reasons = [ "missing_field: evidence.reproduction" ]
-    let session = Path.Combine(Path.GetTempPath(), "agentic-e2-run-" + Guid.NewGuid().ToString("N"))
-    Directory.CreateDirectory session |> ignore
-    try
-        let opened = match Runs.openRun session now newRun with Ok x -> x | Error e -> failwith e
-        let mutable r = match Runs.dispatch now opened with Ok(x, _) -> x | Error e -> failwith e
-        let mutable steps = 0
-        while r.State <> RunState.Failed && steps < 10 do
-            match Runs.refuse now 2 1 reasons r with
-            | Ok(next, _) ->
-                r <- next
-                steps <- steps + 1
-                if r.State = RunState.Rejected then r <- (match Runs.dispatch now r with Ok(x, _) -> x | Error e -> failwith e)
-            | Error e -> failwith e
+    let opened = match Runs.openRun session now { newRun with Tier = tier } with Ok x -> x | Error e -> failwith e
+    let mutable r = match Runs.dispatch now opened with Ok(x, _) -> x | Error e -> failwith e
+    let events = ResizeArray<Journal.JournalEvent>()
+    let mutable steps = 0
+    while r.State <> RunState.Failed && steps < 10 do
+        match Runs.refuse now 2 1 reasons r with
+        | Ok(next, evs) ->
+            events.AddRange evs
+            r <- next
+            steps <- steps + 1
+            if r.State = RunState.Rejected then r <- (match Runs.dispatch now r with Ok(x, _) -> x | Error e -> failwith e)
+        | Error e -> failwith e
+    r, List.ofSeq events
+
+let private withTempDir (prefix: string) (f: string -> unit) =
+    let dir = Path.Combine(Path.GetTempPath(), prefix + Guid.NewGuid().ToString("N"))
+    Directory.CreateDirectory dir |> ignore
+    try f dir finally deleteTree dir
+
+[<Fact>]
+let ``refusals up to the cap stop the run for the human (simple start) and the line names the refused evidence`` () =
+    withTempDir "agentic-e2-cap-" (fun session ->
+        let reasons = [ "missing_field: evidence.reproduction" ]
+        let r, events = refuseToCap session Escalation.Simple reasons
         Assert.Equal(RunState.Failed, r.State)
-        Assert.True(r.Error.IsSome)
+        Assert.True(r.StoppedForHuman)
+        Assert.Contains(events, fun e -> e.Type = "human_stop")
         Assert.Contains("missing_field: evidence.reproduction", r.Error.Value)
         let line = Steps.doneNextLine "s1" "impl" (Steps.HumanStop reasons) [] "failed" (Some "impl") "boom"
         Assert.Contains("no further card is issued", line)
         Assert.Contains("the refused evidence is in the run folder", line)
         // a refusal that is not about evidence keeps the original line
         let plain = Steps.doneNextLine "s1" "impl" (Steps.HumanStop [ "missing_field: summary" ]) [] "failed" (Some "impl") "boom"
-        Assert.DoesNotContain("refused evidence", plain)
-    finally
-        deleteTree session
+        Assert.DoesNotContain("refused evidence", plain))
+
+[<Fact>]
+let ``refusals up to the retry cap of a strong start fail the run and the line stops for the human`` () =
+    withTempDir "agentic-e2-cap2-" (fun session ->
+        let reasons = [ "bad_citation: src/Gone.fs:1 (file not found)" ]
+        let r, events = refuseToCap session Escalation.Strong reasons
+        Assert.Equal(RunState.Failed, r.State)
+        Assert.False(r.StoppedForHuman)
+        Assert.Contains(events, fun e -> e.Type = "run_failed")
+        let line = Steps.doneNextLine "s1" "impl" (Steps.CapReached reasons) [] "failed" (Some "impl") "boom"
+        Assert.Contains("reached its retry cap", line)
+        Assert.Contains("no further card is issued", line)
+        Assert.Contains("the refused evidence is in the run folder", line)
+        Assert.Contains("bad_citation: src/Gone.fs:1", line))
 
 [<Fact>]
 let ``the report names every run whose evidence relies on fallback or a stale map`` () =
@@ -363,3 +386,48 @@ let ``evidence is checked only for a done handoff of an implement or diagnose ca
         e.Remove "test" |> ignore
         e.Remove "blast_radius" |> ignore
         Assert.Empty((Steps.evidenceOutcomeOf dir diag (handoffWith (Some(e.ToJsonString()))) (Some "done")).Reasons))
+
+[<Fact>]
+let ``a blast radius method that is not one of the four is refused`` () =
+    withProject "{}" (fun dir ->
+        let e = (fixEvidence good "").Value
+        e["blast_radius"] <- JsonNode.Parse("""{"found_by":"guessing","items":["src/Use.fs:2"]}""")
+        let o = Evidence.check dir (Some "fix") Evidence.Implement (Some e)
+        Assert.Equal<string list>([ "bad_field: evidence.blast_radius.found_by is 'guessing', one of map | query | structural | fallback" ], o.Reasons))
+
+[<Fact>]
+let ``the block is read from the top-level evidence of the contract, else from outputs.evidence, with the data-model names`` () =
+    withProject "{}" (fun dir ->
+        let dm =
+            obj """{"result":"done","evidence":{"symptom":"s","reproduction":"r","cause":[{"file":"src/Core.fs","line":2,"symbol":"resolvePlaced"}],
+                    "mechanism":"m","ruled_out":["x"],"blast_radius":{"items":["src/Use.fs:2"],"found_by":"structural"},
+                    "test":{"before_fail":true,"after_pass":true,"ref":"Core.zero"}}}"""
+        let card = obj """{"role":"implement","work_kind":"fix"}"""
+        Assert.Empty((Steps.evidenceOutcomeOf dir card (Some dm) (Some "done")).Reasons)
+        Assert.True((Evidence.blockOf dm).IsSome)
+        let viaOutputs = obj """{"result":"done","outputs":{"evidence":{"symptom":"s"}}}"""
+        Assert.True((Evidence.blockOf viaOutputs).IsSome)
+        Assert.Equal(None, Evidence.blockOf (obj """{"result":"done"}"""))
+        // the none_reason form of the test field
+        let noTest = obj """{"result":"done","evidence":{"symptom":"s","reproduction":"r","cause":[{"file":"src/Core.fs","line":2}],"mechanism":"m","ruled_out":["x"],"blast_radius":{"found_by":"map"},"test":{"none_reason":"needs hardware"}}}"""
+        Assert.Empty((Steps.evidenceOutcomeOf dir card (Some noTest) (Some "done")).Reasons))
+
+[<Fact>]
+let ``the tool gate sees the work kind of the plan item, so a fix task needs the query tool`` () =
+    let stub = obj """{"role":"implement","inside_fan_out":true,"item":{"id":"T1","title":"Repair it","work_kind":"fix"}}"""
+    Assert.Equal(Some "fix", Steps.workKindOfStub None stub)
+    Assert.Equal(None, Steps.workKindOfStub None (obj """{"role":"implement","inside_fan_out":true,"item":{"id":"T1","title":"Add it"}}"""))
+    let reqs = Tools.load (AppContext.BaseDirectory) [] (Path.GetTempPath())
+    let serena = reqs.Tools |> List.find (fun t -> t.Id = "serena")
+    let need kind = Tools.needFor { Lane = Some "fast"; Role = Some "implement"; WorkKind = kind } serena
+    Assert.Equal(Tools.Required, need (Some "fix"))
+    Assert.NotEqual(Tools.Required, need None)
+
+[<Fact>]
+let ``a plan item may carry work_kind, a value outside the four kinds is refused`` () =
+    let reasons (json: string) = HandoffRules.typedOutputReasons "parallel_tasks" HandoffRules.TaskList true (JsonNode.Parse json)
+    Assert.Empty(reasons """[{"id":"T1","title":"Repair","files":["src/Core.fs"],"work_kind":"fix"}]""")
+    Assert.Empty(reasons """[{"id":"T1","title":"Repair","files":["src/Core.fs"]}]""")
+    let bad = reasons """[{"id":"T1","title":"Repair","files":["src/Core.fs"],"work_kind":"bugfix"}]"""
+    Assert.Single bad |> ignore
+    Assert.Contains("work_kind must be one of feature | fix | refactor | docs", bad[0])
