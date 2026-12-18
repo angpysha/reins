@@ -200,6 +200,17 @@ let assessmentProblems (gate: string) (scenarioIds: string list) (isFinal: bool)
                 | :? JsonArray as arr when arr |> Seq.forall (fun (n: JsonNode | null) -> n :? JsonValue) -> ()
                 | _ -> add $"drift.{k} must be an array of strings (empty when there is none)"
         | _ -> add "drift must be {asked_but_absent: [...], present_but_not_asked: [...]} (scope drift in both directions)"
+        // FR-020 (T028): a change the owner wants is a finding for the human, never an edit. Optional rows {file, claim, suggestion}.
+        match a["wanted_changes"] with
+        | null -> ()
+        | :? JsonArray as arr ->
+            for n in arr do
+                match n with
+                | :? JsonObject as w ->
+                    if str w "file" = "" then add "wanted_changes: each item needs file (the file the owner wants changed)"
+                    if oneLineText (str w "claim") = "" then add "wanted_changes: each item needs claim (what is wrong or missing)"
+                | _ -> add "wanted_changes must be an array of {file, claim, suggestion}"
+        | _ -> add "wanted_changes must be an array of {file, claim, suggestion}"
         if isFinal then
             match a["verdict_read"] with
             | :? JsonObject as v ->
@@ -247,6 +258,28 @@ let storeAssessment (project: string) (session: string) (gate: string) (runKey: 
     writeJson path o
     rel project path
 
+/// Spec 017 FR-021 (T035): the `owner_assessment_stored` event written when an assessment is accepted. It carries the
+/// scenario ids marked `not met` and the dossier's open unknowns at that time, for the metrics of the run report.
+let assessmentStoredEvent (project: string) (featureDir: string) (gate: string) (runKey: string) (a: JsonNode) (now: DateTime) : Journal.JournalEvent =
+    let notMet =
+        match a with
+        | :? JsonObject as o ->
+            match o["scenarios"] with
+            | :? JsonArray as rows ->
+                [ for n in rows do
+                      match n with
+                      | :? JsonObject as x when str x "status" = "not met" -> yield str x "id"
+                      | _ -> () ]
+            | _ -> []
+        | _ -> []
+    let unknowns = match Dossier.evaluateIn project featureDir with | Ok r -> r.Unknowns | Error _ -> []
+    let p = JsonObject()
+    p["gate"] <- JsonValue.Create gate
+    p["run"] <- JsonValue.Create runKey
+    p["not_met"] <- JsonValue.Create(String.Join(", ", notMet))
+    p["unknowns"] <- JsonValue.Create(String.Join(", ", unknowns))
+    { At = Runs.utcStamp now; Type = "owner_assessment_stored"; Agent = None; Payload = p }
+
 // ---------------------------------------------------------------------------
 // Reading the latest assessment of a gate (Q-R12)
 // ---------------------------------------------------------------------------
@@ -261,6 +294,8 @@ type Stored =
       Unverifiable: int
       Absent: string list
       Extra: string list
+      /// FR-020: changes the owner wants, as `file: claim` lines for the human (the owner edits nothing itself).
+      Wanted: string list
       Verdict: (int * string) option }
 
 let private strList (n: JsonNode | null) : string list =
@@ -298,6 +333,18 @@ let private storedOf (project: string) (path: string) : Stored option =
               Unverifiable = count "not verifiable yet"
               Absent = strList drift["asked_but_absent"]
               Extra = strList drift["present_but_not_asked"]
+              Wanted =
+                match a["wanted_changes"] with
+                | :? JsonArray as w ->
+                    [ for n in w do
+                          match n with
+                          | :? JsonObject as x ->
+                              let sug = oneLineText (str x "suggestion")
+                              let file = str x "file"
+                              let claim = oneLineText (str x "claim")
+                              yield $"{file}: {claim}" + (if sug = "" then "" else $" (suggested: {sug})")
+                          | _ -> () ]
+                | _ -> []
               Verdict = verdict }
     | _ -> None
 
@@ -430,6 +477,7 @@ let private ownerLines (a: Stored) : string list =
       $"met {a.Met}; not met {a.NotMet.Length}{notMetText}; not verifiable yet {a.Unverifiable}"
       "asked but absent: " + listOrNone a.Absent
       "present but not asked: " + listOrNone a.Extra ]
+    @ (if a.Wanted.IsEmpty then [] else [ "changes the owner wants (findings for you; it edits nothing): " + String.Join("; ", a.Wanted) ])
 
 /// The owner's and the reviewer's positions as recommendations. `readsVerdict`: the final gate, which also reads the
 /// verdict file. Empty when there is no assessment yet. When the two differ (the owner has a `not met` and the reviewer

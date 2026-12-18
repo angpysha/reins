@@ -383,6 +383,75 @@ let codeIntelSection (runs: Runs.Run list) : string list =
             | _ -> None)
     if rows.IsEmpty then [] else [ yield "## Code intelligence"; yield ""; yield! rows; yield "" ]
 
+/// Spec 017 FR-021 (T035): the five review metrics, counted from the session events.
+type ReviewMetrics =
+    { KnowledgeCheckRefusals: int
+      UnknownsFound: int
+      QuestionsAsked: int
+      ScenariosNotMet: int
+      HumanOverrides: int }
+
+let private idsOf (text: string) : string list =
+    text.Split([| ','; ' ' |], StringSplitOptions.RemoveEmptyEntries) |> Array.toList
+
+/// Pure. Knowledge-check refusals: refused handoffs with an `owner_check_refused` reason. Unknowns found: distinct ids
+/// open in a refusal (`open_unknown:`), in a stored assessment's dossier, or accepted as unknown. Questions asked of the
+/// human: `recall_asked` events (a question asked after `recall`, 016 FR-007). Scenarios `not met`: distinct ids in
+/// the latest stored assessment of each gate. Human overrides: a failed tool skipped (`check_overridden`), an unknown
+/// accepted, an approve reason over a `not met`, protected changes accepted.
+let reviewMetrics (events: JournalEvent list) : ReviewMetrics =
+    let reasonsOf (e: JournalEvent) =
+        match e.Payload["reasons"] with
+        | :? JsonArray as a -> [ for n in a do match nodeText n with | Some t -> yield t | None -> () ]
+        | _ -> []
+    let rejected = events |> List.filter (fun e -> e.Type = "handoff_rejected")
+    let refusals =
+        rejected |> List.filter (fun e -> reasonsOf e |> List.exists (fun r -> r.StartsWith("owner_check_refused", StringComparison.Ordinal)))
+    let openInRefusals =
+        rejected
+        |> List.collect reasonsOf
+        |> List.collect (fun r ->
+            let tag = "open_unknown:"
+            let i = r.IndexOf(tag, StringComparison.Ordinal)
+            if r.StartsWith("owner_check_refused", StringComparison.Ordinal) && i >= 0 then
+                let rest = r.Substring(i + tag.Length)
+                let cut = rest.IndexOfAny([| ';'; '(' |])
+                idsOf (if cut >= 0 then rest.Substring(0, cut) else rest)
+            else [])
+    let stored = events |> List.filter (fun e -> e.Type = "owner_assessment_stored")
+    let accepted = events |> List.filter (fun e -> e.Type = "unknown_accepted") |> List.choose (fun e -> payloadText e "id")
+    let fromStored = stored |> List.collect (fun e -> payloadText e "unknowns" |> Option.map idsOf |> Option.defaultValue [])
+    let unknowns = openInRefusals @ fromStored @ accepted |> List.distinct
+    let latestPerGate =
+        stored
+        |> List.groupBy (fun e -> payloadText e "gate" |> Option.defaultValue "")
+        |> List.map (fun (_, es) -> es |> List.sortWith (fun a b -> String.CompareOrdinal(a.At, b.At)) |> List.last)
+    let notMet =
+        latestPerGate
+        |> List.collect (fun e -> payloadText e "not_met" |> Option.map idsOf |> Option.defaultValue [] |> List.map (fun id -> (payloadText e "gate" |> Option.defaultValue "") + "/" + id))
+        |> List.distinct
+    let overrides =
+        events |> List.filter (fun e -> List.contains e.Type [ "check_overridden"; "unknown_accepted"; "approve_reason_recorded"; "protected_changes_accepted" ])
+    { KnowledgeCheckRefusals = refusals.Length
+      UnknownsFound = unknowns.Length
+      QuestionsAsked = events |> List.filter (fun e -> e.Type = "recall_asked") |> List.length
+      ScenariosNotMet = notMet.Length
+      HumanOverrides = overrides.Length }
+
+/// "## Review metrics": shown only when at least one count is above zero.
+let reviewMetricsSection (events: JournalEvent list) : string list =
+    let m = reviewMetrics events
+    if m.KnowledgeCheckRefusals + m.UnknownsFound + m.QuestionsAsked + m.ScenariosNotMet + m.HumanOverrides = 0 then []
+    else
+        [ "## Review metrics"
+          ""
+          $"- Knowledge-check refusals: {m.KnowledgeCheckRefusals}"
+          $"- Unknowns found: {m.UnknownsFound}"
+          $"- Questions asked of the human: {m.QuestionsAsked}"
+          $"- Scenarios not met: {m.ScenariosNotMet}"
+          $"- Human overrides: {m.HumanOverrides}"
+          "" ]
+
 /// The whole report. Pure: the same input gives the same text, "\n" line ends, one trailing newline.
 let render (i: ReportInput) : string =
     let runs = orderRuns i.StepOrder i.Runs
@@ -411,7 +480,11 @@ let render (i: ReportInput) : string =
           let intel = codeIntelSection runs
           if not intel.IsEmpty then
               yield ""
-              yield! intel ]
+              yield! intel
+          let metrics = reviewMetricsSection i.Events
+          if not metrics.IsEmpty then
+              yield ""
+              yield! metrics ]
     String.Join("\n", lines) + "\n"
 
 // ---------------------------------------------------------------------------

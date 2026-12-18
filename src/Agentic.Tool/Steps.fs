@@ -4298,13 +4298,16 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
                 // T045: tracker status must match the result; a mismatch is recorded, never a failure.
                 let mirrored, mirrorEvents = Runs.mirrorTracker tracker project now (Some "done") checkedRun
                 writeHandoff handoffPath o
+                let mutable assessmentEvents: Journal.JournalEvent list = []
                 // Spec 017 FR-024 (T026): the accepted assessment is stored per gate with the run records, by the tool.
                 match jstr card "owner_gate", jobj o "outputs" |> Option.bind (fun x -> x["assessment"] |> Option.ofObj), Dossier.featureDirOf project with
                 | Some gate, Some assessment, Ok dir when jstr card "role" = Some Roles.ownerRole ->
                     Owner.storeAssessment project opts.Session gate key dir assessment now |> ignore
+                    // Spec 017 FR-021 (T035): the metrics of the run report read this event, not the assessment files.
+                    assessmentEvents <- [ Owner.assessmentStoredEvent project dir gate key assessment now ]
                 | _ -> ()
                 Runs.writeRun sdir mirrored
-                Runs.appendEvents sdir (events @ warnings @ mirrorEvents)
+                Runs.appendEvents sdir (events @ warnings @ mirrorEvents @ assessmentEvents)
                 // Spec 016 FR-003, T021: only an accepted handoff writes entries (idempotent by run key and item index) and is indexed once.
                 let memoryLine =
                     let cap =

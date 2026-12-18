@@ -271,7 +271,7 @@ let private stateVarRx = rx """([$%]\{?(env:)?AGENTIC_PIPELINE_HOME)|(\.agentic[
 /// P1/P4: commands only the human runs while an agent-step session is in progress: they accept files agents wrote
 /// (`--retry` takes the baselines again) or write the installation (the tool's own writes count as the tool's).
 let private humanOnlyRx =
-    rx """(^|[\s;&|()`'"=])([^\s;&|()`'"]*[/\\])?agentic-tool(\.exe)?['"]?\s+((apply|update|install|sync)(\s|$|[;&|)])|step\s+override\b|step\s+close\b|workspace\s+confirm\b|owner\s+(accept-unknown|approve-reason)\b|skills\s+(add|bind|remove|update)\b|step\s+next\b[^;&|]*\s--(retry|accept-protected)\b)"""
+    rx """(^|[\s;&|()`'"=])([^\s;&|()`'"]*[/\\])?agentic-tool(\.exe)?['"]?\s+((apply|update|install|sync)(\s|$|[;&|)])|step\s+override\b|step\s+close\b|workspace\s+confirm\b|owner\s+(accept-unknown|approve-reason)\b|review\s+triage\b|skills\s+(add|bind|remove|update)\b|step\s+next\b[^;&|]*\s--(retry|accept-protected)\b)"""
 
 /// U10: commands whose quoted arguments are text, not commands.
 let private grepLike = set [ "grep"; "egrep"; "fgrep"; "rg"; "ag"; "pgrep" ]
@@ -384,7 +384,7 @@ let bashGuardHit (stateSpellings: string list) (command: string) : string option
     elif claudePrintRx.IsMatch c then
         Some "it starts a headless Claude Code session (claude -p), whose prompt would reach the prompt-submit hook as the human's"
     elif humanOnlyRx.IsMatch c then
-        Some "it is a human-only command while an agent-step session is in progress (--retry, --accept-protected, step override, step close, workspace confirm, owner accept-unknown, owner approve-reason, skills add/bind/remove/update, apply, update, install and sync accept or install files an agent could have written, or end a session); the human runs it in a terminal"
+        Some "it is a human-only command while an agent-step session is in progress (--retry, --accept-protected, step override, step close, workspace confirm, owner accept-unknown, owner approve-reason, review triage, skills add/bind/remove/update, apply, update, install and sync accept or install files an agent could have written, or end a session); the human runs it in a terminal"
     elif stateVarRx.IsMatch c then
         Some "it names the per-user run state (AGENTIC_PIPELINE_HOME or a glob over .agentic-pipeline: run locks, gate ledgers, recorded human answers), which only the tool writes"
     else

@@ -90,4 +90,4 @@ Your owner step has a gate (`owner_gate` on the card: `spec`, `plan`, `tasks` or
 
 The assessment is a recommendation. The tool refuses the handoff when `owner check` fails, when the dossier is `stale`, when an `unknown` is open and not accepted, or when the assessment is incomplete. It stores the accepted assessment per gate with the run records; you never write that file.
 
-You are read-only: change nothing but `dossier.md`. A change you want is a finding for the human, in your summary.
+You are read-only: change nothing but `dossier.md`. A change you want (to the spec, plan, tasks or code) is a finding for the human: add it to the assessment as `"wanted_changes": [{"file": "specs/001-x/spec.md", "claim": "AS-1.2 has no expiry rule", "suggestion": "state the expiry"}]`. `claim` is required; the tool keeps the rows with the assessment and prints them on the gate card. The human triages them; you never apply them. `step done` refuses any changed file other than `dossier.md`, naming it.

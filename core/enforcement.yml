@@ -248,10 +248,10 @@ rules:
     enforced_by: ["agentic-tool review open (builds the package without the summary or brief and prints the card)", "core/skills/review-findings/SKILL.md (text)"]
   - id: review-triage-human-only
     rule: "Only the human triages review findings (accept, reject, discuss); an agent never runs `agentic-tool review triage`"
-    source: "spec 017 FR-005, Q1"
-    enforcement: instruction
-    gap: "the tool cannot tell a human from an agent, so `review triage` runs for whoever calls it; the rule is the text of the review-findings skill and the reviewer card"
-    enforced_by: ["core/skills/review-findings/SKILL.md (text)"]
+    source: "spec 017 FR-005, T014, Q1"
+    enforcement: partial
+    gap: "the pre-bash hook blocks the command text while an agent-step session is in progress on a host with hooks (Claude Code); the tool itself cannot tell a human from an agent, so on a host without hooks, or through a script the guard does not read, `review triage` runs for whoever calls it; the text of the review-findings skill and the reviewer card says the same"
+    enforced_by: ["agentic-tool hook pre-bash (review triage is a human-only command)", "core/skills/review-findings/SKILL.md (text)"]
   - id: review-gate-needs-verdict-file
     rule: "FR-008: a lane's review gate (short, fast, full) passes only when the tool wrote an approved verdict.json for the newest review round; a lane that declares a review gate must read that file"
     source: "spec 017 FR-008, SC-003"
@@ -325,8 +325,14 @@ rules:
     rule: "The feature owner changes nothing but dossier.md and its own assessment; a change it wants is a finding for the human"
     source: "spec 017 FR-020, T028"
     enforcement: partial
-    gap: "the card declares only dossier.md and step done refuses a diff outside it (file_outside_declared_set, naming the file), but that check reads the git diff since dispatch: with no git, or a file another run changed in the meantime, it is skipped or excused; the owner agent's own text is an instruction"
-    enforced_by: ["agentic-tool step done (declared set of the owner card = dossier.md)", "core/agents/feature-owner.md (text)"]
+    gap: "the card declares only dossier.md and step done refuses a diff outside it (file_outside_declared_set, naming the file), but that check reads the git diff since dispatch: with no git, or a file another run changed in the meantime, it is skipped or excused; the owner agent's own text is an instruction. A change the owner wants is a `wanted_changes` row of its assessment (validated, stored, shown on the gate card for the human); it is not a review finding of a round, so `review triage` does not list it"
+    enforced_by: ["agentic-tool step done (declared set of the owner card = dossier.md)", "agentic-tool step done (outputs.assessment.wanted_changes shape)", "core/agents/feature-owner.md (text)"]
+  - id: review-metrics-in-report
+    rule: "FR-021: the run report counts knowledge-check refusals, unknowns found, questions asked of the human, scenarios not met and human overrides, from the session events"
+    source: "spec 017 FR-021, T035"
+    enforcement: partial
+    gap: "the counts come from events the tool writes (handoff_rejected, owner_assessment_stored, unknown_accepted, approve_reason_recorded, check_overridden, protected_changes_accepted, recall_asked); a question the agent asked without running `recall --before-ask` first is not counted, and unknowns are counted only from refusals, stored assessments and accepted unknowns"
+    enforced_by: ["agentic-tool runs <session> --report (section Review metrics, shown when a count is above zero)"]
   - id: br-not-bd
     rule: "The beads tracker is driven with `br` only, never the legacy `bd`"
     source: "rules/beads.mdc"

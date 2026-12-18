@@ -282,3 +282,43 @@ let ``T036 report.md shows the candidates each provider returned and the tier of
     Assert.Contains("- `specify`: 2 hit(s) shown; candidates per provider: fulltext=7, semantic=not configured; requirements run tier: strong", text)
     // no check, no section
     Assert.DoesNotContain("Prior-work check", render (input [ run ] []))
+
+// ---------------------------------------------------------------------------
+// Spec 017 FR-021 (T035): review metrics
+// ---------------------------------------------------------------------------
+
+let private strArr (xs: string list) : JsonNode = JsonArray(xs |> List.map (fun x -> JsonValue.Create(x) :> JsonNode) |> List.toArray)
+
+let private metricEvents () : JournalEvent list =
+    [ ev "handoff_rejected" [ "key", txt "owner-spec"; "attempt", num 1; "reasons", strArr [ "owner_check_refused: the dossier omits 1 id(s): AS-1.2; cover each"; "other reason" ] ]
+      ev "handoff_rejected" [ "key", txt "owner-spec"; "attempt", num 2; "reasons", strArr [ "owner_check_refused: dossier.md does not exist; write it"; "open_unknown: AS-2.1, AS-2.2; recall first" ] ]
+      ev "handoff_rejected" [ "key", txt "implement-1"; "attempt", num 1; "reasons", strArr [ "files outside the declared set" ] ]
+      ev "owner_assessment_stored" [ "gate", txt "tasks"; "run", txt "r1"; "not_met", txt "AS-1.3, AS-1.4"; "unknowns", txt "AS-2.1" ]
+      { ev "owner_assessment_stored" [ "gate", txt "tasks"; "run", txt "r2"; "not_met", txt "AS-1.3"; "unknowns", txt "" ] with At = "2026-11-23T11:00:00Z" }
+      ev "owner_assessment_stored" [ "gate", txt "final"; "run", txt "r3"; "not_met", txt ""; "unknowns", txt "" ]
+      ev "unknown_accepted" [ "id", txt "AS-2.2"; "reason", txt "later" ]
+      ev "approve_reason_recorded" [ "gate", txt "tasks"; "not_met", txt "AS-1.3" ]
+      ev "check_overridden" [ "tool", txt "x"; "reason", txt "y" ]
+      ev "recall_asked" [ "question_hash", txt "h1"; "hit", JsonValue.Create(false) ]
+      ev "recall_asked" [ "question_hash", txt "h2"; "hit", JsonValue.Create(true) ] ]
+
+[<Fact>]
+let ``T035 the five review metrics are counted from the event log`` () =
+    let m = reviewMetrics (metricEvents ())
+    Assert.Equal(2, m.KnowledgeCheckRefusals)
+    // AS-2.1 and AS-2.2 are open in a refusal, AS-2.1 is in a stored assessment, AS-2.2 was accepted: two distinct ids
+    Assert.Equal(2, m.UnknownsFound)
+    Assert.Equal(2, m.QuestionsAsked)
+    // the latest tasks assessment (r2) has one not met; the final one has none
+    Assert.Equal(1, m.ScenariosNotMet)
+    Assert.Equal(3, m.HumanOverrides)
+
+[<Fact>]
+let ``T035 the report shows the five counts, and no section when all are zero`` () =
+    let text = render (input [ newRun "implement__t1" 0 ] (metricEvents ()))
+    Assert.Contains("## Review metrics", text)
+    for line in
+        [ "- Knowledge-check refusals: 2"; "- Unknowns found: 2"; "- Questions asked of the human: 2"; "- Scenarios not met: 1"; "- Human overrides: 3" ] do
+        Assert.Contains(line, text)
+    let none = render (input [ newRun "implement__t1" 0 ] [])
+    Assert.DoesNotContain("## Review metrics", none)

@@ -456,3 +456,19 @@ let ``R15 a managed host link that resolves outside FAILs; a user's folder link 
             Assert.Empty(fixes)
             Assert.True(PathSafety.isLink (Path.Combine(proj, ".claude", "agents")))
             Assert.Contains(warns, fun w -> w.Contains("kept user link .claude/agents")))
+
+[<Fact>]
+let ``T020 the review gate of short, fast and full is the final gate, reads the verdict file and cannot be skipped; spike and micro have none`` () =
+    for id in [ "short"; "fast"; "full" ] do
+        let text = sourceText id
+        let root = yamlOf text
+        Assert.Empty(Verify.reviewGateProblems root)
+        let _, g = (Verify.finalGateOf root).Value
+        Assert.Equal(Some "review-final", Lanes.tryScalar g "id")
+        Assert.Equal(Some "review", Lanes.tryScalar g "verdict_file")
+        // a lane that stops reading the verdict file is refused, in the real workflow text
+        let weak = text.Replace("verdict_file: review", "verdict_file: other")
+        Assert.NotEqual<string>(text, weak)
+        Assert.Contains(Verify.reviewGateProblems (yamlOf weak), fun p -> p.Contains("does not read the verdict file"))
+    for id in [ "spike"; "micro" ] do
+        Assert.DoesNotContain("verdict_file: review", sourceText id)
