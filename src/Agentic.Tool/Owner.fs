@@ -420,6 +420,17 @@ let approveReason (project: string) (session: string) (gate: string) (reason: st
                 o["source"] <- JsonValue.Create "cli"
                 o["at"] <- JsonValue.Create(Runs.utcStamp now)
                 writeJson (reasonPath project session gate) o
+                // Spec 018 FR-001: one decision record per human answer; the reason is scanned for secrets there (FR-005).
+                let gateId = "review-" + gate
+                let prev = GateRecords.latestFor project "approve_reason" session gateId
+                let d =
+                    { GateRecords.basic project now session "approve_reason" gateId (GateRecords.laneOfSession project session) with
+                        Saw = (GateRecords.sawFile project (Path.Combine(project, a.File)) |> Option.orElse (GateRecords.sawFile project a.File) |> Option.toList)
+                        Recommendations = [ $"owner ({gate}, run {a.Run}): not met {csv a.NotMet}" ]
+                        Answer = "approve_over_not_met"
+                        Reason = reason
+                        Supersedes = prev |> Option.map (fun p -> p.Id) |> Option.defaultValue "" }
+                GateRecords.write project d |> ignore
                 Runs.appendEvents
                     (Runs.sessionDir project session)
                     [ let p = JsonObject()

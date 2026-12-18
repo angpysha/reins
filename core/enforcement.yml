@@ -532,3 +532,35 @@ rules:
     gap: "the guard is inside agentic-tool (CodeMap.allowedArgv); an agent's own Bash can still run the binary's install verb, no hook blocks it"
     enforced_by:
       - "agentic-tool map build and step next (CodeMap.allowedArgv refuses any other call; a different version is not used)"
+  - id: gate-decision-recorded
+    rule: "Every human gate answer leaves one decision record in the project's git common directory: the gate verdict accepted by `step done` (any lane, any gate), the `prior-work answer` and the `owner approve-reason`, each with gate id and kind, lane, run key, session, feature, task, references and hashes of what the human saw, the agents' recommendations, the answer, the reason, the source (chat or cli), the attestation status and the time"
+    source: "spec 018 FR-001, Q5, Q6, Q7 (T004, T005, T006)"
+    enforcement: partial
+    gap: "`step done` writes the record right after the gate ledger entry, but no test runs a gate through the spec-kit engine (`specify workflow resume`), so that wiring is tested only up to GateCapture.recordVerdict; a record that cannot be written never blocks the gate (a `gate_decision_record_failed` guard event is logged instead); the source `chat` means the prompt-submit hook attested the word, a CLI answer on a host without the hook is `cli` and cannot be told from a pasted chat word; the references name the files the gate judges, not what the coordinator actually showed; the store is a plain directory the human or an agent with file access can delete or add to"
+    enforced_by:
+      - "agentic-tool step done (GateCapture.recordVerdict after the gate ledger entry)"
+      - "agentic-tool prior-work answer (one record per answer)"
+      - "agentic-tool owner approve-reason (one record per answer)"
+      - "agentic-tool gates decisions (reads them; runs --report counts them per gate)"
+  - id: gate-decision-store-shared
+    rule: "Decision records live in the main checkout through git's common directory (`.git/agentic/gate-decisions/records/`), shared by every worktree of the project, kept when a worktree is removed, and never committed; a project that is not a git repository uses `.agents/gate-decisions/records/`"
+    source: "spec 018 FR-003, Q7 (T002)"
+    enforcement: full
+    enforced_by:
+      - "GateRecords.storeDir (the common directory found through the worktree's `commondir`, as Memory.memoryOwner does)"
+      - "tests GateRecordsTests (a linked worktree writes and is removed with `git worktree remove`; git status stays empty)"
+  - id: gate-decision-append-only
+    rule: "A decision record is created once and never edited; a corrected prior-work answer or approve-reason is a new record that names the one it supersedes"
+    source: "spec 018 FR-003 (T003)"
+    enforcement: partial
+    gap: "the tool opens each record file with create-new and never rewrites one; a file can still be edited or deleted by hand, nothing hashes the set"
+    enforced_by:
+      - "GateRecords.write (FileMode.CreateNew)"
+      - "MemoryPrior.runAnswer and Owner.approveReason (supersedes the earlier record of the session and gate)"
+  - id: gate-decision-no-secrets
+    rule: "A decision record holds references and hashes, never chat text, and its reason passes the secret scan before it is written: a hit is replaced by `[redacted:<rule>]`, a reason that still has a hit is dropped"
+    source: "spec 018 FR-005 (T007)"
+    enforcement: partial
+    gap: "the scan is the built-in secret patterns of `Secrets.scan` (spec 019), so a secret no pattern knows is stored; the reason is the human's own text and is not checked for private names"
+    enforced_by:
+      - "GateRecords.cleanReason (Secrets.scan, Secrets.redact, a rescan)"

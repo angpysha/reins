@@ -338,6 +338,17 @@ let runAnswer (project: string) (now: DateTime) (out: TextWriter) (err: TextWrit
                     let tmp = path + ".tmp"
                     PathSafety.SafeFile.WriteAllText(tmp, o.ToJsonString(PipelineHome.jsonOptions) + "\n")
                     PathSafety.SafeFile.Move(tmp, path, true)
+                    // Spec 018 FR-001: one decision record per answer; a failed write never undoes the answer.
+                    let prev = GateRecords.latestFor project "prior_work_answer" session "prior-work"
+                    let d =
+                        { GateRecords.basic project now session "prior_work_answer" "prior-work" (GateRecords.laneOfSession project session) with
+                            Saw = shown |> List.map (fun s -> match GateRecords.sawFile project (Path.Combine(project, s.Path)) with Some x -> x | None -> { Ref = s.Path.Replace('\\', '/'); Sha256 = "" })
+                            Recommendations = [ $"prior-work check: {shown.Length} earlier work shown, {flagged.Length} judged duplicate or conflicts" ]
+                            Answer = answer
+                            Supersedes = prev |> Option.map (fun p -> p.Id) |> Option.defaultValue "" }
+                    match GateRecords.write project d with
+                    | Ok _ -> ()
+                    | Error e -> err.WriteLine $"WARN prior-work answer: the decision record could not be written ({e})"
                     out.WriteLine $"prior-work answer {answer} recorded: {Path.GetRelativePath(project, path).Replace('\\', '/')} (decision entry {Memory.id entry})"
                     match answer with
                     | "stop" -> out.WriteLine "next: the human replies reject at the prior-work gate to end the lane"

@@ -655,6 +655,11 @@ let runCli (args: string list) : int =
                                $"Run {runId} is a legacy run (started before agent steps, no run lock): its gates are not attested and are not in the tool's gate ledger.\n"
                            | [], None -> "Every gate the engine passed has the human's verdict in the tool's gate ledger.\n"
                            | _ -> String.Join("\n", ledger |> List.map (fun l -> "- FLAG " + l)) + "\n")
+                    // Spec 018 FR-001: the decision records of this session, counted per gate.
+                    let text =
+                        match GateRecords.reportSection target name with
+                        | [] -> text
+                        | sec -> text.TrimEnd() + "\n\n" + String.Join("\n", sec) + "\n"
                     for l in ledger do eprintfn "WARN %s" l
                     let path = Path.Combine(dir, "report.md")
                     let tmp = path + ".tmp"
