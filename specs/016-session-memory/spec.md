@@ -126,5 +126,5 @@ Stale or wrong memory misleads with confidence. Mitigation: provenance, the `che
 - Q1 and Q2 are closed by FR-034.
 - **Q3** Relation to the tracker's own memory feature, if any.
 - **Q4** Transcript locations on Windows and Linux, and which host versions each adapter is checked against.
-- **Q5** Cost limit for a first import over a long history: newest chats first with a cap, or all of it.
+- **Q5** Cost limit for a first import over a long history: newest chats first with a cap, or all of it. **Decided 2026-12-18**: newest first with a cap (plan Q5).
 - **Q6** Whether Claude Code's own project memory files are a third import source.
