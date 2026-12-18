@@ -352,6 +352,51 @@ let priorWorkSection (events: JournalEvent list) (runs: Runs.Run list) : string 
               yield $"- `{key}`: {shown} hit(s) shown; candidates per provider: {providers}; requirements run tier: {tier}"
           yield "" ]
 
+/// Spec 016 FR-012 (T048, Q-P13): the recall metrics of a session from its `recall_asked` events: how many recalls ran before
+/// a question and how many found something, how many questions were repeated (exact id match, decided 2026-12-18), and how
+/// many cited entries carried a `check` flag (a cited file changed since the entry's commit). Empty when no such event.
+/// Limit: only recalls run with `--before-ask` leave an event, so a brief's memory block is not counted here.
+let memorySection (events: JournalEvent list) : string list =
+    let asked = events |> List.filter (fun e -> e.Type = "recall_asked")
+    if asked.IsEmpty then []
+    else
+        let flag (e: JournalEvent) (name: string) = nodeText e.Payload[name] = Some "true"
+        let count (e: JournalEvent) (name: string) = match e.Payload[name] with :? JsonArray as a -> a.Count | _ -> 0
+        let hits = asked |> List.filter (fun e -> flag e "hit") |> List.length
+        let repeats = asked |> List.filter (fun e -> flag e "repeat") |> List.length
+        let stale = asked |> List.sumBy (fun e -> count e "stale_ids")
+        [ "## Memory"
+          ""
+          $"- recall before asking: {asked.Length} question(s), {hits} with a hit"
+          $"- repeated questions (same question id): {repeats}"
+          $"- stale (`check`) entries cited: {stale}"
+          "" ]
+
+/// Spec 016 FR-033 (T049): the import metrics, from the `memory_import_totals` event the report command adds (project-wide:
+/// the import has no session). Per host: transcripts and turns read; records skipped; entries proposed, accepted, rejected;
+/// secret spans removed. Empty when nothing was imported.
+let importSection (events: JournalEvent list) : string list =
+    match events |> List.tryFind (fun e -> e.Type = "memory_import_totals") with
+    | None -> []
+    | Some e ->
+        let n (o: JsonNode | null) = nodeText o |> Option.defaultValue "0"
+        let p (k: string) = n e.Payload[k]
+        [ yield "## Chat import"
+          yield ""
+          match e.Payload["hosts"] with
+          | :? JsonObject as hs ->
+              for kv in hs do
+                  match kv.Value with
+                  | :? JsonObject as o ->
+                      let t, h, a = n o["transcripts"], n o["human"], n o["agent"]
+                      yield $"- {kv.Key}: {t} transcript(s), {h} human turn(s), {a} agent turn(s)"
+                  | _ -> ()
+          | _ -> ()
+          yield "- records skipped: " + p "skipped" + "; format mismatches: " + p "mismatches"
+          yield "- entries proposed: " + p "proposed" + " (accepted " + p "accepted" + ", rejected " + p "rejected" + ", waiting " + p "pending" + ")"
+          yield "- secret spans removed: " + p "spans_removed"
+          yield "" ]
+
 /// Spec 014 E1 (FR-060, FR-063, SC-018): per run, the code-intelligence layers it had. A run without `query` is in
 /// degraded mode; a stale map slice and a fallback slice are labelled. Empty when no run recorded the layers.
 let codeIntelSection (runs: Runs.Run list) : string list =
@@ -408,6 +453,14 @@ let render (i: ReportInput) : string =
           if not prior.IsEmpty then
               yield ""
               yield! prior
+          let mem = memorySection i.Events
+          if not mem.IsEmpty then
+              yield ""
+              yield! mem
+          let imp = importSection i.Events
+          if not imp.IsEmpty then
+              yield ""
+              yield! imp
           let intel = codeIntelSection runs
           if not intel.IsEmpty then
               yield ""
@@ -503,6 +556,7 @@ let runCli (args: string list) : int =
                 | Ok(_, boardProblems) ->
                     let runs, problems = listRuns dir
                     let events, malformed = Journal.readAll (eventsPath dir)
+                    let events = events @ (Memory.importTotalsEvent target |> Option.toList)
                     let briefLimit, handoffLimit = limitsFor target dir
                     let text =
                         render

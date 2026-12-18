@@ -22,7 +22,7 @@ let authors = [ "human"; "agent" ]
 /// Keys in the order they are written. Anything else in a hand-edited file is kept after these.
 let private knownKeys =
     [ "id"; "type"; "scope"; "scope_ref"; "state"; "origin"; "author"; "date"; "session"; "run"; "commit"
-      "chat_host"; "chat_session"; "chat_turn"; "supersedes"; "superseded_by" ]
+      "chat_host"; "chat_session"; "chat_turn"; "supersedes"; "superseded_by"; "topic"; "conflicts_with" ]
 
 let maxBody = 400
 let maxSentences = 2
@@ -391,7 +391,48 @@ type Found =
       Heading: string
       Score: float
       Indexed: Doc option
-      Check: string list }
+      Check: string list
+      /// Q-P8: the higher-authority hits this one explicitly disagrees with (empty when none). The hit stays in the result.
+      Conflict: string list }
+
+/// Q-P8 (decided 2026-12-18): two hits disagree only through an explicit link: an entry names the other in `supersedes` or
+/// `conflicts_with` (an entry id, a document path, or `path#heading`), or two entries share a `topic` key with different
+/// bodies. No model and no guessing. The higher source in the authority order wins; the lower one is the loser. Between two
+/// entries (same authority) the older one (date, then id) loses. Returns (loser key, winner key, winner label); a key is
+/// `entry:<id>` or `<path>#<heading>`.
+let private linkList (v: string) : string list =
+    v.Split(',') |> Array.map (fun x -> x.Trim()) |> Array.filter (fun x -> x <> "") |> Array.toList
+
+let linkedConflicts (entries: Entry list) (secs: MemoryDocs.Record list) : (string * string * string) list =
+    let key (e: Entry) = $"entry:{id e}"
+    let older (a: Entry) (b: Entry) =
+        // true when a is older than b
+        match String.CompareOrdinal(field "date" a, field "date" b) with
+        | 0 -> String.CompareOrdinal(id a, id b) < 0
+        | c -> c < 0
+    let byId = entries |> List.map (fun e -> id e, e) |> Map.ofList
+    let secKey (r: MemoryDocs.Record) = $"{r.Path}#{r.Heading}"
+    let pairEntries (a: Entry) (b: Entry) =
+        if id a = id b then []
+        elif older a b then [ key a, key b, key b ] else [ key b, key a, key a ]
+    [ for e in entries do
+          for t in linkList (field "supersedes" e) do
+              match Map.tryFind t byId with
+              | Some o -> yield key o, key e, key e
+              | None -> ()
+          for t in linkList (field "conflicts_with" e) do
+              match Map.tryFind t byId with
+              | Some o -> yield! pairEntries e o
+              | None ->
+                  let hit (r: MemoryDocs.Record) = t = r.Path || t = secKey r
+                  for r in secs |> List.filter hit do
+                      if MemoryDocs.authority r.Source <= MemoryDocs.authority "entry" then yield key e, secKey r, t
+                      else yield secKey r, key e, key e
+      for (_, grp) in entries |> List.filter (fun e -> field "topic" e <> "") |> List.groupBy (field "topic") do
+          let newest = grp |> List.reduce (fun a b -> if older a b then b else a)
+          for o in grp do
+              if id o <> id newest && o.Body.Trim() <> newest.Body.Trim() then yield key o, key newest, key newest ]
+    |> List.distinct
 
 /// FR-005. BM25-like: sum over query terms of idf * tf/(tf + 1.2 * len/avgLen), over entries and (when `withDocs`) document
 /// sections as one corpus. Ties break on authority (spec, plan, ADR > entries > handoffs), then on id or path, so the order
@@ -425,13 +466,13 @@ let private recallCore (withDocs: bool) (scopeOk: Entry -> bool) (root: string) 
         else
             docs
             |> List.filter eligible
-            |> List.map (fun d -> { Source = "entry"; Path = id d.Entry; Heading = ""; Score = Math.Round(scoreOf d.Tf d.Len, 6); Indexed = Some d; Check = [] })
+            |> List.map (fun d -> { Source = "entry"; Path = id d.Entry; Heading = ""; Score = Math.Round(scoreOf d.Tf d.Len, 6); Indexed = Some d; Check = []; Conflict = [] })
     let fromDocs =
         if scope.IsSome || typ.IsSome then []
         else
             secs
             |> List.filter (fun s -> wanted s.Source)
-            |> List.map (fun s -> { Source = s.Source; Path = s.Path; Heading = s.Heading; Score = Math.Round(scoreOf s.Tf s.Len, 6); Indexed = None; Check = [] })
+            |> List.map (fun s -> { Source = s.Source; Path = s.Path; Heading = s.Heading; Score = Math.Round(scoreOf s.Tf s.Len, 6); Indexed = None; Check = []; Conflict = [] })
     let top =
         fromEntries @ fromDocs
         |> List.filter (fun h -> h.Score > 0.0)
@@ -447,11 +488,29 @@ let private recallCore (withDocs: bool) (scopeOk: Entry -> bool) (root: string) 
             | c -> c)
         |> List.truncate limit
     let cache = Collections.Generic.Dictionary<string, string list option>()
-    top
-    |> List.map (fun h ->
-        match h.Indexed with
-        | Some d -> { h with Check = MemoryDocs.checkFiles root cache (field "commit" d.Entry) d.Entry.Body }
-        | None -> h)
+    // Q-P8: explicit links only. Partners are looked up among every live entry and every section, not only the shown hits.
+    let live = docs |> List.filter (fun d -> all || (field "state" d.Entry = "accepted" && d.SupersededBy = "")) |> List.map (fun d -> d.Entry)
+    let marks = linkedConflicts live secs0 |> List.groupBy (fun (l, _, _) -> l) |> Map.ofList
+    let keyOf (h: Found) = if h.Source = "entry" then $"entry:{h.Path}" else $"{h.Path}#{h.Heading}"
+    let marked =
+        top
+        |> List.map (fun h ->
+            let h = match h.Indexed with
+                    | Some d -> { h with Check = MemoryDocs.checkFiles root cache (field "commit" d.Entry) d.Entry.Body }
+                    | None -> h
+            match Map.tryFind (keyOf h) marks with
+            | Some ws -> { h with Conflict = ws |> List.map (fun (_, _, label) -> label) |> List.distinct |> List.sortWith (fun a b -> String.CompareOrdinal(a, b)) }
+            | None -> h)
+    // A marked hit never ranks above the hit it loses to: move it right after that winner when the winner is shown.
+    let order = Collections.Generic.List<Found>(marked)
+    for h in marked |> List.filter (fun h -> not h.Conflict.IsEmpty) do
+        let winners = marks[keyOf h] |> List.map (fun (_, w, _) -> w)
+        let at = order.FindIndex(fun x -> keyOf x = keyOf h)
+        let wAt = winners |> List.map (fun w -> order.FindIndex(fun x -> keyOf x = w)) |> List.fold max -1
+        if wAt > at then
+            order.RemoveAt at
+            order.Insert(wAt, h)
+    List.ofSeq order
 
 let private recallWith (scopeOk: Entry -> bool) (root: string) (query: string) (scope: string option) (typ: string option) (all: bool) (limit: int) : Hit list =
     recallCore false scopeOk root query scope typ all limit None
@@ -553,16 +612,31 @@ let questionHash (question: string) : string =
     let norm = Regex.Replace(question.Trim(), @"\s+", " ")
     Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes norm)).ToLowerInvariant()
 
-/// T029: the `recall_asked` event. Q-P13 (how a repeated question is counted) is open: this only records the question hash,
-/// hit or miss, and the entry ids the answer cited. No repeat is detected here.
-let recallAskedEvent (now: DateTime) (question: string) (hit: bool) (entryIds: string list) : Journal.JournalEvent =
+/// T029 + Q-P13 (decided 2026-12-18): the `recall_asked` event. `question_id` is the exact id of the question: the key the
+/// caller gave with `--question-id`, else the question hash. A question is a repeat (`repeat: true`) when a `recall_asked`
+/// event with the same `question_id` already exists in the session's journal, or an entry with that id (the same key)
+/// exists. A rephrased question is not detected. `stale_ids` are the entry hits whose cited files changed (`check`).
+let recallAskedEvent (now: DateTime) (question: string) (questionId: string) (repeat: bool) (hit: bool) (entryIds: string list) (staleIds: string list) : Journal.JournalEvent =
     let p = JsonObject()
     p["question_hash"] <- JsonValue.Create(questionHash question)
+    p["question_id"] <- JsonValue.Create(questionId)
+    p["repeat"] <- JsonValue.Create(repeat)
     p["hit"] <- JsonValue.Create(hit)
-    let ids = JsonArray()
-    for i in entryIds do ids.Add(JsonValue.Create(i))
-    p["entry_ids"] <- ids
+    let arr (xs: string list) =
+        let a = JsonArray()
+        for i in xs do a.Add(JsonValue.Create(i))
+        a
+    p["entry_ids"] <- arr entryIds
+    p["stale_ids"] <- arr staleIds
     { At = Runs.utcStamp now; Type = "recall_asked"; Agent = None; Payload = p }
+
+/// Q-P13: is this question id a repeat, given the events already in the session journal and the entries on disk?
+let isRepeatedQuestion (root: string) (events: Journal.JournalEvent list) (questionId: string) : bool =
+    let seen =
+        events
+        |> List.exists (fun e ->
+            e.Type = "recall_asked" && (match e.Payload["question_id"] with :? JsonValue as v -> (match v.TryGetValue<string>() with | true, x -> x = questionId | _ -> false) | _ -> false))
+    seen || (idRx.IsMatch questionId && File.Exists(entryPath root questionId))
 
 let private projectRoot (defaultTarget: string) (opts: Map<string, string>) =
     let r = opts |> Map.tryFind "--target" |> Option.defaultValue defaultTarget |> Path.GetFullPath
@@ -591,7 +665,8 @@ let private checkAndWrite (root: string) (e: Entry) =
 let private valueKeys =
     [ "--type", "type"; "--scope", "scope"; "--scope-ref", "scope_ref"; "--state", "state"; "--origin", "origin"; "--author", "author"
       "--date", "date"; "--session", "session"; "--run", "run"; "--commit", "commit"; "--supersedes", "supersedes"
-      "--chat-host", "chat_host"; "--chat-session", "chat_session"; "--chat-turn", "chat_turn" ]
+      "--chat-host", "chat_host"; "--chat-session", "chat_session"; "--chat-turn", "chat_turn"
+      "--topic", "topic"; "--conflicts-with", "conflicts_with" ]
 
 let private runAdd (root: string) (out: TextWriter) (opts: Map<string, string>) (now: DateTime) =
     let get k = Map.tryFind k opts
@@ -633,6 +708,57 @@ let private entriesFiltered (root: string) (opts: Map<string, string>) =
     entries
     |> List.filter (fun e -> (sc.IsNone || Some(field "scope" e) = sc) && (ty.IsNone || Some(field "type" e) = ty) && (st.IsNone || Some(field "state" e) = st))
     |> fun l -> l, bad
+
+
+// ---------------------------------------------------------------------------
+// Review of proposals (T042): proposed entries stay out of `recall` until a human accepts them
+// ---------------------------------------------------------------------------
+
+/// Marks for the proposals view (T043): the same explicit-link rule as `recall` (Q-P8), over the live accepted entries and
+/// the proposals, against every document section. proposal id -> labels of what it loses to.
+let proposalConflicts (root: string) : Map<string, string list> =
+    let entries, _ = loadAll root
+    let sup = supersededBy entries
+    let live = entries |> List.filter (fun e -> (field "state" e = "accepted" && not (sup.ContainsKey(id e))) || field "state" e = "proposed")
+    let secs = loadIndexAll root |> snd
+    linkedConflicts live secs
+    |> List.groupBy (fun (l, _, _) -> l)
+    |> List.map (fun (l, ws) -> l.Replace("entry:", ""), ws |> List.map (fun (_, _, label) -> label) |> List.distinct |> List.sortWith (fun a b -> String.CompareOrdinal(a, b)))
+    |> Map.ofList
+
+let private reviewProposals (root: string) (out: TextWriter) =
+    let entries, _ = loadAll root
+    let marks = proposalConflicts root
+    let proposed = entries |> List.filter (fun e -> field "state" e = "proposed")
+    for e in proposed do
+        let conf = match Map.tryFind (id e) marks with Some ws -> $"""  CONFLICTING with {String.concat ", " ws}""" | None -> ""
+        let sup = if field "supersedes" e <> "" then $"""  supersedes {field "supersedes" e}""" else ""
+        let head = describe e ""
+        out.WriteLine(head + sup + conf)
+        out.WriteLine("  " + provenance e)
+        out.WriteLine $"  {e.Body.Replace('\n', ' ')}"
+    out.WriteLine $"{proposed.Length} proposals"
+
+let private setProposalState (root: string) (out: TextWriter) (verb: string) (newState: string) (ids: string list) (all: bool) =
+    let entries, _ = loadAll root
+    let proposed = entries |> List.filter (fun e -> field "state" e = "proposed")
+    let targets =
+        if all then
+            if not ids.IsEmpty then raise (Usage $"memory {verb}: give ids or --all, not both")
+            proposed
+        else
+            if ids.IsEmpty then raise (Usage $"usage: agentic-tool memory {verb} <id>... | --all [--target DIR]")
+            ids |> List.map (fun i ->
+                match entries |> List.tryFind (fun e -> id e = i) with
+                | None -> raise (Usage $"no entry {i}")
+                | Some e when field "state" e <> "proposed" ->
+                    let st = field "state" e
+                    raise (Usage $"{i} is not a proposal (state {st})")
+                | Some e -> e)
+    for e in targets do
+        checkAndWrite root { e with Fields = Map.add "state" newState e.Fields }
+        out.WriteLine $"{newState} {id e}"
+    out.WriteLine $"{targets.Length} {newState}"
 
 /// `memory add|list|show|edit|delete|reindex`. Returns the exit code.
 let runMemory (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: TextWriter) (args: string list) : int =
@@ -694,6 +820,14 @@ let runMemory (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: Te
                 out.WriteLine $"deleted {i}"
                 0
             | _ -> raise (Usage "usage: agentic-tool memory delete <id> [--force] [--target DIR]")
+        | "proposals" :: rest ->
+            let opts, _ = parseOpts [ "--target" ] [] rest
+            reviewProposals (projectRoot defaultTarget opts) out
+            0
+        | ("accept" | "reject" as verb) :: rest ->
+            let opts, pos = parseOpts [ "--target" ] [ "--all" ] rest
+            setProposalState (projectRoot defaultTarget opts) out verb (if verb = "accept" then "accepted" else "rejected") pos (Map.containsKey "--all" opts)
+            0
         | "reindex" :: rest ->
             let opts, _ = parseOpts [ "--target" ] [] rest
             let r = reindexAll (projectRoot defaultTarget opts)
@@ -702,7 +836,7 @@ let runMemory (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: Te
                 + (if r.Skipped > 0 then $", skipped {r.Skipped} unreadable" else "")
                 + (if r.Sections > 0 || r.Dropped > 0 then $", {r.Sections} document sections ({r.Reindexed.Length} re-indexed, {r.Dropped} dropped)" else ""))
             0
-        | _ -> raise (Usage "usage: agentic-tool memory add|list|show|edit|delete|reindex|import ...")
+        | _ -> raise (Usage "usage: agentic-tool memory add|list|show|edit|delete|reindex|proposals|accept|reject|import ...")
     with Usage m ->
         err.WriteLine $"ERROR {m}"
         1
@@ -712,12 +846,12 @@ let runMemory (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: Te
 /// the file now; an entry hit is the entry line, plus `check: files` when a cited file changed since its commit.
 let runRecall (defaultTarget: string) (out: TextWriter) (err: TextWriter) (args: string list) : int =
     try
-        let opts, pos = parseOpts [ "--scope"; "--type"; "--limit"; "--target"; "--feature"; "--session"; "--source"; "--before-ask" ] [ "--all"; "--all-scopes" ] args
+        let opts, pos = parseOpts [ "--scope"; "--type"; "--limit"; "--target"; "--feature"; "--session"; "--source"; "--before-ask"; "--question-id" ] [ "--all"; "--all-scopes" ] args
         let beforeAsk = Map.tryFind "--before-ask" opts
         if beforeAsk.IsSome && (Map.tryFind "--session" opts |> Option.defaultValue "").Trim() = "" then
             raise (Usage "recall --before-ask needs --session REF (the event goes to that session's events.jsonl)")
         let query = match beforeAsk with Some q -> (q :: pos) |> String.concat " " | None -> String.concat " " pos
-        if query.Trim() = "" then raise (Usage "usage: agentic-tool recall <query> | --before-ask <question> [--source S] [--scope S] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]")
+        if query.Trim() = "" then raise (Usage "usage: agentic-tool recall <query> | --before-ask <question> [--question-id KEY] [--source S] [--scope S] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]")
         let check name allowed =
             match Map.tryFind name opts with
             | Some v when not (List.contains v allowed) -> raise (Usage $"""{name} '{v}' is not valid (use: {String.concat " | " allowed})""")
@@ -736,11 +870,13 @@ let runRecall (defaultTarget: string) (out: TextWriter) (err: TextWriter) (args:
             match h.Indexed with
             | Some d ->
                 let flag = if h.Check.IsEmpty then "" else $"""  check: {String.concat ", " h.Check}"""
-                out.WriteLine $"[entry] {describe d.Entry d.SupersededBy}{flag}"
+                let conf = if h.Conflict.IsEmpty then "" else $"""  CONFLICTING with {String.concat ", " h.Conflict}"""
+                out.WriteLine $"[entry] {describe d.Entry d.SupersededBy}{flag}{conf}"
                 out.WriteLine $"  {provenance d.Entry}"
                 out.WriteLine $"  {d.Entry.Body.Replace('\n', ' ')}"
             | None ->
-                out.WriteLine $"[{h.Source}] {h.Path} § {h.Heading}"
+                let conf = if h.Conflict.IsEmpty then "" else $"""  CONFLICTING with {String.concat ", " h.Conflict}"""
+                out.WriteLine $"[{h.Source}] {h.Path} § {h.Heading}{conf}"
                 match MemoryDocs.sectionText root h.Path h.Heading with
                 | Some t when t.Trim() <> "" ->
                     let flat = Regex.Replace(t, @"\s+", " ")
@@ -752,7 +888,13 @@ let runRecall (defaultTarget: string) (out: TextWriter) (err: TextWriter) (args:
         | Some q ->
             let session = Map.find "--session" opts |> fun v -> v.Trim()
             let ids = hits |> List.choose (fun h -> h.Indexed |> Option.map (fun d -> id d.Entry))
-            Journal.append (Runs.eventsPath (Runs.sessionDir root session)) (recallAskedEvent DateTime.UtcNow q (not hits.IsEmpty) ids)
+            let path = Runs.eventsPath (Runs.sessionDir root session)
+            let qid = match Map.tryFind "--question-id" opts with Some k when k.Trim() <> "" -> k.Trim() | _ -> questionHash q
+            let earlier = if File.Exists path then fst (Journal.readAll path) else []
+            let repeat = isRepeatedQuestion root earlier qid
+            let stale = hits |> List.choose (fun h -> match h.Indexed with Some d when not h.Check.IsEmpty -> Some(id d.Entry) | _ -> None)
+            if repeat then out.WriteLine $"repeated question: id {qid} was already asked or is an entry key"
+            Journal.append path (recallAskedEvent DateTime.UtcNow q qid repeat (not hits.IsEmpty) ids stale)
         | None -> ()
         0
     with Usage m ->
@@ -774,3 +916,61 @@ let tryWriteEntry (root: string) (e: Entry) : Result<unit, string> =
         match secretHits e with
         | "" -> writeEntry root e; Ok()
         | hits -> Error $"matches secret rule(s): {hits}"
+
+// ---------------------------------------------------------------------------
+// Import metrics (T049, FR-033): counts only, never chat text
+// ---------------------------------------------------------------------------
+
+/// Project-level journal of `memory import` runs (git-ignored with the rest of `.agents/memory/`).
+let importJournalPath (root: string) : string = Path.Combine(memoryDir root, "import", "events.jsonl")
+
+let private intOf (n: JsonNode | null) : int =
+    match n with
+    | :? JsonValue as v -> (match v.TryGetValue<int>() with | true, i -> i | _ -> 0)
+    | _ -> 0
+
+/// One `memory_import_totals` event for the report: sums over the import journal, and the live state of the entries that
+/// came from chats. None when nothing was ever imported. Host counts come from `memory_import` events (transcripts read,
+/// human and agent turns), the rest from `memory_import` and `memory_import_collected`.
+let importTotalsEvent (root: string) : Journal.JournalEvent option =
+    let path = importJournalPath root
+    if not (File.Exists path) then None
+    else
+        let es, _ = Journal.readAll path
+        let imports = es |> List.filter (fun e -> e.Type = "memory_import")
+        let collected = es |> List.filter (fun e -> e.Type = "memory_import_collected")
+        if imports.IsEmpty && collected.IsEmpty then None
+        else
+            let hosts = Collections.Generic.SortedDictionary<string, int * int * int>(StringComparer.Ordinal)
+            for e in imports do
+                match e.Payload["hosts"] with
+                | :? JsonObject as h ->
+                    for kv in h do
+                        match kv.Value with
+                        | :? JsonObject as o ->
+                            let (t, hu, ag) = match hosts.TryGetValue kv.Key with | true, v -> v | _ -> (0, 0, 0)
+                            hosts[kv.Key] <- (t + intOf o["transcripts"], hu + intOf o["human"], ag + intOf o["agent"])
+                        | _ -> ()
+                | _ -> ()
+            let sum (events: Journal.JournalEvent list) (k: string) = events |> List.sumBy (fun e -> intOf e.Payload[k])
+            let entries, _ = loadAll root
+            let fromChats = entries |> List.filter (fun e -> field "origin" e = "chat_import")
+            let count st = fromChats |> List.filter (fun e -> field "state" e = st) |> List.length
+            let p = JsonObject()
+            let h = JsonObject()
+            for kv in hosts do
+                let (t, hu, ag) = kv.Value
+                let o = JsonObject()
+                o["transcripts"] <- JsonValue.Create t
+                o["human"] <- JsonValue.Create hu
+                o["agent"] <- JsonValue.Create ag
+                h[kv.Key] <- o
+            p["hosts"] <- h
+            p["skipped"] <- JsonValue.Create(sum imports "skipped")
+            p["mismatches"] <- JsonValue.Create(sum imports "mismatches")
+            p["proposed"] <- JsonValue.Create(sum collected "proposed")
+            p["accepted"] <- JsonValue.Create(count "accepted")
+            p["rejected"] <- JsonValue.Create(count "rejected")
+            p["pending"] <- JsonValue.Create(count "proposed")
+            p["spans_removed"] <- JsonValue.Create(sum imports "spans_removed" + sum collected "spans_removed")
+            Some { At = Runs.utcStamp DateTime.UtcNow; Type = "memory_import_totals"; Agent = None; Payload = p }

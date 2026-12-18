@@ -86,6 +86,7 @@
     <Compile Include="Report.fs" />
     <Compile Include="RunView.fs" />
     <Compile Include="ChatTranscripts.fs" />
+    <Compile Include="MemoryImport.fs" />
     <Compile Include="ReviewPackage.fs" />
     <Compile Include="ReviewTriage.fs" />
     <Compile Include="ReviewCli.fs" />

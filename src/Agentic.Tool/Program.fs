@@ -315,6 +315,13 @@ let private isInstalled (target: string) =
     File.Exists(Path.Combine(target, ".agents", "pipeline.home"))
     && File.Exists(Path.Combine(target, "pipeline.manifest.json"))
 
+/// Spec 016 FR-032: one line when the project has no memory yet and chat transcripts of it exist. Counts only; nothing is
+/// imported, nothing runs in the background.
+let private offerMemoryImport (target: string) =
+    match MemoryImport.offerLine (ChatTranscripts.defaultAdapters ()) target with
+    | Some line -> log line
+    | None -> ()
+
 let private registerWorkspace (target: string) (source: string) =
     try
         Registry.register target source None |> ignore
@@ -349,6 +356,7 @@ let private cmdInstall (options: CommonOptions) (pipelineHome: string) =
         cmdSync options pipelineHome |> ignore // re-link after Spec Kit wrote its host files
         registerWorkspace options.Target "install"
         ok "install complete — run /pipeline-adapt in your IDE to extract the catalog"
+        offerMemoryImport options.Target
         printNextSteps hosts
         0
 
@@ -410,7 +418,11 @@ let private cmdUpdate (options: CommonOptions) (pipelineHome: string) =
             if not explicit.IsEmpty then setManifestValues options.Target explicit
             let syncExit = cmdSync options pipelineHome
             registerWorkspace options.Target "update"
-            if syncExit <> 0 then syncExit else cmdVerify options pipelineHome None
+            if syncExit <> 0 then syncExit
+            else
+                let code = cmdVerify options pipelineHome None
+                offerMemoryImport options.Target
+                code
 
 let private cmdApply (options: CommonOptions) (pipelineHome: string) =
     safeStart options.Target
@@ -672,7 +684,7 @@ let private mainWith (argv: string array) : int =
         | "secrets" :: _ -> fail "usage: agentic-tool secrets accept [--target DIR] (human-only: puts the edited .gitleaks.toml, .gitleaksignore and orchestration.secrets into effect)"
         | "memory" :: "import" :: rest ->
             let root = Runs.projectRootFrom (Directory.GetCurrentDirectory()) |> Option.defaultValue (Directory.GetCurrentDirectory())
-            ChatTranscripts.runWith (ChatTranscripts.defaultAdapters ()) root Console.Out Console.Error rest
+            MemoryImport.run (ChatTranscripts.defaultAdapters ()) root DateTime.UtcNow Console.Out Console.Error rest
         | "memory" :: "add" :: rest when List.contains "--session-handoff" rest ->
             let rest = rest |> List.filter (fun a -> a <> "--session-handoff")
             let rec opts (m: Map<string, string>) (l: string list) =
@@ -687,13 +699,13 @@ let private mainWith (argv: string array) : int =
                 |> Option.orElse (Runs.projectRootFrom (Directory.GetCurrentDirectory()))
                 |> Option.defaultValue (Directory.GetCurrentDirectory())
             MemoryCapture.runSessionHandoff root DateTime.UtcNow Console.Out Console.Error o
-        | "memory" :: (("add" | "list" | "show" | "edit" | "delete" | "reindex") :: _ as sub) ->
+        | "memory" :: (("add" | "list" | "show" | "edit" | "delete" | "reindex" | "proposals" | "accept" | "reject") :: _ as sub) ->
             let root = Runs.projectRootFrom (Directory.GetCurrentDirectory()) |> Option.defaultValue (Directory.GetCurrentDirectory())
             Memory.runMemory root DateTime.UtcNow Console.Out Console.Error sub
         | "recall" :: rest ->
             let root = Runs.projectRootFrom (Directory.GetCurrentDirectory()) |> Option.defaultValue (Directory.GetCurrentDirectory())
             Memory.runRecall root Console.Out Console.Error rest
-        | "memory" :: _ -> fail "usage: agentic-tool memory add|list|show|edit|delete|reindex|import (see: agentic-tool help memory)"
+        | "memory" :: _ -> fail "usage: agentic-tool memory add|list|show|edit|delete|reindex|proposals|accept|reject|import (see: agentic-tool help memory)"
         | "owner" :: rest ->
             Owner.runCli rest
         | "review" :: rest ->

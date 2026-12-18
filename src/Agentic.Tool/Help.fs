@@ -415,7 +415,7 @@ let commands: CommandHelp list =
             "Is it stale?", "agentic-tool map status" ] }
 
       { Name = "memory"
-        Summary = "Session memory: entries (add, list, show, edit, delete, reindex) and a read-only chat import dry run."
+        Summary = "Session memory: entries (add, list, show, edit, delete, reindex), review of proposals, and import from existing chats (dry run, extraction card, collect)."
         Usage =
           [ "agentic-tool memory add --type T --body TEXT [--scope S] [--scope-ref R] [--state S] [--origin O] [--author A] [--supersedes ID] [--session X] [--run X] [--commit X] [--target DIR]"
             "agentic-tool memory add --session-handoff --session ID [--file PATH] [--commit SHA] [--cap N] [--target DIR]"
@@ -424,7 +424,11 @@ let commands: CommandHelp list =
             "agentic-tool memory delete <id> [--force] [--target DIR]"
             "agentic-tool memory edit <id> [--body TEXT] [--type T] [--scope S] [--scope-ref R] [--state S] [...]"
             "agentic-tool memory reindex [--target DIR]"
-            "agentic-tool memory import --dry-run [--host claude|copilot] [--target DIR]" ]
+            "agentic-tool memory proposals [--target DIR]"
+            "agentic-tool memory accept|reject <id>... | --all [--target DIR]"
+            "agentic-tool memory import --dry-run [--host claude|copilot] [--target DIR]"
+            "agentic-tool memory import [--host claude|copilot] [--limit N] [--target DIR]"
+            "agentic-tool memory import --collect BATCH [--file PATH] [--target DIR]" ]
         Options =
           [ "entries", "one file per entry in .agents/memory/entries/<id>.md (front matter + body); the tool keeps .agents/memory git-ignored. type: decision | fact | dead_end | preference | open_question; scope: project | feature | session (feature and session need --scope-ref); state: accepted | proposed | rejected; origin: handoff | human | chat_import"
             "secrets", "an add or edit whose fields or body match a secret rule is refused; the rule id is named, the text is never shown"
@@ -433,7 +437,13 @@ let commands: CommandHelp list =
             "delete", "an entry that another entry names in its supersedes is refused (the message names the other entry); --force deletes it and removes that reference. Deleting the superseding entry is allowed and clears the superseded mark"
             "--session-handoff", "the orchestrator writes typed entries at checkpoint and at session end from a JSON file ({\"memory\": [{type, body, scope, scope_ref?}]} or a bare array); each item is validated like memory add, one invalid item refuses the file and nothing is written; entries are origin handoff, author agent, state accepted; the same item twice is one entry; at most 10 per session (--cap N), the rest is dropped and counted; --file defaults to _code_agent/ID/session-handoff.json, and a valid file there is also indexed once as source session_handoff; checkpoint done calls this itself when that file exists"
             "run handoff", "a run handoff may carry an optional memory[] with the same items; step done validates every item (an invalid one refuses the handoff and names it) and writes the entries only when it accepts, keyed by run key and item index so a retry never duplicates; the cap per session is memory.session_cap in pipeline.manifest.json (default 10), extra items are dropped and counted in the step done output; an accepted run handoff is also indexed once as source run_handoff (tokens, path and hash; a refused one is not), and memory reindex rebuilds these records from the files on disk"
+            "--topic KEY, --conflicts-with REF", "explicit links for recall: a topic key shared with a different decision, or the entry id, document path or path#heading this entry disagrees with (comma separated)"
             "--supersedes ID", "keeps the old entry and marks it superseded_by; superseded entries are not recalled"
+            "proposals, accept, reject", "entries from chats are written `proposed` and recall never returns them. `proposals` lists them with provenance, `supersedes` and `CONFLICTING with ...` marks; `accept` or `reject` take ids or --all. A rejected entry stays on disk as `rejected`, and a later import never proposes it again. `memory edit <id>` changes a proposal's text. Who may call accept, reject, edit and delete is spec 016 Q-P2 (open): no caller check exists"
+            "import (real run)", "reads the transcripts of this project through the adapters (read-only), takes the turns after each chat's cursor, newest chats first, up to the cap (default 20 chats or ~40000 estimated tokens; manifest memory.import.max_chats and memory.import.max_tokens; --limit N changes the chats; the next run continues where this one stopped), removes secret spans, writes a redacted input file in the per-user state (never in the project) and prints an EXTRACTION CARD. The orchestrator dispatches the card as ONE subagent on a cheap model with two tools (read the input file, write the output file); no model is called by this command and nothing runs in the background"
+            "import --collect BATCH", "validates the subagent's output (JSON: {batch, entries: [{type decision|preference|dead_end|open_question, body, host, chat, turn, topic?, conflicts_with?}]}) into `proposed` entries: a cited turn must be in the batch, a decision or preference needs a human turn (else it becomes open_question), the body rules and the secret scan apply again, at most memory.import.per_chat_cap (default memory.session_cap, 10) per chat, duplicates of entries in any state are skipped, and a later decision with the same topic key supersedes the earlier one. Then the cursors move. --file reads the output from another path"
+            "import metrics", "counts only (never chat text) go to .agents/memory/import/events.jsonl; `runs <session> --report` shows ## Chat import: transcripts and turns per host, records skipped, entries proposed, accepted, rejected and waiting, secret spans removed (summed over runs)"
+            "offer", "install and update print one line when the project has no memory entry and transcripts of it exist; nothing is read or written until you run memory import"
             "import --dry-run", "list the chat transcripts of this project per host with human and agent turn counts, skipped records and format mismatches, then a total; no model is called and no host file is changed. Without --dry-run: exit 1 (not implemented yet)"
             "--host H", "claude (~/.claude/projects) | copilot (Copilot CLI ~/.copilot/session-state and VS Code chat sessions); default: both"
             targetOpt
@@ -445,7 +455,7 @@ let commands: CommandHelp list =
 
       { Name = "recall"
         Summary = "Full-text recall over the memory entries and the documents (spec, plan, tasks, glossary, ADR) of this project (spec 016); no model is called."
-        Usage = [ "agentic-tool recall <query> | --before-ask <question> [--source S] [--scope project|feature|session] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]" ]
+        Usage = [ "agentic-tool recall <query> | --before-ask <question> [--question-id KEY] [--source S] [--scope project|feature|session] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]" ]
         Options =
           [ "--source S", "only hits of that source: spec | plan | tasks | glossary | adr | run_handoff | session_handoff | entry (the two handoff sources are defined but not indexed yet)"
             "--scope, --type", "only entries of that scope or type (type: decision | fact | dead_end | preference | open_question); a document has neither, so these drop document hits"
@@ -453,7 +463,9 @@ let commands: CommandHelp list =
             "ties", "equal scores order by authority: spec, plan, ADR, glossary, then tasks, then entries, then handoffs"
             "check", "an entry with --commit shows `check: files` when a file its body cites (a path like src/Foo.fs) differs between that commit and the working tree; read-only git, never in a directory that is not a git repository"
             "--limit N", "number of hits (default 5)"
-            "--before-ask Q", "Q is the question about to be put to the human (it is also the query); needs --session REF; appends `recall_asked` to that session's events.jsonl with a hash of Q (never the text), hit (any result) or miss, and the entry ids. It records only; a repeated question is not detected (spec 016 Q-P13 is open)"
+            "--before-ask Q", "Q is the question about to be put to the human (it is also the query); needs --session REF; appends `recall_asked` to that session's events.jsonl with a hash of Q (never the text), the question id, hit (any result) or miss, the entry ids and the `check` ones. Q-P13: a question is repeated (`repeat: true`, and a line is printed) when a `recall_asked` event with the same question id already is in that journal or an entry with that id exists; the id is --question-id KEY, else the hash of Q. A rephrased question is not detected"
+            "--question-id KEY", "the exact id of the question for the repeat rule (default: the hash of the question)"
+            "conflicts", "Q-P8: only explicit links. An entry that names another entry in `supersedes` or `conflicts_with` (an entry id, a document path or path#heading), or two entries with the same `topic` and different bodies, disagree; the lower source in the order spec, plan, ADR, glossary > tasks > entries > handoffs is marked `CONFLICTING with ...`, kept in the result and ranked below the one it disagrees with. Between two entries the older loses. No model and no guessing"
             "scope rules", "project entries are always eligible; a feature entry only when its scope_ref is the current feature (--feature, else the last segment of feature_directory in <target>/.specify/feature.json); a session entry only when --session is given and equals its scope_ref"
             "--feature REF, --session REF", "the current feature and session for the scope rules above"
             "--all-scopes", "skip the scope rules and return entries of every scope (for a human who wants everything)"
