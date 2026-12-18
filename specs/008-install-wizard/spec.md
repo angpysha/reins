@@ -130,7 +130,7 @@ flowchart LR
 - **FR-009**: The setup agent detects:
   - the hosts in use (014 host detection);
   - whether the project already has an install (`.agents/`, manifest) and its catalog version;
-  - every skill outside the catalog in `.claude/skills/`, `.cursor/skills/` and `.agents/custom/`, plus the copies `update` moved to `.agents/custom/migrated/`.
+  - every skill outside the catalog in the project folders the human names (open question 4: the agent proposes `.claude/skills/`, `.github/skills/`, `.agents/custom/` and the copies `update` moved to `.agents/custom/migrated/`, and never reads outside the project).
 
   It reports them before it changes anything.
 - **FR-010**: It proposes `install` for a new project and `update --preserve-user` for an existing one, shows the exact command, and runs it only after the human confirms. These commands stay human-only during a lane session (014 Bash guard). When a lane session is in progress, the agent shows the commands for the human to run in a terminal and runs none itself.
@@ -143,9 +143,9 @@ flowchart LR
   A skill from outside the project goes through the vendoring path (014 FR-075), not `skills add`. The agent never edits a skill's own files.
 - **FR-013**: It builds the indexes that exist:
   - `memory reindex` (016);
-  - once 014 E ships, the code map, plus a report of the project languages that have no `map` or `query` coverage (014 FR-062).
+  - the code map (`map build`, 014 E1), plus a report of the project languages that have no `map` or `query` coverage (014 FR-062).
 
-  Until then it states "no code map" and names the layers that are available.
+  When the map provider is not installed it states "no code map", shows the install line from `tools check`, and names the layers that are available.
 - **FR-014**: Once 016 F ships, it offers `memory import --dry-run` and shows what a real import would read. It never starts an import without the human's yes.
 - **FR-015**: It ends with `verify` and the summary of FR-008: each step as `ok`, `fail`, `skip` or `not available yet`, with the next command for every `fail`. Run again on a set-up project (FR-004), it changes nothing that is already in order.
 - **FR-016**: It writes no secret and no chat text into its summary or into the project (FR-005). Skill contents are shown by name, description and size only, not copied into chat.
@@ -189,5 +189,8 @@ flowchart LR
 2. Should wizard install global `agentic-tool` from local nupkg automatically or only
    verify it’s already installed?
 3. Include legacy-discovery / mcp-codebase-search as optional wizard steps in v1?
+   **Decided (owner, 2026-12-18): no.** v1 builds only the code map (014 E1 shipped it); legacy-discovery and mcp-codebase-search are not wizard steps.
 4. (setup agent) Is the host's user-level skill folder (for example `~/.claude/skills/`) also scanned for old skills, or only the project? Scanning it reads outside the project.
+   **Decided (owner, 2026-12-18): only the project.** The agent never reads the host's user-level folders. The human names the folders inside the project to look in; the agent proposes the default ones (`.claude/skills/`, `.github/skills/`, `.agents/custom/`, `.agents/custom/migrated/`) and scans only what the human confirms.
 5. (setup agent) Which hosts get the `pipeline-setup` command first: Claude Code only, or every host with `user_command` support?
+   **Decided (owner, 2026-12-18): Claude Code and GitHub Copilot first; not Cursor in v1.**
