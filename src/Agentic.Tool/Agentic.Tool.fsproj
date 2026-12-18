@@ -72,6 +72,7 @@
     <Compile Include="Workspace.fs" />
     <Compile Include="MemoryDocs.fs" />
     <Compile Include="Memory.fs" />
+    <Compile Include="GateRecords.fs" />
     <Compile Include="MemoryCapture.fs" />
     <Compile Include="MemoryPrior.fs" />
     <Compile Include="ReuseCheck.fs" />
@@ -82,6 +83,7 @@
     <Compile Include="ReviewRequest.fs" />
     <Compile Include="Dossier.fs" />
     <Compile Include="Owner.fs" />
+    <Compile Include="GateCapture.fs" />
     <Compile Include="Steps.fs" />
     <Compile Include="Hooks.fs" />
     <Compile Include="Report.fs" />

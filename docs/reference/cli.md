@@ -26,6 +26,7 @@ Same text as the CLI: `agentic-tool help <command>` (or `agentic-tool <command> 
 | [`skills`](#skills) | User skills and vendored upstream skills: add, bind, remove, list, outdated, update. |
 | [`owner`](#owner) | Feature owner: check the feature dossier (dossier.md) against the ids the tool reads from spec.md, tasks.md and memory (spec 017 FR-013, FR-014, FR-016, FR-024). |
 | [`review`](#review) | Local review (spec 017): build the review package of a session, print the reviewer card, store and read findings, give the human the must-verify summary and record the verdict. The tool never starts a host session. |
+| [`gates`](#gates) | Gate learning, stage 1 (spec 018 FR-001..FR-005): read the decision records the tool writes for every human gate answer, on every lane. |
 | [`prior-work`](#prior-work) | Prior-work gate (spec 016 FR-019): the human's answer when the requirements handoff judges the request a duplicate of earlier work, or in conflict with it. Human-only. |
 | [`map`](#map) | The code map (spec 014 FR-057, FR-060, increment E1): a commit-stamped index of symbols, callers and dependents built by codebase-memory-mcp, from which `step next` cuts a slice for implement cards. The map is never committed and never loaded whole. |
 | [`memory`](#memory) | Session memory: entries (add, list, show, edit, delete, reindex), review of proposals, and import from existing chats (dry run, extraction card, collect). |
@@ -979,6 +980,38 @@ List findings:
 
 ```bash
 agentic-tool review findings list s-2026-12-16
+```
+
+## gates
+
+Gate learning, stage 1 (spec 018 FR-001..FR-005): read the decision records the tool writes for every human gate answer, on every lane.
+
+```text
+agentic-tool gates decisions [--gate ID|KIND] [--since DATE] [--json] [--target DIR]
+```
+
+| Option | Meaning |
+|--------|---------|
+| `decisions` | lists the decision records, newest last, with counts per gate. `--gate` takes a gate id (`review-spec`) or a gate kind (`spec`, `plan`, `tasks`, `review`, `prior_work`, `final`, `other`); `--since` keeps records at or after a date (`2026-12-18` or an ISO time, UTC); `--json` prints counts and every record |
+| `what is recorded` | one record file per human answer: the gate verdict at `step done` (the human's reply in the chat, source `chat`, or `step done --verdict`, source `cli`; the attestation status is kept), `prior-work answer`, and `owner approve-reason`. Each holds the gate id and kind, lane, run key, session, feature, task, references and SHA-256 hashes of what the human saw (never a copy), the recommendations of the owner, the reviewer and the prior-work check at that moment, the answer, the reason and the time |
+| `where` | the git common directory of the project (`.git/agentic/gate-decisions/records/` of the main checkout), shared by every worktree and kept when a worktree is removed; never committed. A project that is not a git repository uses `.agents/gate-decisions/records/`. A record is created once and never edited; a corrected prior-work answer or reason is a new record naming the one it supersedes |
+| `reason` | the reason passes the secret scan before it is written: a hit is replaced by `[redacted:<rule>]` (`reason_redacted` true), and a reason that still has a hit is dropped |
+| `report` | `agentic-tool runs <session> --report` adds a `## Gate decisions` section with the counts per gate of the session |
+| `--target DIR` | target repository (default: current directory) |
+| `exit codes` | 0 listed, 2 bad arguments |
+
+**Examples**
+
+Everything:
+
+```bash
+agentic-tool gates decisions
+```
+
+One gate kind since a date, as JSON:
+
+```bash
+agentic-tool gates decisions --gate final --since 2026-12-18 --json
 ```
 
 ## prior-work

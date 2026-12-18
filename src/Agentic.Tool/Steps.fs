@@ -4080,6 +4080,13 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
             match ledgerWritten with
             | Error e -> refused $"gate '{key}': the verdict could not be recorded in the gate ledger ({e}); nothing was passed to the engine"
             | Ok() ->
+            // Spec 018 FR-001: one decision record per human gate answer, beside the ledger entry. A failed write never
+            // blocks the gate (the ledger holds the verdict); it is a guard event.
+            if recorded.IsNone then
+                let lane = match lock with Some l -> l.WorkflowId | None -> defaultArg (jstr card "workflow_id") ""
+                match GateCapture.recordVerdict project now opts.Session lane gateId key runId v source (ownerGateOfGateStep lockedWorkflow gateId) (g.VerdictFile = Some "prior_work") with
+                | Ok _ -> ()
+                | Error e -> guardEvent sdir now "gate_decision_record_failed" [ "engine_run_id", runId; "gate", gateId; "reason", e ]
             match (if run.State = Closed then Ok(run, []) else Runs.close now "done" [] [] (Some v) run) with
             | Error e -> refused e
             | Ok(closed, events) ->

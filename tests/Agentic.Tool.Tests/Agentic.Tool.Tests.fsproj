@@ -54,6 +54,7 @@
     <Compile Include="ReviewGateTests.fs" />
     <Compile Include="ReviewLessonsTests.fs" />
     <Compile Include="MemoryPriorTests.fs" />
+    <Compile Include="GateRecordsTests.fs" />
     <Compile Include="MemoryImportTests.fs" />
     <Compile Include="ReuseCheckTests.fs" />
     <Compile Include="EvidenceTests.fs" />

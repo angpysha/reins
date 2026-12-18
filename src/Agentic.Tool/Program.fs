@@ -710,6 +710,9 @@ let private mainWith (argv: string array) : int =
             Owner.runCli rest
         | "review" :: rest ->
             ReviewCli.runCli rest
+        // Spec 018 stage 1: read the gate decision records (the tool writes them at every human gate answer).
+        | "gates" :: rest ->
+            GateRecords.runCli (Directory.GetCurrentDirectory()) Console.Out Console.Error rest
         // Spec 016 FR-019 (Q-P11): the human's answer to the prior-work gate; the pre-bash hook blocks it from an agent's Bash.
         | "prior-work" :: rest ->
             MemoryPrior.runCli (Directory.GetCurrentDirectory()) DateTime.UtcNow Console.Out Console.Error rest
@@ -737,7 +740,7 @@ let private mainWith (argv: string array) : int =
                 printfn "unknown"
             0
         | command :: _ ->
-            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | secrets | owner | review | prior-work | map | memory | recall | toon | version)"
+            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | secrets | owner | review | gates | prior-work | map | memory | recall | toon | version)"
     with
     | PathSafety.UnsafePath msg -> fail msg
     | :? ArgumentException as ex -> fail ex.Message
