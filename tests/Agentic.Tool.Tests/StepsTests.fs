@@ -561,6 +561,54 @@ let ``step config carries task id, work kind and declared files`` () =
     Assert.Equal("bd-7", card["task_id"].GetValue<string>())
     Assert.Equal("fix", card["work_kind"].GetValue<string>())
 
+// --- Spec 014 E2: work_kind on the card, diagnose ---
+
+let private fanStub (item: string) =
+    obj ("""{"run_id":"r","step_id":"implement","key":"implement__0","role":"implement","retry_cap":2,"inside_fan_out":true,"item":""" + item + "}")
+
+[<Fact>]
+let ``E2 card takes work_kind from the plan item, then a marker in the task line, then the step`` () =
+    let kindOf (c: System.Text.Json.Nodes.JsonObject) = match c["work_kind"] with null -> "" | n -> n.GetValue<string>()
+    let fromItem = enrichCard (fanStub """{"id":"T5","title":"Repair the parser","work_kind":"fix"}""") (enrichment None)
+    Assert.Equal("fix", kindOf fromItem)
+    Assert.False(fromItem.ContainsKey "work_kind_note")
+    let fromMarker = enrichCard (fanStub """{"id":"T6","title":"[fix] Repair the parser"}""") (enrichment None)
+    Assert.Equal("fix", kindOf fromMarker)
+    let fromStep = enrichCard (fanStub """{"id":"T7","title":"Add a verb"}""") { enrichment None with Config = { emptyConfig with WorkKind = Some "feature" } }
+    Assert.Equal("feature", kindOf fromStep)
+    // the item wins over the step
+    let both = enrichCard (fanStub """{"id":"T8","title":"x","work_kind":"refactor"}""") { enrichment None with Config = { emptyConfig with WorkKind = Some "fix" } }
+    Assert.Equal("refactor", kindOf both)
+
+[<Fact>]
+let ``E2 an unknown or invalid work_kind is treated as not fix and the card says so`` () =
+    let unknown = enrichCard (fanStub """{"id":"T9","title":"Add a verb"}""") (enrichment None)
+    Assert.False(unknown.ContainsKey "work_kind")
+    Assert.Contains("treated as not `fix`", unknown["work_kind_note"].GetValue<string>())
+    let bad = enrichCard (fanStub """{"id":"T9","title":"x","work_kind":"bugfix"}""") (enrichment None)
+    Assert.False(bad.ContainsKey "work_kind")
+    Assert.Contains("'bugfix' is not one of", bad["work_kind_note"].GetValue<string>())
+    let brief = renderBrief bad 1 "claude" None None []
+    Assert.Contains("Work kind: work_kind 'bugfix'", brief.Replace("\r\n", "\n"))
+
+[<Fact>]
+let ``E2 a diagnose step is read from the workflow and marked on the card`` () =
+    let root =
+        yamlRoot "steps:\n  - id: diagnose\n    type: agent\n    role: implement\n    work_kind: fix\n    diagnose: true\n"
+    let c = stepConfig root "diagnose"
+    Assert.True(c.Diagnose)
+    let card = enrichCard stub { enrichment None with Config = c }
+    Assert.True(card["diagnose"].GetValue<bool>())
+    let brief = renderBrief card 1 "claude" None None []
+    Assert.Contains("DIAGNOSE run", brief)
+
+[<Fact>]
+let ``E2 a diagnose run is refused for a tracked file it changed, not for untracked notes or the session folder`` () =
+    let reasons =
+        diagnoseReasonsOf [ "src/a.fs"; "notes/diag.md"; "_code_agent/s/runs/k/x.json" ] (Set.ofList [ "notes/diag.md" ])
+    Assert.Equal<string list>([ "diagnose_changed_tracked_file: src/a.fs (a diagnose run reads and runs code but changes no tracked file; put the diagnosis in the handoff)" ], reasons)
+    Assert.Empty(diagnoseReasonsOf [] Set.empty)
+
 // --- T044: usage log ---
 
 [<Fact>]

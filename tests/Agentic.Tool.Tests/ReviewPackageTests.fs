@@ -149,3 +149,33 @@ let ``unknown session and unresolvable base are errors`` () =
     withProject false (fun root ->
         Assert.True(Result.isError (ReviewPackage.build root "nope" DateTime.UtcNow opts))
         Assert.True(Result.isError (ReviewPackage.build root "s1" DateTime.UtcNow { opts with Base = Some "no-such-rev" })))
+
+// --- Spec 014 E2 (FR-054, Validation 6 and 9): the evidence of the reviewed task, labelled when it rests on fallback ---
+
+[<Fact>]
+let ``E2 the package holds the evidence of the reviewed task, not of the newest implement run`` () =
+    withProject true (fun root ->
+        let session = Runs.sessionDir root "s1"
+        let now = DateTime(2026, 12, 16, 10, 5, 0, DateTimeKind.Utc)
+        Runs.openRun session now (newRun "impl2" "implement" (Some "T010")) |> function Ok _ -> () | Error e -> failwith e
+        File.WriteAllText(Runs.handoffPath session "impl2", "{\"result\":\"done\",\"summary\":\"other\",\"outputs\":{\"evidence\":\"OTHER-TASK-EVIDENCE\"}}")
+        let pkg = File.ReadAllText (build root { opts with Task = Some "T009" }).PackageFile
+        Assert.Contains("EVIDENCE-BLOCK-TEXT", pkg)
+        Assert.DoesNotContain("OTHER-TASK-EVIDENCE", pkg)
+        Assert.DoesNotContain(summarySecret, pkg)
+        // the three parts the contract names: task, diff, evidence
+        Assert.Contains("T009 Package builder", pkg)
+        Assert.Contains("## 1. Diff", pkg)
+        Assert.Contains("## 3. Evidence block", pkg))
+
+[<Fact>]
+let ``E2 evidence checked against fallback search is labelled in the package`` () =
+    withProject true (fun root ->
+        let session = Runs.sessionDir root "s1"
+        let run = match Runs.readRun session "impl" with Ok r -> r | Error e -> failwith e
+        let extra = run.Extra.DeepClone().AsObject()
+        extra["evidence_basis"] <- System.Text.Json.Nodes.JsonValue.Create "fallback"
+        extra["evidence_note"] <- System.Text.Json.Nodes.JsonValue.Create "evidence relies on fallback results: no usable code map"
+        Runs.writeRun session { run with Extra = extra }
+        let pkg = File.ReadAllText (build root opts).PackageFile
+        Assert.Contains("Evidence basis: fallback. evidence relies on fallback results", pkg))

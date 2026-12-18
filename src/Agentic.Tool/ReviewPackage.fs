@@ -61,11 +61,20 @@ let private jsonText (n: JsonNode) : string =
     | _ -> n.ToJsonString(PipelineHome.jsonOptions)
 
 /// `outputs.<name>` of the handoff of the latest run of `role` that has it.
-let private handoffOutput (project: string) (session: string) (role: string) (name: string) : string option =
+/// The implement run of the reviewed task: the newest run of the role with that task id, else the newest run of the role.
+let private runsOfTask (runs: Runs.Run list) (role: string) (task: string option) : Runs.Run list =
+    let ofRole = runs |> List.filter (fun r -> r.Role = role)
+    match task with
+    | Some t ->
+        match ofRole |> List.filter (fun r -> r.TaskId = Some t) with
+        | [] -> ofRole
+        | own -> own
+    | None -> ofRole
+
+let private handoffOutput (project: string) (session: string) (role: string) (task: string option) (name: string) : string option =
     let sd = Runs.sessionDir project session
     let runs, _ = Runs.listRuns sd
-    runs
-    |> List.filter (fun r -> r.Role = role)
+    runsOfTask runs role task
     |> List.rev
     |> List.tryPick (fun r ->
         let p = Runs.handoffPath sd r.Key
@@ -160,8 +169,17 @@ let build (project: string) (session: string) (now: DateTime) (o: Options) : Res
                         match taskLine project o.Feature id with
                         | Some l -> l, $"{id}"
                         | None -> $"{id}: no line for this id was found in tasks.md of the feature", $"{id} (no tasks.md line)"
-                let evidence = handoffOutput project session "implement" "evidence"
-                let mapSlice = handoffOutput project session "implement" "map_slice"
+                let evidence = handoffOutput project session "implement" taskId "evidence"
+                let evidenceBasis =
+                    runsOfTask (fst (Runs.listRuns sd)) "implement" taskId
+                    |> List.rev
+                    |> List.tryPick (fun r ->
+                        match r.Extra["evidence_basis"] |> Option.ofObj |> Option.map (fun n -> n.ToString()) with
+                        | Some b when b <> "map" ->
+                            let note = match r.Extra["evidence_note"] |> Option.ofObj with Some n -> n.ToString() | None -> ""
+                            Some(b, note)
+                        | _ -> None)
+                let mapSlice = handoffOutput project session "implement" taskId "map_slice"
                 let tests =
                     let fromFiles =
                         [ for f in o.TestFiles do
@@ -199,6 +217,12 @@ let build (project: string) (session: string) (now: DateTime) (o: Options) : Res
                 line "## 3. Evidence block"
                 line ""
                 line (match evidence with Some e -> fenced e | None -> "no evidence block: the implement handoff carries none.")
+                // Spec 014 E2 (Validation 9): evidence checked against fallback search or a stale map is labelled for the reviewer.
+                match evidenceBasis with
+                | Some(b, note) ->
+                    line ""
+                    line $"Evidence basis: {b}. {note}"
+                | None -> ()
                 line ""
                 line "## 4. Map slice"
                 line ""

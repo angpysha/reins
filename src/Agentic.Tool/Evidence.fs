@@ -1,0 +1,217 @@
+module Agentic.Tool.Evidence
+
+// Spec 014 increment E2 (FR-051..FR-056): `work_kind` and the evidence block of an implement handoff.
+//
+// - `resolveWorkKind`: the kind of a task comes from the plan item (`work_kind`), else a `[fix]`-style marker in the task
+//   line, else the step; an unknown or invalid value is "not fix" and the card says so.
+// - `check`: the `step done` refusals. A `fix` task needs a complete block (symptom, reproduction, cause as file:line,
+//   mechanism, alternatives ruled out, blast radius with how it was found, a test or the reason there is none). Any
+//   task that cites a `file:line` or a symbol is checked: the file and line must exist; a symbol must be in the code map,
+//   and with no usable map it is looked up by a labelled word search (`fallback`).
+// The checks prove that the citations exist, not that the diagnosis is right (FR-056).
+
+open System
+open System.IO
+open System.Text.RegularExpressions
+open System.Text.Json.Nodes
+
+let workKinds = [ "feature"; "fix"; "refactor"; "docs" ]
+
+let private marker = Regex(@"(?<![A-Za-z0-9_])(?:\[(feature|fix|refactor|docs)\]|kind:(feature|fix|refactor|docs))(?![A-Za-z0-9_])", RegexOptions.IgnoreCase)
+
+/// The work kind of a card and, when it is not one of the four, a note for the card and brief. First hit wins: the plan
+/// item's `work_kind`, a `[fix]` or `kind:fix` marker in the task title, the step's own `work_kind`.
+let resolveWorkKind (itemKind: string option) (title: string option) (stepKind: string option) : string option * string option =
+    let norm (s: string) = s.Trim().ToLowerInvariant()
+    let fromTitle =
+        title
+        |> Option.bind (fun t ->
+            let m = marker.Match t
+            if m.Success then Some(norm (if m.Groups[1].Success then m.Groups[1].Value else m.Groups[2].Value)) else None)
+    let nonBlank (o: string option) = o |> Option.filter (fun s -> s.Trim() <> "")
+    let picked = nonBlank itemKind |> Option.orElse fromTitle |> Option.orElse (nonBlank stepKind)
+    match picked with
+    | Some k ->
+        let k = norm k
+        if List.contains k workKinds then Some k, None
+        else None, Some(sprintf "work_kind '%s' is not one of %s: the task is treated as not `fix`" k (String.Join(" | ", workKinds)))
+    | None ->
+        None, Some "work_kind unknown: the task is treated as not `fix` (name it in the plan item as work_kind: fix | feature | refactor | docs)"
+
+// ---------------------------------------------------------------------------
+// The evidence block
+// ---------------------------------------------------------------------------
+
+type Mode =
+    /// The diagnose run of a `fix` task: a diagnosis, no patch, so no test and no blast radius yet.
+    | Diagnose
+    | Implement
+
+type Outcome =
+    { Reasons: string list
+      /// How the citations were checked: `map`, `map_stale` or `fallback`. None when nothing was cited and nothing was required.
+      Basis: string option
+      /// Why the basis is not `map`, for the run record and the report.
+      Note: string option }
+
+let noEvidence = { Reasons = []; Basis = None; Note = None }
+
+let private text (o: JsonObject) (k: string) : string =
+    match o[k] with
+    | :? JsonValue as v -> (match v.TryGetValue<string>() with | true, s -> s.Trim() | _ -> v.ToString().Trim())
+    | _ -> ""
+
+let private obj (o: JsonObject) (k: string) : JsonObject option =
+    match o[k] with
+    | :? JsonObject as x -> Some x
+    | _ -> None
+
+let private items (o: JsonObject) (k: string) : JsonNode list =
+    match o[k] with
+    | :? JsonArray as a -> a |> Seq.choose Option.ofObj |> Seq.toList
+    | _ -> []
+
+let private location = Regex(@"^(.+?):(\d+)(?:[-–]\d+)?$", RegexOptions.Compiled)
+
+type Cite =
+    { File: string
+      Line: int
+      Symbol: string option }
+
+/// A citation is `"file:line"`, `"file:line-line"`, or an object `{file, line, symbol?}`.
+let private parseCite (n: JsonNode) : Result<Cite, string> =
+    match n with
+    | :? JsonValue as v ->
+        let s = (match v.TryGetValue<string>() with | true, x -> x | _ -> v.ToString()).Trim()
+        let m = location.Match s
+        if m.Success then Ok { File = m.Groups[1].Value.Trim(); Line = int m.Groups[2].Value; Symbol = None }
+        else Error s
+    | :? JsonObject as o ->
+        let f = text o "file"
+        let ln = match Int32.TryParse(text o "line") with | true, n -> n | _ -> 0
+        let sym = text o "symbol"
+        if f <> "" && ln > 0 then Ok { File = f; Line = ln; Symbol = (if sym = "" then None else Some sym) }
+        else Error(if f = "" then "(no file)" else f + ":" + text o "line")
+    | _ -> Error "(not a citation)"
+
+let private short (c: string) = if c.Length > 7 then c.Substring(0, 7) else c
+
+let private shown (s: string) = s.Replace('\\', '/')
+
+/// Pure over the file system: does `file:line` exist? Returns the problem or None.
+let private citeProblem (project: string) (c: Cite) : string option =
+    let rooted = Path.IsPathRooted c.File || c.File.Replace('\\', '/').Split('/') |> Array.contains ".."
+    if rooted then Some "the path leaves the project; cite a project-relative path"
+    else
+        let p = Path.Combine(project, c.File)
+        if not (File.Exists p) then Some "file not found"
+        else
+            try
+                let n = File.ReadLines p |> Seq.length
+                if c.Line < 1 || c.Line > n then Some(sprintf "line is outside the file (%d lines)" n) else None
+            with _ -> Some "file cannot be read"
+
+let private wordIn (project: string) (file: string option) (name: string) : bool =
+    let last = name.Split('.') |> Array.last
+    let rx = Regex(@"\b" + Regex.Escape last + @"\b")
+    let inFile (rel: string) =
+        try
+            let p = Path.Combine(project, rel)
+            File.Exists p && FileInfo(p).Length < 400_000L && rx.IsMatch(File.ReadAllText p)
+        with _ -> false
+    match file with
+    | Some f when File.Exists(Path.Combine(project, f)) -> inFile f
+    | _ -> CodeMap.projectFiles project |> List.truncate 4000 |> List.exists inFile
+
+/// The refusals of one handoff's evidence. `evidence` is `outputs.evidence` (None when the handoff has none).
+let check (project: string) (workKind: string option) (mode: Mode) (evidence: JsonObject option) : Outcome =
+    let isFix = (workKind = Some "fix")
+    let reasons = ResizeArray<string>()
+    let missing (field: string) = reasons.Add $"missing_field: evidence.{field}"
+    match evidence with
+    | None when isFix ->
+        missing "(the whole block)"
+        { Reasons = List.ofSeq reasons; Basis = None; Note = None }
+    | None -> noEvidence
+    | Some e ->
+        if isFix then
+            for f in [ "symptom"; "reproduction"; "mechanism" ] do
+                if text e f = "" then missing f
+            if items e "alternatives_ruled_out" |> List.isEmpty then missing "alternatives_ruled_out"
+            if mode = Implement then
+                let by = obj e "blast_radius" |> Option.map (fun b -> text b "found_by") |> Option.defaultValue ""
+                if by = "" then missing "blast_radius.found_by"
+                elif not (List.contains by [ "map"; "query"; "structural"; "fallback" ]) then
+                    reasons.Add $"bad_field: evidence.blast_radius.found_by is '{by}', one of map | query | structural | fallback"
+                let hasTest = (obj e "test" |> Option.exists (fun t -> text t "name" <> "")) || text e "no_test_reason" <> ""
+                if not hasTest then missing "test (name, or no_test_reason)"
+        // The cause: a root cause cited as file:line, required for `fix`.
+        let causeNode = e["cause"] |> Option.ofObj
+        let cites = ResizeArray<Cite>()
+        let addCite (label: string) (n: JsonNode) =
+            match parseCite n with
+            | Ok c -> cites.Add c
+            | Error raw -> reasons.Add $"bad_citation: {label} '{raw}' is not file:line"
+        match causeNode with
+        | Some n -> addCite "evidence.cause" n
+        | None -> if isFix then reasons.Add "missing_field: evidence.cause (a root cause as file:line)"
+        for n in items e "citations" do addCite "evidence.citations item" n
+        let named =
+            items e "symbols"
+            |> List.choose (fun n ->
+                match n with
+                | :? JsonValue as v ->
+                    match v.TryGetValue<string>() with
+                    | true, s when s.Trim() <> "" -> Some(s.Trim(), (None: string option))
+                    | _ -> None
+                | _ -> None)
+        let fromCites = cites |> Seq.choose (fun c -> c.Symbol |> Option.map (fun s -> s, Some c.File)) |> Seq.toList
+        let symbols = (named @ fromCites) |> List.distinct
+        for c in cites |> Seq.distinct do
+            match citeProblem project c with
+            | Some why -> reasons.Add $"bad_citation: {shown c.File}:{c.Line} ({why})"
+            | None -> ()
+        // Symbols: the map when there is one, else a labelled word search.
+        let cfg = CodeMap.readConfig project
+        let mutable stale = false
+        let mutable fell = false
+        let mutable noMapWhy = None
+        for (s, file) in symbols do
+            match CodeMap.lookupSymbol project cfg s with
+            | CodeMap.InMap fresh -> if not fresh then stale <- true
+            | CodeMap.NotInMap(true, commit) ->
+                reasons.Add $"unknown_symbol: {s} is not in the code map (map commit {short commit}); cite code that exists in the tree, as file:line"
+            | CodeMap.NotInMap(false, commit) ->
+                // A stale map may predate the symbol: the working tree decides, and the check is labelled.
+                stale <- true
+                if not (wordIn project file s) then
+                    reasons.Add $"unknown_symbol: {s} is not in the stale code map (map commit {short commit}) and no word match in the tree"
+            | CodeMap.NoMap why ->
+                fell <- true
+                noMapWhy <- Some why
+                if not (wordIn project file s) then
+                    reasons.Add $"unknown_symbol: {s} not found by the fallback word search (no code map: {why})"
+        let declaredFallback = (obj e "blast_radius" |> Option.map (fun b -> text b "found_by") = Some "fallback")
+        let basis =
+            if fell || declaredFallback then Some "fallback"
+            elif stale then Some "map_stale"
+            elif symbols.IsEmpty && not isFix then None
+            else
+                // No symbol needed the map: the basis is the map only when a usable fresh map exists.
+                match CodeMap.status project cfg with
+                | CodeMap.Built(_, _, false) -> Some "map"
+                | CodeMap.Built(_, _, true) -> Some "map_stale"
+                | _ -> Some "fallback"
+        let note =
+            match basis with
+            | Some "fallback" ->
+                let why = match noMapWhy with Some w -> $" ({w})" | None -> ""
+                Some $"evidence relies on fallback results: no usable code map{why}; file:line citations were checked against the files, symbols by word search"
+            | Some "map_stale" -> Some "evidence was checked against a stale code map"
+            | _ -> None
+        { Reasons = List.ofSeq reasons; Basis = basis; Note = note }
+
+/// True for the refusal reasons this module produces (the human-stop line names the refused evidence for them).
+let isEvidenceReason (reason: string) : bool =
+    [ "missing_field: evidence"; "bad_citation:"; "unknown_symbol:"; "bad_field: evidence"; "diagnose_changed_tracked_file:" ]
+    |> List.exists (fun p -> reason.StartsWith(p, StringComparison.Ordinal))

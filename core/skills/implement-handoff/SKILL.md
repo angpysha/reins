@@ -27,3 +27,7 @@ Put `outputs.reuse_check` in the handoff, one item for your task:
 - `task` is the task id of your card. `path` is a project-relative file that exists. The reason is one line.
 
 `step done` refuses a missing item, a decision other than `reuse`, `extend` or `new`, an empty reason, and `reuse` or `extend` with no path or a path that does not exist.
+
+## Evidence (spec 014 E2)
+
+If the card says `Work kind: fix`, `outputs.evidence` is required, and a citation of a missing file:line or of a symbol that is not in the code map is refused. Load the module `implement-evidence` for the block and the rules. A card with no kind is treated as not `fix`.

@@ -1045,3 +1045,38 @@ let coverage (cfg: Config) (langs: (string * int) list) (tools: (string * string
           Files = n
           Layers = [ if covers "map" l then yield "map"
                      if covers "query" l then yield "query" ] })
+
+// ---------------------------------------------------------------------------
+// Symbol lookup for evidence checks (spec 014 E2, FR-053)
+// ---------------------------------------------------------------------------
+
+type SymbolLookup =
+    /// The map names the symbol; `fresh` is false when the map was built at another commit than HEAD.
+    | InMap of fresh: bool
+    | NotInMap of fresh: bool * mapCommit: string
+    /// No usable map (no provider, not built, or the query failed): the caller falls back to a labelled word search.
+    | NoMap of string
+
+/// Looks one symbol name up in the built map. The provider's rows are filtered by exact name here, so a provider that
+/// ignores the filter cannot make an invented name look present.
+let private queryableName (n: string) = Regex.IsMatch(n, @"^[A-Za-z_][A-Za-z0-9_]*$")
+
+let lookupSymbol (project: string) (cfg: Config) (cited: string) : SymbolLookup =
+    // `Module.name` or `Type.member` is looked up by its last segment, the name the map stores.
+    let name = (cited.Split('.') |> Array.last)
+    if not (queryableName name) then NoMap "the symbol name has characters a map query does not take"
+    else
+        match status project cfg with
+        | NoProvider why -> NoMap why
+        | NotBuilt -> NoMap "the map is not built (run: agentic-tool map build)"
+        | Built(stamp, _, stale) ->
+            match resolveProvider project cfg with
+            | Error why -> NoMap why
+            | Ok p ->
+                let q =
+                    $"MATCH (n:Function|Method|Class|Interface|Type|Struct|Enum|Module) WHERE n.name = {lit name} RETURN n.name AS name, labels(n) AS kind, n.file_path AS file, n.start_line AS line LIMIT 50"
+                match cypher p stamp.ProjectName q with
+                | Error why -> NoMap why
+                | Ok rows ->
+                    let found = rows |> List.exists (fun r -> cell r [ "name"; "n.name" ] = name)
+                    if found then InMap(not stale) else NotInMap(not stale, stamp.Commit)

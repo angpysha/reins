@@ -521,7 +521,7 @@ rules:
     rule: "FR-063: every agent run records whether the query layer was available (metrics.code_intel.query) and runs --report marks degraded mode"
     source: "spec 014 FR-063, plan E Validation 9 (first half)"
     enforcement: partial
-    gap: "availability is the tool check of Serena at dispatch (an installed Serena the host cannot reach from an isolated agent still reads available); the half that the evidence cites fallback results is increment E2 and not built"
+    gap: "availability is the tool check of Serena at dispatch (an installed Serena the host cannot reach from an isolated agent still reads available); the half that the evidence cites fallback results is built in E2 (see evidence-basis-labelled)"
     enforced_by:
       - "agentic-tool step next (metrics.code_intel)"
       - "agentic-tool runs --report (section Code intelligence)"
@@ -532,3 +532,54 @@ rules:
     gap: "the guard is inside agentic-tool (CodeMap.allowedArgv); an agent's own Bash can still run the binary's install verb, no hook blocks it"
     enforced_by:
       - "agentic-tool map build and step next (CodeMap.allowedArgv refuses any other call; a different version is not used)"
+  - id: work-kind-on-card
+    rule: "FR-051: a card carries `work_kind` (feature | fix | refactor | docs) from the plan item, a `[fix]` marker in the task line, or the step; an unknown or invalid kind is treated as not `fix` and the card and brief say so"
+    source: "spec 014 FR-051, plan E item 6"
+    enforcement: partial
+    gap: "the kind is only as good as the plan item or task line that names it: a bug fix written down as `feature` is not checked as a fix, and nothing detects that. The lane workflows do not yet insert a diagnose step: a card is a diagnose run only where a workflow step says `diagnose: true`"
+    enforced_by:
+      - "agentic-tool step next (enrichCard: work_kind, work_kind_note, diagnose; brief line `Work kind`)"
+  - id: diagnose-changes-no-tracked-file
+    rule: "FR-051: a diagnose run (`diagnose: true` on the card) is refused when a tracked file differs from its dispatch baseline; untracked files and the session folder are allowed"
+    source: "spec 014 FR-051, plan E Validation 4"
+    enforcement: partial
+    gap: "the check needs the dispatch baseline (a git repository) and is skipped, as the declared-files check is, when git or the baseline is missing; a file the run changed and then reverted is not seen"
+    enforced_by:
+      - "agentic-tool step done (diagnose_changed_tracked_file)"
+  - id: fix-evidence-complete
+    rule: "FR-052, FR-053, SC-015: a done handoff of a `fix` implement or diagnose card carries `outputs.evidence` with symptom, reproduction, cause as file:line, mechanism, alternatives ruled out (and for implement: blast radius with how it was found, a test or the reason there is none); a missing field is refused and counts as an attempt"
+    source: "spec 014 FR-052, FR-053, plan E Validation 1"
+    enforcement: partial
+    gap: "checks that the fields exist and cite real places, not that the diagnosis is true (FR-056); the shallow-fix signal list (assertion removed, test skipped, exception swallowed, warning suppressed, only tests changed; Validation 3) is not built; the `step done` path needs a Spec Kit engine run and was tested through its pure check, not end to end"
+    enforced_by:
+      - "agentic-tool step done (Evidence.check: missing_field, bad_field)"
+      - "core/skills/implement-evidence/SKILL.md (text)"
+  - id: evidence-citations-exist
+    rule: "FR-053: any handoff that cites `file:line` or a symbol is refused when the file or line does not exist, or the symbol is absent from the code map; with no usable map the symbol is checked by a labelled word search"
+    source: "spec 014 FR-053, plan E Validation 2"
+    enforcement: partial
+    gap: "a symbol is looked up by name, not by type or path, so a same-named symbol elsewhere passes; a symbol the map does not index (for example a let-bound value) is refused under a fresh map; a stale map or no map falls back to a word search of the files; only handoffs of implement and diagnose cards are checked"
+    enforced_by:
+      - "agentic-tool step done (Evidence.check: bad_citation, unknown_symbol)"
+  - id: evidence-refusal-cap
+    rule: "FR-055, Validation 5: evidence refusals count as attempts; at the cap the run is stopped for the human, the refused evidence stays in the run folder (handoff.json, handoff.rejected.N.json) and no further card is issued"
+    source: "spec 014 FR-055, plan E Validation 5"
+    enforcement: full
+    enforced_by:
+      - "agentic-tool step done (Runs.refuse and the human-stop line name the refused evidence)"
+  - id: evidence-basis-labelled
+    rule: "Validation 9 (second half): evidence checked against fallback search or a stale map is labelled in the run record (evidence_basis), in `runs --report` (section Evidence) and in the review package"
+    source: "spec 014 SC-018, plan E Validation 9"
+    enforcement: partial
+    gap: "the label says how the citations were checked, not whether the agent's own searches were degraded; the agent's claim in blast_radius.found_by is trusted unless the host's usage log disagrees (FR-070)"
+    enforced_by:
+      - "agentic-tool step done (evidence_basis, evidence_note in the run record)"
+      - "agentic-tool runs --report (section Evidence)"
+      - "agentic-tool review open (Evidence basis line)"
+  - id: review-brief-task-diff-evidence
+    rule: "FR-054, Validation 6: the review package holds the task, the diff and the evidence of the reviewed task (not another task's), and never the implementer's summary or brief"
+    source: "spec 014 FR-054, spec 017 FR-001, plan E Validation 6"
+    enforcement: partial
+    gap: "the reviewer's own chat can still read the handoff file in the repository (see reviewer-package-only); independent confirmation of the mechanism is the reviewer's instruction, not a check"
+    enforced_by:
+      - "agentic-tool review open (ReviewPackage: reads only outputs.evidence and outputs.map_slice of the reviewed task's implement run)"

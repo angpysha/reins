@@ -428,6 +428,21 @@ let codeIntelSection (runs: Runs.Run list) : string list =
             | _ -> None)
     if rows.IsEmpty then [] else [ yield "## Code intelligence"; yield ""; yield! rows; yield "" ]
 
+/// Spec 014 E2 (FR-053, Validation 9): per run that handed in evidence, how its citations were checked. A basis other than
+/// the fresh map is labelled, so a reader names every run whose evidence rests on fallback search or a stale map.
+let evidenceSection (runs: Runs.Run list) : string list =
+    let rows =
+        runs
+        |> List.choose (fun r ->
+            match r.Extra["evidence_basis"] |> Option.ofObj |> Option.map (fun n -> n.ToString()) with
+            | Some "map" -> Some $"- `{r.Key}`: evidence checked against the code map"
+            | Some "map_stale" -> Some $"- `{r.Key}`: evidence checked against a STALE code map"
+            | Some b ->
+                let note = r.Extra["evidence_note"] |> Option.ofObj |> Option.map (fun n -> ": " + n.ToString()) |> Option.defaultValue ""
+                Some $"- `{r.Key}`: evidence relies on **{b}** results (degraded){note}"
+            | None -> None)
+    if rows.IsEmpty then [] else [ yield "## Evidence"; yield ""; yield! rows; yield "" ]
+
 /// Spec 017 FR-021 (T035): the five review metrics, counted from the session events.
 type ReviewMetrics =
     { KnowledgeCheckRefusals: int
@@ -534,6 +549,10 @@ let render (i: ReportInput) : string =
           if not intel.IsEmpty then
               yield ""
               yield! intel
+          let evid = evidenceSection runs
+          if not evid.IsEmpty then
+              yield ""
+              yield! evid
           let metrics = reviewMetricsSection i.Events
           if not metrics.IsEmpty then
               yield ""
