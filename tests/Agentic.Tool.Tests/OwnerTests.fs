@@ -318,3 +318,31 @@ let ``T028 a diff to anything but dossier.md is outside the owner's declared set
 let ``T026 the kernel line cap holds for the coordinator`` () =
     let lines = File.ReadAllText(Path.Combine(catalog (), "core", "agents", "coordinator.md")).Split('\n').Length - 1
     Assert.True(lines <= 190, $"coordinator.md has {lines} lines")
+
+[<Fact>]
+let ``T014 review triage is a human-only command: the Bash guard blocks it for an agent run`` () =
+    Assert.True((Hooks.bashGuardHit [] "agentic-tool review triage F-1 reject --reason because").IsSome)
+    Assert.True((Hooks.bashGuardHit [] "agentic-tool review findings list s1").IsNone)
+
+[<Fact>]
+let ``T028 a change the owner wants is a wanted_changes finding: validated, stored and shown for the human`` () =
+    withFeature dossierText (fun root dir ->
+        let card = ownerCard "tasks" false
+        let withWanted (items: JsonNode list) =
+            let a = assessment "tasks" goodRows None
+            a["wanted_changes"] <- JsonArray(items |> List.toArray)
+            a
+        let item (file: string) (claim: string) =
+            let o = JsonObject()
+            o["file"] <- JsonValue.Create file
+            o["claim"] <- JsonValue.Create claim
+            o["suggestion"] <- JsonValue.Create "state the expiry"
+            o :> JsonNode
+        Assert.Empty(reasons root card (withWanted [ item "specs/x/spec.md" "AS-1.2 has no expiry rule" ]))
+        Assert.Contains(reasons root card (withWanted [ item "specs/x/spec.md" "  " ]), fun r -> r.Contains "needs claim")
+        Assert.Contains(reasons root card (withWanted [ item "" "c" ]), fun r -> r.Contains "needs file")
+        Assert.Contains(reasons root card (withWanted [ JsonValue.Create "x" ]), fun r -> r.Contains "wanted_changes must be")
+        Owner.storeAssessment root "s1" "tasks" "owner-tasks" dir (withWanted [ item "specs/x/spec.md" "AS-1.2 has no expiry rule" ]) now |> ignore
+        let stored = (Owner.latestAssessment root "s1" "tasks").Value
+        Assert.Equal<string list>([ "specs/x/spec.md: AS-1.2 has no expiry rule (suggested: state the expiry)" ], stored.Wanted)
+        Assert.Contains("changes the owner wants", Owner.positionsText root "s1" "tasks" false))

@@ -25,7 +25,7 @@ then an assessment per gate (`outputs.assessment` of your handoff). Run
 
 - Work from the dossier and the files it names, never from chat history. Start every run by reading `dossier.md`.
 - You never see the implementer's reasoning or the reviewer's; judge the result against the spec.
-- Only read. Write nothing but `dossier.md` and your own assessments: not the spec, the plan, the tasks or the code. A change you want is a finding for the human.
+- Only read. Write nothing but `dossier.md` and your own assessments: not the spec, the plan, the tasks or the code. A change you want is a finding for the human: put it in the assessment as `wanted_changes` (file, claim, suggestion); the tool shows it on the gate card.
 - Cover every requirement, success criterion, acceptance scenario and task id with one line in your own words, or list it as `unknown`. Never guess.
 - For each `unknown`: recall first (`agentic-tool recall`), then ask the human. Record the answer in the dossier.
 - When the spec, the plan or the tasks change the dossier is `stale`: update it and re-run the check before assessing.

@@ -131,6 +131,10 @@ let ``catalog and flows show gates, the security if, the converge loop cap and t
         Assert.Contains("converge-loop: while reconverge.remaining or converge.remaining, max 3", flows)
         Assert.Contains("implement: one run per item of tasks.parallel_tasks, max 3 at once", flows)
         Assert.Contains("{{\"review-final\"}}", flows)
+        // Spec 017 T020: the generated flows say which gate needs the tool's verdict file, in short, fast and full only
+        let marker = "needs an approved review verdict file"
+        let count = flows.Split(marker).Length - 1
+        Assert.Equal(3, count)
         Assert.Contains("| 22.1 | `security` | agent | security |", flows)
         Assert.DoesNotContain("{{ steps.", flows))
 
