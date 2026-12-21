@@ -34,7 +34,7 @@ flowchart LR
 ## Increment 2: history, summary, indexes, style (FR-018 to FR-022)
 
 - [x] T016 Spec, plan, tasks — `specs/008-install-wizard/*` — done when: FR-018..FR-022 and SC-007 are in the spec
-- [x] T017 `memory summary` and `InstructionsIndex` — `MemorySummary.fs`, `InstructionsIndex.fs`, `Program.fs` — done when: grouping, counts, chat reference, `--json`, `--write` with the INDEX row, the generated-marker refusal and the secret refusal pass tests
+- [x] T017 `memory summary` and `InstructionsIndex` — `MemorySummary.fs`, `InstructionsIndex.fs`, `Program.fs` — done when: grouping, counts, entry id and date (no chat reference), `--json`, `--write` with the INDEX row, the generated-marker refusal and the secret refusal pass tests
 - [x] T018 `setup style` facts and card — `SetupStyle.fs`, `CodeMap.fs` (`mapSymbols`) — done when: languages, config paths and capped samples appear in the facts, from the map when built
 - [x] T019 `setup style --collect` and `--write` — `SetupStyle.fs` — done when: no evidence, too big, secret and missing section are each refused, a diff is shown for an existing file and nothing is overwritten without `--overwrite`
 - [x] T020 Skill and module — `core/skills/pipeline-setup/`, `core/skills/implement-code-standards/` — done when: steps run in the order history, summary, indexes, style, verify and V9, V12, V15, V17 are OK

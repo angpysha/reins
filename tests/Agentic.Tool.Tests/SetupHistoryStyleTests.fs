@@ -80,13 +80,15 @@ let ``summary groups accepted entries by type with counts, newest first, and lea
         Assert.Equal<string list>([ "x-1" ], (ids "dead_end"))
         Assert.Equal<string list>([ "q-1" ], (ids "open_question"))
         Assert.Equal(2, g.["decision"].["count"].GetValue<int>())
-        // the chat reference is short: host, 8 characters of the chat id, the turn without its time
+        // no chat reference in the summary: only the entry id and the date
         let first = g.["decision"].["items"].AsArray().[0].AsObject()
-        Assert.Equal("claude:3fa9c1d2#12", first["chat"].GetValue<string>())
+        Assert.False(first.ContainsKey "chat")
+        Assert.Equal("2026-11-08", first.["date"].GetValue<string>())
+        Assert.DoesNotContain("3fa9c1d2", text)
         Assert.DoesNotContain("aaaa-bbbb", text))
 
 [<Fact>]
-let ``summary text shows the counts, entry ids, chat references and dates; no write without --write`` () =
+let ``summary text shows the counts, entry ids and dates; no write without --write`` () =
     withFx (fun fx ->
         seed fx
         let code, text, _ = summary fx []
@@ -94,7 +96,7 @@ let ``summary text shows the counts, entry ids, chat references and dates; no wr
         Assert.StartsWith(MemorySummary.marker, text)
         Assert.Contains("Counts: decisions 2, preferences 1, dead ends 1, open questions 1", text)
         Assert.Contains("## Decisions (2)", text)
-        Assert.Contains("- Exports run on a nightly schedule. (entry:d-new, claude:3fa9c1d2#12, 2026-11-03)", text)
+        Assert.Contains("- Exports run on a nightly schedule. (entry:d-new, 2026-11-03)", text)
         Assert.DoesNotContain("proposal nobody", text)
         Assert.False(Directory.Exists(Path.Combine(fx.Project, ".agents", "instructions"))))
 
@@ -501,7 +503,8 @@ let ``history flow on a synthetic chat: import, collect, accept, then the summar
         Assert.Contains("wrote .agents/instructions/chat-summary.md", text)
         let body = norm (File.ReadAllText(Path.Combine(fx.Project, ".agents", "instructions", "chat-summary.md")))
         Assert.Contains("The export service uses PostgreSQL", body)
-        Assert.Contains("claude:9c1e77aa#3", body)
+        Assert.DoesNotContain("9c1e77aa", body)
+        Assert.Contains("(entry:ci-", body)
         Assert.DoesNotContain("Which database", body)
         Assert.DoesNotContain("I would suggest", body)
         Assert.DoesNotContain(sid, body))
