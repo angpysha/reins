@@ -19,8 +19,10 @@ let private joined (xs: string list) = String.Join(", ", xs)
 let private line (c: CodeMap.Candidate) =
     let where = if c.Line <> "" && c.Line <> "0" then $"{c.Path}:{c.Line}" else c.Path
     let sym = if c.Symbol <> "" then $" `{c.Symbol}`" else ""
-    let kind = if c.Kind <> "" && c.Kind <> "definition" then $" ({c.Kind})" else ""
-    $"  - {where}{sym}{kind} - {c.Why}"
+    let semantic = c.Kind = "semantic"
+    let kind = if c.Kind <> "" && c.Kind <> "definition" && not semantic then $" ({c.Kind})" else ""
+    let tag = if semantic then "[semantic] " else ""
+    $"  - {tag}{where}{sym}{kind} - {c.Why}"
 
 let private label (set: CodeMap.CandidateSet) =
     match set.Provider with

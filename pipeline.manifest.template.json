@@ -99,6 +99,9 @@
       "edges": ["CALLS", "USAGE"],
       "fallback": "rg-words",
       "reuse_candidates": 5
+    },
+    "semantic": {
+      "provider": "none"
     }
   },
   "spec_kit": {

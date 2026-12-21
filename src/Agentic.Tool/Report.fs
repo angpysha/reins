@@ -422,7 +422,17 @@ let codeIntelSection (runs: Runs.Run list) : string list =
                             $"map slice {provider}{tags} (map commit {commit}, HEAD {head})"
                         | _ -> "no map slice"
                     let mode = if query = "unavailable" then " **degraded mode**: structural claims rest on fallback search" else ""
-                    let text = $"- `{r.Key}`: query {query};{mode} {mapText}"
+                    let semText =
+                        match ci["semantic"] with
+                        | :? JsonObject as sm ->
+                            let prov = nodeText sm["provider"] |> Option.defaultValue "?"
+                            let state = nodeText sm["state"] |> Option.defaultValue "?"
+                            let model = nodeText sm["model"] |> Option.defaultValue ""
+                            let flag = if state = "fresh" then "[semantic] leads only" else $"**degraded**: {state}, no semantic leads"
+                            let modelText = if model <> "" then ", model " + model else ""
+                            $"; semantic {prov} ({flag}{modelText})"
+                        | _ -> ""
+                    let text = $"- `{r.Key}`: query {query};{mode} {mapText}{semText}"
                     Some(text.Replace(";  ", "; "))
                 | _ -> None
             | _ -> None)

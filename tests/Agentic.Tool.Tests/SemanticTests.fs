@@ -1,0 +1,454 @@
+module Agentic.Tool.Tests.SemanticTests
+
+// Spec 014 plan item 2 and spec 016 T024: the optional semantic layer. No test needs a real provider: both are fake
+// records whose answers are SYNTHETIC (shaped from each provider's documented JSON), not recorded from the real binaries;
+// the real shapes were checked by hand (tasks.md, "Increment E3"). Temp git projects are removed with TestHelpers.deleteTree.
+
+open System
+open System.IO
+open System.Text.Json.Nodes
+open Xunit
+open Agentic.Tool
+open Agentic.Tool.Tests.TestHelpers
+
+let private git (cwd: string) (args: string list) =
+    match Tools.resolveExecutable "git" with
+    | Some g ->
+        let r = Tools.runArgv g args cwd 30_000
+        if r.ExitCode <> Some 0 then failwith $"git {String.Join(' ', args)} failed: {r.Output}"
+    | None -> failwith "git is not installed"
+
+let private commit (dir: string) (msg: string) =
+    git dir [ "add"; "-A" ]
+    git dir [ "-c"; "user.name=t"; "-c"; "user.email=t@example.test"; "-c"; "commit.gpgsign=false"; "commit"; "-q"; "-m"; msg ]
+
+let private manifestWith (provider: string) =
+    $"""{{"code_intel":{{"semantic":{{"provider":"{provider}"}}}}}}"""
+
+let private withProject (manifest: string) (f: string -> unit) =
+    let root = Path.Combine(Path.GetTempPath(), "agentic-sem-" + Guid.NewGuid().ToString("N"))
+    let dir = Path.Combine(root, "proj")
+    Directory.CreateDirectory(Path.Combine(dir, "src")) |> ignore
+    try
+        git dir [ "init"; "-q" ]
+        File.WriteAllText(Path.Combine(dir, "pipeline.manifest.json"), manifest)
+        File.WriteAllText(Path.Combine(dir, "src", "Billing.fs"), "module Billing\nlet renderInvoicePdf x = x\nlet other = 1\n")
+        File.WriteAllText(Path.Combine(dir, "src", "Mail.fs"), "module Mail\nlet sendReceipt x = x\n")
+        commit dir "first"
+        Registry.withStateDirectory (Path.Combine(root, "userstate")) (fun () -> f dir)
+    finally
+        deleteTree root
+
+let private codesearchJson = """{"query":"q","results":[{"path":"src/Billing.fs","start_line":2,"end_line":2,"score":0.81},{"path":"src/Mail.fs","start_line":2,"score":0.5},{"path":"../outside.fs","start_line":1,"score":0.4}]}"""
+
+let private mcpAnswer =
+    let inner = """{"results":[{"filePath":"src/Billing.fs","startLine":2,"endLine":3,"similarityScore":0.92},{"filePath":"src/Mail.fs","startLine":2,"endLine":2,"similarityScore":0.61}],"totalResults":2}"""
+    let content = JsonObject()
+    content["type"] <- JsonValue.Create "text"
+    content["text"] <- JsonValue.Create inner
+    let arr = JsonArray()
+    arr.Add content
+    let result = JsonObject()
+    result["content"] <- arr
+    let resp = JsonObject()
+    resp["jsonrpc"] <- JsonValue.Create "2.0"
+    resp["id"] <- JsonValue.Create 2
+    resp["result"] <- result
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n" + resp.ToJsonString() + "\n"
+
+/// A fake provider. `Calls` keeps (argv, stdin) of every call that passed the guard, `Refused` the others.
+type private Fake(name: string, ?installed: bool, ?searchFails: bool) =
+    member val Calls: (string list * string option) list = [] with get, set
+    member val Refused: string list list = [] with get, set
+    member this.Provider: Semantic.Provider =
+        { Name = name
+          Installed = defaultArg installed true
+          Version = fun () -> Some(if name = "codesearch" then "1.7.9" else "0.1.19")
+          Run =
+            fun argv stdin _ ->
+                if not (Semantic.allowedArgv name argv stdin) then
+                    this.Refused <- this.Refused @ [ argv ]
+                    None, ""
+                else
+                    this.Calls <- this.Calls @ [ argv, stdin ]
+                    match argv with
+                    | [ "codesearch"; "-q"; "index"; "." ] ->
+                        Some 0, "Codesearch Indexer\n Project: x\n Model: sentence-transformers/all-MiniLM-L6-v2 (quantized) (384 dims)\nDone\n"
+                    | "codesearch" :: _ :: "search" :: _ -> if defaultArg searchFails false then Some 1, "" else Some 0, codesearchJson
+                    | "mcp-codebase-ingest" :: _ -> Some 0, "Ingested 2 files\n"
+                    | [ "mcp-codebase-search" ] -> Some 0, mcpAnswer
+                    | _ -> Some 0, "" }
+
+let private runCli (dir: string) (args: string list) =
+    let o, e = new StringWriter(), new StringWriter()
+    let code = Semantic.runCli dir o e args
+    code, o.ToString().Replace("\r\n", "\n"), e.ToString().Replace("\r\n", "\n")
+
+// ---------------------------------------------------------------------------
+// Manifest key and guard
+// ---------------------------------------------------------------------------
+
+[<Fact>]
+let ``the default is none and a bad value is reported`` () =
+    withProject "{}" (fun dir ->
+        Assert.Equal("none", (Semantic.readConfig dir).Provider)
+        let _, out, _ = runCli dir [ "status" ]
+        Assert.Contains("semantic: none (default)", out))
+    withProject (manifestWith "faiss") (fun dir ->
+        let cfg, problems = Semantic.readConfigChecked dir
+        Assert.Equal("none", cfg.Provider)
+        Assert.Contains("allowed: none | codesearch | mcp-codebase-search", String.Join("\n", problems)))
+
+[<Fact>]
+let ``use sets the manifest key and keeps the other keys`` () =
+    withProject """{"code_intel":{"map":{"provider":"none"}},"x":1}""" (fun dir ->
+        let code, out, _ = runCli dir [ "use"; "mcp-codebase-search" ]
+        Assert.Equal(0, code)
+        Assert.Contains("mcp-codebase-search", out)
+        Assert.Equal("mcp-codebase-search", (Semantic.readConfig dir).Provider)
+        Assert.Contains("\"x\": 1", File.ReadAllText(Path.Combine(dir, "pipeline.manifest.json")))
+        let bad, _, err = runCli dir [ "use"; "faiss" ]
+        Assert.Equal(1, bad)
+        Assert.Contains("unknown provider", err))
+
+[<Fact>]
+let ``the argv guard allows the fixed calls and refuses install, config, serve and model verbs`` () =
+    let ok p argv stdin = Semantic.allowedArgv p argv stdin
+    Assert.True(ok "codesearch" [ "codesearch"; "--version" ] None)
+    Assert.True(ok "codesearch" [ "codesearch"; "-q"; "index"; "." ] None)
+    Assert.True(ok "codesearch" [ "codesearch"; "-q"; "search"; "--json"; "--max-results"; "5"; "--create-index=false"; "--"; "where is x" ] None)
+    for bad in
+        [ [ "codesearch"; "setup" ]
+          [ "codesearch"; "-q"; "serve" ]
+          [ "codesearch"; "mcp" ]
+          [ "codesearch"; "-q"; "clear" ]
+          [ "codesearch"; "hooks"; "install" ]
+          [ "codesearch"; "-q"; "index"; "list" ]
+          [ "codesearch"; "--model"; "jina-code"; "-q"; "index"; "." ]
+          [ "codesearch"; "-q"; "search"; "--json"; "--max-results"; "5"; "--store"; "x"; "--"; "q" ]
+          [ "codesearch"; "-q"; "search"; "--json"; "--max-results"; "five"; "--create-index=false"; "--"; "q" ]
+          [ "npm"; "install"; "-g"; "@teknologika/mcp-codebase-search" ]
+          [ "sh"; "-c"; "codesearch index ." ] ] do
+        Assert.False(ok "codesearch" bad None, String.Join(" ", bad))
+    Assert.True(ok "mcp-codebase-search" [ "mcp-codebase-ingest"; "--path"; "/p"; "--name"; "proj-1a2b3c4d" ] None)
+    Assert.True(ok "mcp-codebase-search" [ "mcp-codebase-ingest"; "--path"; "/p"; "--name"; "proj-1a2b3c4d"; "--rescan" ] None)
+    Assert.False(ok "mcp-codebase-search" [ "mcp-codebase-ingest"; "--path"; "/p"; "--name"; "Bad Name" ] None)
+    Assert.False(ok "mcp-codebase-search" [ "mcp-codebase-ingest"; "--path"; "--no-gitignore"; "--name"; "x" ] None)
+    Assert.False(ok "mcp-codebase-search" [ "mcp-codebase-manager" ] None)
+    // the stdio server only with a handshake and read-only calls
+    let call name = $"""{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"{name}","arguments":{{}}}}}}"""
+    Assert.False(ok "mcp-codebase-search" [ "mcp-codebase-search" ] None)
+    Assert.True(ok "mcp-codebase-search" [ "mcp-codebase-search" ] (Some(call "search_codebases" + "\n")))
+    Assert.False(ok "mcp-codebase-search" [ "mcp-codebase-search" ] (Some(call "delete_codebase" + "\n")))
+    Assert.False(ok "mcp-codebase-search" [ "mcp-codebase-search" ] (Some "not json\n"))
+    // another provider's verbs never pass under this provider's name
+    Assert.False(ok "mcp-codebase-search" [ "codesearch"; "-q"; "index"; "." ] None)
+
+// ---------------------------------------------------------------------------
+// Build, status, stale
+// ---------------------------------------------------------------------------
+
+[<Fact>]
+let ``codesearch build records the model, ignores the index and goes stale after a commit`` () =
+    withProject (manifestWith "codesearch") (fun dir ->
+        let fake = Fake("codesearch")
+        Semantic.withProvider fake.Provider (fun () ->
+            let code, out, _ = runCli dir [ "build" ]
+            Assert.Equal(0, code)
+            Assert.Contains("built at", out)
+            Assert.Contains("sentence-transformers/all-MiniLM-L6-v2 (quantized)", out)
+            Assert.Equal<string list list>([ [ "codesearch"; "-q"; "index"; "." ] ], fake.Calls |> List.map fst |> List.filter (fun a -> a.Length = 4))
+            // git ignores the index (the project's .gitignore, or a rule the machine already has: never committed either way)
+            let ignored = Tools.runArgv (Tools.resolveExecutable "git").Value [ "check-ignore"; "-q"; "--no-index"; "--"; ".codesearch.db/x" ] dir 10_000
+            Assert.Equal(Some 0, ignored.ExitCode)
+            Assert.Contains(".codesearch.db/", Apply.ignoreEntries)
+            let _, s1, _ = runCli dir [ "status" ]
+            Assert.Contains("semantic model: sentence-transformers/all-MiniLM-L6-v2 (quantized)", s1)
+            Assert.Contains("fresh: index commit equals HEAD", s1)
+            File.WriteAllText(Path.Combine(dir, "src", "New.fs"), "module New\n")
+            commit dir "second"
+            let _, s2, _ = runCli dir [ "status" ]
+            Assert.Contains("stale:", s2)
+            Assert.Empty(fake.Refused)))
+
+[<Fact>]
+let ``mcp-codebase-search build uses ingest with a worktree name, rescans, and says the model is not reported`` () =
+    withProject (manifestWith "mcp-codebase-search") (fun dir ->
+        let fake = Fake("mcp-codebase-search")
+        Semantic.withProvider fake.Provider (fun () ->
+            Assert.Equal(0, (let c, _, _ = runCli dir [ "build" ] in c))
+            Assert.Equal(0, (let c, _, _ = runCli dir [ "build" ] in c))
+            let ingests = fake.Calls |> List.map fst |> List.filter (fun a -> a.Head = "mcp-codebase-ingest")
+            Assert.Equal(2, ingests.Length)
+            Assert.DoesNotContain("--rescan", ingests[0])
+            Assert.Contains("--rescan", ingests[1])
+            Assert.Equal(Semantic.indexName dir, ingests[0][4])
+            Assert.False(File.Exists(Path.Combine(dir, ".gitignore")), "the store is outside the project: no gitignore line needed")
+            let _, s, _ = runCli dir [ "status" ]
+            Assert.Contains("not reported by the provider (default model)", s)
+            Assert.Empty(fake.Refused)))
+
+[<Fact>]
+let ``no provider chosen, absent binary, never built: said plainly, exit 0`` () =
+    withProject "{}" (fun dir ->
+        let c, o, _ = runCli dir [ "build" ]
+        Assert.Equal(0, c)
+        Assert.Contains("nothing built", o))
+    withProject (manifestWith "codesearch") (fun dir ->
+        Semantic.withProvider (Fake("codesearch", installed = false)).Provider (fun () ->
+            let _, b, _ = runCli dir [ "build" ]
+            Assert.Contains("not installed", b)
+            let _, s, _ = runCli dir [ "status" ]
+            Assert.Contains("DEGRADED", s)))
+    withProject (manifestWith "codesearch") (fun dir ->
+        Semantic.withProvider (Fake("codesearch")).Provider (fun () ->
+            let _, s, _ = runCli dir [ "status" ]
+            Assert.Contains("not built", s)))
+
+// ---------------------------------------------------------------------------
+// Search parsing
+// ---------------------------------------------------------------------------
+
+[<Fact>]
+let ``codesearch json is parsed, a path outside the project is dropped`` () =
+    withProject "{}" (fun dir ->
+        match Semantic.parseHits dir codesearchJson with
+        | Ok hits ->
+            Assert.Equal(2, hits.Length)
+            Assert.Equal("src/Billing.fs", hits[0].Path)
+            Assert.Equal(2, hits[0].Line)
+            Assert.Equal(Some 0.81, hits[0].Score)
+        | Error e -> failwith e)
+
+[<Fact>]
+let ``an absolute path inside the project becomes relative`` () =
+    withProject "{}" (fun dir ->
+        let abs = Path.Combine(dir, "src", "Billing.fs").Replace('\\', '/')
+        match Semantic.parseHits dir ("[{\"file\":\"" + abs + "\",\"line\":3}]") with
+        | Ok [ h ] -> Assert.Equal("src/Billing.fs", h.Path)
+        | other -> failwith $"{other}")
+
+[<Fact>]
+let ``the mcp answer is read out of the json-rpc response`` () =
+    withProject "{}" (fun dir ->
+        match Semantic.parseHits dir mcpAnswer with
+        | Ok hits ->
+            Assert.Equal(2, hits.Length)
+            Assert.Equal(3, hits[0].EndLine)
+            Assert.Equal(Some 0.92, hits[0].Score)
+        | Error e -> failwith e
+        Assert.True((Semantic.parseHits dir "no json here" |> Result.isError)))
+
+[<Fact>]
+let ``search through the cli prints labelled leads and json, with each provider's argv`` () =
+    for provider in [ "codesearch"; "mcp-codebase-search" ] do
+        withProject (manifestWith provider) (fun dir ->
+            let fake = Fake(provider)
+            Semantic.withProvider fake.Provider (fun () ->
+                runCli dir [ "build" ] |> ignore
+                let code, out, _ = runCli dir [ "search"; "render"; "invoice"; "pdf"; "--limit"; "1" ]
+                Assert.Equal(0, code)
+                Assert.Contains("leads only", out)
+                Assert.Contains("[semantic] src/Billing.fs:2", out)
+                Assert.DoesNotContain("src/Mail.fs", out)
+                let _, json, _ = runCli dir [ "search"; "invoice"; "--json" ]
+                let o = JsonNode.Parse(json) :?> JsonObject
+                Assert.True(o["lead_only"].GetValue<bool>())
+                let hits = o["hits"] :?> JsonArray
+                let first = (hits.Item 0).AsObject().Item("path").ToString()
+                Assert.Equal("src/Billing.fs", first)
+                let searches = fake.Calls |> List.filter (fun (a, _) -> a.Head <> "mcp-codebase-ingest" && not (a |> List.contains "index"))
+                Assert.NotEmpty searches
+                if provider = "codesearch" then
+                    Assert.Contains("--create-index=false", fst searches.Head)
+                    Assert.Equal("render invoice pdf", List.last (fst searches.Head))
+                else
+                    Assert.Contains("search_codebases", (snd searches.Head).Value)
+                Assert.Empty(fake.Refused)))
+
+[<Fact>]
+let ``search with no index or no provider builds nothing and says so`` () =
+    withProject (manifestWith "codesearch") (fun dir ->
+        let fake = Fake("codesearch")
+        Semantic.withProvider fake.Provider (fun () ->
+            let _, o, _ = runCli dir [ "search"; "invoice" ]
+            Assert.Contains("not built", o)
+            Assert.Empty fake.Calls))
+    withProject "{}" (fun dir ->
+        let _, o, _ = runCli dir [ "search"; "invoice" ]
+        Assert.Contains("none", o)
+        Assert.Equal(2, (let c, _, _ = runCli dir [ "search" ] in c)))
+
+// ---------------------------------------------------------------------------
+// Leads in the brief
+// ---------------------------------------------------------------------------
+
+let private plain (path: string) (symbol: string) : CodeMap.Candidate =
+    { Path = path; Symbol = symbol; Kind = "definition"; Line = "1"; Why = "name matches invoice" }
+
+let private emptySet (items: CodeMap.Candidate list) : CodeMap.CandidateSet =
+    { Provider = "fallback"; Terms = [ "invoice" ]; Items = items; Found = items.Length; Note = None }
+
+[<Fact>]
+let ``fresh leads are merged after the full-text candidates, labelled, within the max`` () =
+    withProject (manifestWith "codesearch") (fun dir ->
+        Semantic.withProvider (Fake("codesearch")).Provider (fun () ->
+            runCli dir [ "build" ] |> ignore
+            let leads = Semantic.leads dir "render invoice pdf" 5
+            Assert.Equal("fresh", leads.State)
+            let set = emptySet [ plain "src/A.fs" "a"; plain "src/B.fs" "b"; plain "src/C.fs" "c"; plain "src/D.fs" "d"; plain "src/E.fs" "e" ]
+            let merged = Semantic.mergeReuse leads set 5
+            Assert.Equal(5, merged.Items.Length)
+            Assert.Equal(2, merged.Items |> List.filter (fun c -> c.Kind = "semantic") |> List.length)
+            Assert.Contains("[semantic] codesearch, fresh", defaultArg merged.Note "")
+            let block, shown = ReuseCheck.block merged 2000
+            Assert.Contains("[semantic] src/Billing.fs:2", block)
+            Assert.Contains("lead only", block)
+            Assert.Equal(5, shown.Length)
+            // a path the full-text search already listed is not repeated
+            let again = Semantic.mergeReuse leads (emptySet [ plain "src/Billing.fs" "renderInvoicePdf" ]) 5
+            Assert.Equal(1, again.Items |> List.filter (fun c -> c.Path = "src/Billing.fs") |> List.length)))
+
+[<Fact>]
+let ``leads fit the brief budget: the block drops them and says how many`` () =
+    withProject (manifestWith "codesearch") (fun dir ->
+        Semantic.withProvider (Fake("codesearch")).Provider (fun () ->
+            runCli dir [ "build" ] |> ignore
+            let merged = Semantic.mergeReuse (Semantic.leads dir "invoice" 5) (emptySet [ plain "src/A.fs" "a" ]) 5
+            let full, _ = ReuseCheck.block merged 2000
+            let room = Budget.estTokens (Text.Encoding.UTF8.GetByteCount full) - 20
+            let cut, shown = ReuseCheck.block merged room
+            Assert.True(shown.Length < merged.Items.Length)
+            Assert.Contains("not listed: brief budget", cut)))
+
+[<Fact>]
+let ``a stale, unbuilt or unavailable index gives no leads and the brief says so`` () =
+    withProject (manifestWith "codesearch") (fun dir ->
+        let fake = Fake("codesearch")
+        Semantic.withProvider fake.Provider (fun () ->
+            let nb = Semantic.leads dir "invoice" 5
+            Assert.Equal("not-built", nb.State)
+            Assert.Empty nb.Items
+            runCli dir [ "build" ] |> ignore
+            File.WriteAllText(Path.Combine(dir, "src", "New.fs"), "module New\n")
+            commit dir "second"
+            let st = Semantic.leads dir "invoice" 5
+            Assert.Equal("stale", st.State)
+            Assert.Empty st.Items
+            let merged = Semantic.mergeReuse st (emptySet []) 5
+            let block, _ = ReuseCheck.block merged 2000
+            Assert.Contains("STALE", block)
+            Assert.DoesNotContain("[semantic] src", block)
+            let searched = fake.Calls |> List.filter (fun (a, _) -> a |> List.contains "search")
+            Assert.Empty searched))
+    withProject (manifestWith "mcp-codebase-search") (fun dir ->
+        Semantic.withProvider (Fake("mcp-codebase-search", installed = false)).Provider (fun () ->
+            let un = Semantic.leads dir "invoice" 5
+            Assert.Equal("unavailable", un.State)
+            let block, _ = ReuseCheck.block (Semantic.mergeReuse un (emptySet []) 5) 2000
+            Assert.Contains("unavailable", block)))
+
+[<Fact>]
+let ``provider none leaves the candidates and the brief unchanged`` () =
+    withProject "{}" (fun dir ->
+        let leads = Semantic.leads dir "invoice" 5
+        Assert.Equal("off", leads.State)
+        let set = emptySet [ plain "src/A.fs" "a" ]
+        Assert.Equal(set, Semantic.mergeReuse leads set 5)
+        let block, _ = ReuseCheck.block set 2000
+        Assert.DoesNotContain("semantic", block))
+
+[<Fact>]
+let ``a failing search is a labelled degraded state, never an exception`` () =
+    withProject (manifestWith "codesearch") (fun dir ->
+        Semantic.withProvider (Fake("codesearch", searchFails = true)).Provider (fun () ->
+            runCli dir [ "build" ] |> ignore
+            let l = Semantic.leads dir "invoice" 5
+            Assert.Equal("error", l.State)
+            Assert.Empty l.Items
+            Assert.Contains("no semantic leads", defaultArg l.Note "")))
+
+[<Fact>]
+let ``prior-work candidates get labelled semantic leads next to the full-text hits`` () =
+    withProject (manifestWith "codesearch") (fun dir ->
+        Semantic.withProvider (Fake("codesearch")).Provider (fun () ->
+            runCli dir [ "build" ] |> ignore
+            let check = MemoryPrior.run dir "s1" [ "render the invoice as a pdf file" ]
+            Assert.Contains(("semantic", 2), check.Candidates)
+            let sem = check.Shown |> List.filter (fun s -> s.Source = "semantic")
+            Assert.NotEmpty sem
+            let block, _ = MemoryPrior.block check 2000
+            Assert.Contains("[semantic] src/Billing.fs:2", block)))
+    withProject "{}" (fun dir ->
+        let check = MemoryPrior.run dir "s1" [ "render the invoice as a pdf file" ]
+        Assert.Equal<(string * int) list>([ "fulltext", 0 ], check.Candidates))
+
+// ---------------------------------------------------------------------------
+// A semantic hit is never evidence by itself
+// ---------------------------------------------------------------------------
+
+let private ev (json: string) : JsonObject option = Some(JsonNode.Parse(json) :?> JsonObject)
+
+[<Fact>]
+let ``semantic-only evidence is refused, a confirmed citation passes the exact file and line checks`` () =
+    withProject "{}" (fun dir ->
+        let check json = Evidence.check dir (Some "feature") Evidence.Implement (ev json)
+        let by = check """{"blast_radius":{"found_by":"semantic"}}"""
+        Assert.Contains(by.Reasons, fun r -> r.StartsWith "semantic_only:")
+        let unconfirmed = check """{"citations":[{"file":"src/Billing.fs","line":2,"source":"semantic"}]}"""
+        Assert.Contains(unconfirmed.Reasons, fun r -> r.StartsWith "unconfirmed_semantic:")
+        let wrong = check """{"citations":[{"file":"src/Billing.fs","line":2,"source":"semantic","confirmed_by":"hunch"}]}"""
+        Assert.Contains(wrong.Reasons, fun r -> r.StartsWith "unconfirmed_semantic:")
+        let cause = check """{"cause":{"file":"src/Billing.fs","line":2,"source":"semantic"}}"""
+        Assert.Contains(cause.Reasons, fun r -> r.StartsWith "unconfirmed_semantic:")
+        // confirmed by an exact search AND the line exists: accepted
+        let ok = check """{"citations":[{"file":"src/Billing.fs","line":2,"source":"semantic","confirmed_by":"exact"}]}"""
+        Assert.Empty ok.Reasons
+        // confirmed but the line does not exist: the E2 file:line check still refuses it
+        let gone = check """{"citations":[{"file":"src/Billing.fs","line":99,"source":"semantic","confirmed_by":"exact"}]}"""
+        Assert.Contains(gone.Reasons, fun r -> r.StartsWith "bad_citation:")
+        Assert.True(Evidence.isEvidenceReason "semantic_only: x" && Evidence.isEvidenceReason "unconfirmed_semantic: x"))
+
+// ---------------------------------------------------------------------------
+// The setup step
+// ---------------------------------------------------------------------------
+
+[<Fact>]
+let ``setup records the provider choice and the build answer, and the summary lists the step`` () =
+    let root = Path.Combine(Path.GetTempPath(), "agentic-sem-setup-" + Guid.NewGuid().ToString("N"))
+    try
+        let project = Path.Combine(root, "project")
+        Directory.CreateDirectory project |> ignore
+        Registry.withStateDirectory (Path.Combine(root, "state")) (fun () ->
+            let now = DateTime(2026, 12, 22, 9, 0, 0, DateTimeKind.Utc)
+            let setup args =
+                let o, e = new StringWriter(), new StringWriter()
+                let code = Setup.runCli root project now o e args
+                code, o.ToString().Replace("\r\n", "\n"), e.ToString()
+            for answer in [ "none"; "codesearch"; "mcp-codebase-search" ] do
+                let code, _, err = setup [ "record"; "--step"; "semantic"; "--answer"; answer; "--reason"; "chosen" ]
+                Assert.True((code = 0), $"{answer}: {err}")
+            let bad, _, err = setup [ "record"; "--step"; "semantic"; "--answer"; "yes" ]
+            Assert.Equal(1, bad)
+            Assert.Contains("none | codesearch | mcp-codebase-search", err)
+            Assert.Equal(0, (let c, _, _ = setup [ "record"; "--step"; "semantic-build"; "--answer"; "yes" ] in c))
+            Assert.Equal(1, (let c, _, _ = setup [ "record"; "--step"; "semantic-build"; "--answer"; "codesearch" ] in c))
+            let _, summary, _ = setup [ "summary"; "--step"; "semantic=ok" ]
+            Assert.Contains("- semantic: ok", summary.Split('\n'))
+            let names = Setup.summarySteps
+            let at (n: string) = List.findIndex (fun x -> x = n) names
+            Assert.Equal(at "code-map" + 1, at "semantic"))
+    finally
+        deleteTree root
+
+[<Fact>]
+let ``the setup skill keeps its size, names the step and its module`` () =
+    let rec up (d: string) = if File.Exists(Path.Combine(d, "core", "skills", "pipeline-setup", "SKILL.md")) then d else up (Path.GetDirectoryName d)
+    let root = up (AppContext.BaseDirectory)
+    let skill = File.ReadAllText(Path.Combine(root, "core", "skills", "pipeline-setup", "SKILL.md")).Replace("\r\n", "\n")
+    Assert.True(skill.Split('\n').Length <= 80, "SKILL.md stays short: details live in the module")
+    Assert.Contains("## 8. Semantic index (optional)", skill)
+    Assert.Contains("modules/semantic-index.md", skill)
+    for needle in [ "--step semantic"; "reins tools check"; "reins semantic use"; "reins semantic build"; "none" ] do Assert.Contains(needle, skill)
+    let m = File.ReadAllText(Path.Combine(root, "core", "skills", "pipeline-setup", "modules", "semantic-index.md")).Replace("\r\n", "\n")
+    for needle in [ "local Rust binary"; "npm package"; "Offline"; "default"; "--step semantic-build" ] do Assert.Contains(needle, m)

@@ -154,6 +154,8 @@ let check (project: string) (workKind: string option) (mode: Mode) (evidence: Js
             if mode = Implement then
                 let by = obj e "blast_radius" |> Option.map (fun b -> text b "found_by") |> Option.defaultValue ""
                 if by = "" then missing "blast_radius.found_by"
+                elif by = "semantic" then
+                    reasons.Add "semantic_only: evidence.blast_radius.found_by is 'semantic'; a semantic hit is a lead, confirm it with the map, query, structural or an exact search and say which: map | query | structural | fallback"
                 elif not (List.contains by [ "map"; "query"; "structural"; "fallback" ]) then
                     reasons.Add $"bad_field: evidence.blast_radius.found_by is '{by}', one of map | query | structural | fallback"
                 // data-model: test {before_fail, after_pass, ref} or {none_reason}; also {name} and a top-level no_test_reason.
@@ -174,6 +176,24 @@ let check (project: string) (workKind: string option) (mode: Mode) (evidence: Js
         | null -> if isFix then reasons.Add "missing_field: evidence.cause (a root cause as file:line)"
         | n -> addCite "evidence.cause" n
         for n in items e "citations" do addCite "evidence.citations item" n
+        // A semantic hit is a lead: a block that says it found the blast radius that way rests on nothing exact (a `fix` task is told above).
+        if not isFix && obj e "blast_radius" |> Option.map (fun b -> text b "found_by") = Some "semantic" then
+            reasons.Add "semantic_only: evidence.blast_radius.found_by is 'semantic'; a semantic hit is a lead, confirm it with the map, query, structural or an exact search and say which: map | query | structural | fallback"
+        // A citation found by the semantic layer is a lead until an exact search confirmed it (it must still pass the file:line checks).
+        let unconfirmed (label: string) (n: JsonNode) =
+            match n with
+            | :? JsonObject as o when (text o "source").ToLowerInvariant() = "semantic" ->
+                let by = (text o "confirmed_by").ToLowerInvariant()
+                let file = text o "file"
+                let line = text o "line"
+                if not (List.contains by [ "map"; "query"; "structural"; "exact" ]) then
+                    reasons.Add $"unconfirmed_semantic: {label} {file}:{line} came from the semantic layer; add confirmed_by: map | query | structural | exact (a semantic hit is never evidence by itself)"
+            | _ -> ()
+        for n in items e "citations" do unconfirmed "evidence.citations item" n
+        match e["cause"] with
+        | :? JsonArray as a -> for n in a do (if not (isNull n) then unconfirmed "evidence.cause" n)
+        | null -> ()
+        | n -> unconfirmed "evidence.cause" n
         let named =
             items e "symbols"
             |> List.choose (fun n ->
@@ -231,5 +251,5 @@ let check (project: string) (workKind: string option) (mode: Mode) (evidence: Js
 
 /// True for the refusal reasons this module produces (the human-stop line names the refused evidence for them).
 let isEvidenceReason (reason: string) : bool =
-    [ "missing_field: evidence"; "bad_citation:"; "unknown_symbol:"; "bad_field: evidence"; "diagnose_changed_tracked_file:" ]
+    [ "missing_field: evidence"; "bad_citation:"; "unknown_symbol:"; "semantic_only:"; "unconfirmed_semantic:"; "bad_field: evidence"; "diagnose_changed_tracked_file:" ]
     |> List.exists (fun p -> reason.StartsWith(p, StringComparison.Ordinal))

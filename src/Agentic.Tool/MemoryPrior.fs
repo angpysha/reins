@@ -98,7 +98,8 @@ let private shownOf (project: string) (f: Memory.Found) : Shown =
         { Source = f.Source; Path = f.Path; Heading = f.Heading; Date = date; Status = status }
 
 let private line (s: Shown) : string =
-    $"- {s.Path} ({s.Source}, {s.Heading}) date={s.Date} status={s.Status}"
+    if s.Source = "semantic" then $"- [semantic] {s.Path} (lead only: confirm with an exact search before judging it)"
+    else $"- {s.Path} ({s.Source}, {s.Heading}) date={s.Date} status={s.Status}"
 
 let private tokens (t: string) = Budget.estTokens (Encoding.UTF8.GetByteCount t)
 
@@ -147,7 +148,15 @@ let run (project: string) (session: string) (inputs: string list) : Check =
         |> List.map (shownOf project)
         |> List.distinctBy (fun s -> s.Path)
         |> List.truncate maxShown
-    { Shown = shown; Candidates = [ "fulltext", found.Length ] }
+    // Spec 016 T024: an optional semantic provider adds leads (fresh index only), after the full-text hits, at most 3, labelled.
+    let leads = if query.Trim() = "" then Semantic.leads project "" 0 else Semantic.leads project query 3
+    let known = shown |> List.map (fun s -> s.Path) |> Set.ofList
+    let sem =
+        leads.Items
+        |> List.filter (fun c -> not (known.Contains c.Path))
+        |> List.map (fun c -> { Source = "semantic"; Path = (if c.Line <> "" then c.Path + ":" + c.Line else c.Path); Heading = "lead"; Date = "-"; Status = "-" })
+    let cands = [ yield "fulltext", found.Length; if leads.State <> "off" then yield "semantic", leads.Items.Length ]
+    { Shown = shown @ sem; Candidates = cands }
 
 // ---------------------------------------------------------------------------
 // The card and the handoff: what was shown

@@ -1,6 +1,6 @@
 # pipeline-setup: chat history, summary and code style (detail)
 
-Read this module at steps 5, 6 and 8 of `SKILL.md`. The rules of `SKILL.md` apply: show the exact command, wait for the yes, record the answer.
+Read this module at steps 5, 6 and 9 of `SKILL.md`. The rules of `SKILL.md` apply: show the exact command, wait for the yes, record the answer.
 
 ## 5. Chat history
 

@@ -90,3 +90,6 @@ _code_agent/
 .specify/presets/.cache/
 .agents/codesearch-install-report.json
 .agents/tools.status.json
+
+# ---- Semantic index of the codesearch provider (a local vector index, never committed) ----
+.codesearch.db/

@@ -736,6 +736,20 @@ let private mainWith (argv: string array) : int =
                 | Some d -> Path.GetFullPath(Path.Combine(cwd, d))
                 | None -> Runs.projectRootFrom cwd |> Option.defaultValue cwd
             CodeMap.runCli root Console.Out Console.Error args
+        // Spec 014 plan item 2 / spec 016 T024: the optional semantic layer; the human picks the provider (`use`), leads only.
+        | "semantic" :: rest ->
+            let rec target (xs: string list) (acc: string list) (t: string option) =
+                match xs with
+                | "--target" :: v :: r -> target r acc (Some v)
+                | x :: r -> target r (x :: acc) t
+                | [] -> t, List.rev acc
+            let t, args = target rest [] None
+            let cwd = Directory.GetCurrentDirectory()
+            let root =
+                match t with
+                | Some d -> Path.GetFullPath(Path.Combine(cwd, d))
+                | None -> Runs.projectRootFrom cwd |> Option.defaultValue cwd
+            Semantic.runCli root Console.Out Console.Error args
         | "toon" :: "encode" :: rest ->
             ToonEncode.runEncode rest
         | "version" :: _ ->
@@ -746,7 +760,7 @@ let private mainWith (argv: string array) : int =
                 printfn "unknown"
             0
         | command :: _ ->
-            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | secrets | owner | review | gates | setup | prior-work | map | memory | recall | toon | version)"
+            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | secrets | owner | review | gates | setup | prior-work | map | semantic | memory | recall | toon | version)"
     with
     | PathSafety.UnsafePath msg -> fail msg
     | :? ArgumentException as ex -> fail ex.Message

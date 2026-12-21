@@ -2825,6 +2825,10 @@ let private prepareAgent
                 let cfg = CodeMap.readConfig ctx.Project
                 let task = String.Join(" ", [ yield defaultArg (jstr card "task") ""; for f in jstrList card "declared_files" -> Path.GetFileNameWithoutExtension f ])
                 let set = CodeMap.reuseCandidates ctx.Project task cfg.ReuseCandidates
+                // Spec 014 plan item 2: semantic leads (fresh index only), merged and labelled [semantic]; absent or stale is said.
+                let leads = Semantic.leads ctx.Project task cfg.ReuseCandidates
+                let set = Semantic.mergeReuse leads set cfg.ReuseCandidates
+                card["semantic"] <- (let o = JsonObject() in o["provider"] <- JsonValue.Create(leads.Provider); o["state"] <- JsonValue.Create(leads.State); o["model"] <- JsonValue.Create(leads.Model); o :> JsonNode)
                 let room = briefLimit - Budget.estTokens (Encoding.UTF8.GetByteCount(brief))
                 let block, shown = ReuseCheck.block set room
                 ReuseCheck.putOnCard card set shown
@@ -2885,6 +2889,13 @@ let private prepareAgent
             | None -> ()
             metrics["map_slice"] <- m
         | None -> if role = "implement" then intel["map"] <- JsonValue.Create("none")
+        // Spec 014 plan item 2: the semantic layer of this run (leads only): provider, state, model when the provider reports it.
+        match card["semantic"] with
+        | :? JsonObject as sc when (match sc["provider"] with :? JsonValue as v -> (match v.TryGetValue<string>() with | true, p -> p <> "none" | _ -> false) | _ -> false) ->
+            let sem = JsonObject()
+            for k in [ "provider"; "state"; "model" ] do sem[k] <- (match sc[k] with null -> JsonValue.Create("") :> JsonNode | n -> n.DeepClone())
+            intel["semantic"] <- sem
+        | _ -> ()
         metrics["code_intel"] <- intel
         match metrics["modules"] with
         | null -> metrics["modules"] <- JsonArray()

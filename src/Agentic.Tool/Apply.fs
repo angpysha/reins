@@ -1223,7 +1223,7 @@ let ensureIgnored (target: string) (wanted: string list) : string list =
     with ex -> [ $"WARN .gitignore not updated: {ex.Message}" ]
 
 /// U6 + spec 016 FR-034: what `apply` and `update` keep out of git.
-let ignoreEntries = [ ".specify/workflows/runs/"; ".claude/settings.local.json"; ".agents/memory/" ]
+let ignoreEntries = [ ".specify/workflows/runs/"; ".claude/settings.local.json"; ".agents/memory/"; ".codesearch.db/" ]
 
 /// `runApply` for `update`: `previousHome` is the project's `pipeline.home` before update re-homed it (E3).
 let runApplyWith

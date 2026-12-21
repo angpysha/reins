@@ -466,14 +466,14 @@ rules:
     rule: "FR-017..FR-019: in short, fast and full the requirements brief lists possible prior work, the handoff judges every hit shown (prior_work[]: duplicate | extends | conflicts | unrelated, with a one-line reason), and a duplicate or conflicts verdict stops the lane at the prior-work gate before any spec is written; the gate passes only on the human's answer extend or proceed"
     source: "spec 016 FR-017..FR-019, Q-P10, Q-P11 (decided 2026-12-17)"
     enforcement: partial
-    gap: "the verdict itself is the requirements agent's judgement by business meaning (FR-020): a duplicate it calls unrelated opens no gate (the human still reviews the spec at review-spec); the candidates come from full-text search only, no semantic provider exists yet; a handoff that stops the lane is refused when it changed a specs/**/spec.md file, but a spec written elsewhere is not seen"
+    gap: "the verdict itself is the requirements agent's judgement by business meaning (FR-020): a duplicate it calls unrelated opens no gate (the human still reviews the spec at review-spec); the candidates come from full-text search, plus labelled leads when the human chose a semantic provider (see semantic-leads-only); a handoff that stops the lane is refused when it changed a specs/**/spec.md file, but a spec written elsewhere is not seen"
     enforced_by:
       - "reins step next (the requirements card of a lane step with prior_work: check lists the hits and stores them on the card; the check is the event prior_work_checked)"
       - "reins step done (prior_work_missing, prior_work_unknown_hit, bad verdict, empty reason, prior_work_stop_mismatch and prior_work_stop_wrote_spec refuse the handoff)"
       - "reins step done (the prior-work gate, verdict_file: prior_work, refuses approve without the answer file or after stop)"
       - "verify:V9 (short, fast and full have the prior-work gate, spike and micro none)"
   - id: reuse-check-per-task
-    rule: "FR-021: in short, fast and full the brief of an implement task lists existing code that may already do the job (\"Possible existing code\": path, symbol, why it matched; at most code_intel.map.reuse_candidates, default 5; the labelled word search when there is no map), and the handoff states reuse, extend or new per task (outputs.reuse_check[]) with a one-line reason and, for reuse and extend, a path that exists"
+    rule: "FR-021: in short, fast and full the brief of an implement task lists existing code that may already do the job (\"Possible existing code\": path, symbol, why it matched; at most code_intel.map.reuse_candidates, default 5; the labelled word search when there is no map; plus [semantic] leads when a provider is chosen and its index is fresh), and the handoff states reuse, extend or new per task (outputs.reuse_check[]) with a one-line reason and, for reuse and extend, a path that exists"
     source: "spec 016 FR-021, Q-P9 (decided 2026-12-17)"
     enforcement: partial
     gap: "the list is approximate: a map matches symbol names by substring and the fallback matches definition names in text, so code that does the job under another name is not listed; whether the agent really read or reused the cited code is its own claim (only that the cited path exists is checked); the cypher query for the map was checked against a fake provider, not recorded from the real binary; spike and micro have no check; a fix step in the converge loop has no task and no check"
@@ -577,6 +577,22 @@ rules:
       - "reins step done (evidence_basis, evidence_note in the run record)"
       - "reins runs --report (section Evidence)"
       - "reins review open (Evidence basis line)"
+  - id: semantic-leads-only
+    rule: "Spec 014 plan item 2, spec 016 T024: when the human has chosen a semantic provider (code_intel.semantic.provider) and its index is fresh, the implement brief's \"Possible existing code\" and the prior-work candidates list its hits labelled [semantic] next to the full-text ones; a semantic hit is a lead, and an evidence block that rests on it alone (found_by: semantic, or a citation with source: semantic and no confirmed_by) is refused"
+    source: "owner decision 2026-12-22, spec 014 FR-051, FR-055"
+    enforcement: partial
+    gap: "whether the agent confirmed a lead with an exact search is its own claim (confirmed_by is a word, only the file:line is checked); the default is no provider; a stale, unbuilt or absent index gives no leads and is labelled, not rebuilt; codesearch does not index F# files; mcp-codebase-search ingest and search were not run against the real package (its model is not cached); the recall verb is not merged"
+    enforced_by:
+      - "reins step next (Semantic.leads merged into the reuse check and the prior-work check; card.semantic and metrics.code_intel.semantic)"
+      - "reins step done (semantic_only and unconfirmed_semantic refuse the evidence block)"
+      - "reins runs --report (section Code intelligence names the semantic provider and a degraded state)"
+  - id: semantic-provider-guarded
+    rule: "The semantic provider is run only through a fixed argument list (codesearch index, stats, search; mcp-codebase-ingest; the mcp-codebase-search server for search and list only); its install, setup, serve, clear, hooks, config and model verbs are never run, and each provider uses its default model"
+    source: "owner decision 2026-12-22 (same rule as CodeMap.allowedArgv)"
+    enforcement: partial
+    gap: "the guard is in the tool's own calls; an agent can still run the provider's binary itself in its shell unless a host hook blocks it"
+    enforced_by:
+      - "reins semantic (Semantic.allowedArgv refuses every other argv before a program starts; tested for both providers)"
   - id: review-brief-task-diff-evidence
     rule: "FR-054, Validation 6: the review package holds the task, the diff and the evidence of the reviewed task (not another task's), and never the implementer's summary or brief"
     source: "spec 014 FR-054, spec 017 FR-001, plan E Validation 6"

@@ -2,7 +2,7 @@
 name: pipeline-setup
 description: >-
   Guided setup of this project with reins: detect, install or update, tools, old skills, chat history,
-  chat summary, indexes, code style, verify. Asks before every step with side effects. Invoke as /pipeline-setup.
+  chat summary, indexes, semantic index, code style, verify. Asks before every step with side effects. Invoke as /pipeline-setup.
 disable-model-invocation: true
 ---
 
@@ -53,14 +53,18 @@ Detail: the module, "Summary". Only when entries are accepted. `reins memory sum
 
 Ask once. Record `memory-reindex` and `code-map`. On yes run, in order: `reins memory reindex` (after the entries are accepted), then `reins map build`. If `map build` says there is no provider, say "no code map", show the install line from step 3, and name the layers that remain (Serena query, ast-grep, Grep/Glob/Read). Report the project languages without map or query coverage from the `coverage` lines of `reins verify`.
 
-## 8. Code style
+## 8. Semantic index (optional)
+
+Detail: `modules/semantic-index.md`. Show both providers and "none" (the default), one line each, ask which. Record `--step semantic --answer none|codesearch|mcp-codebase-search`. On a provider: `reins tools check` (show its install line, never install without a yes), `reins semantic use <provider>`, then ask and record `--step semantic-build`; on yes `reins semantic build`. Leads only: a semantic hit is never evidence. `none`: change nothing, mark the step `skip`.
+
+## 9. Code style
 
 Detail: the module, "Code style". In short: yes, `reins setup style` (facts and a card), dispatch the card as ONE cheap-tier subagent, `reins setup style --collect <draft>`, show the draft, yes, `reins setup style --write`; an existing `code-style.md` is shown as a diff and replaced only after a second yes with `--overwrite`. Record `style`, `style-collect`, `style-write`, `style-overwrite`, `style-index`. Never edit a skill file.
 
-## 9. Verify and summary
+## 10. Verify and summary
 
 Run `reins verify`. Then print the summary:
-`reins setup summary --step detect=ok --step install=ok --step tools=skip --step old-skills=ok --step chat-import=ok --step chat-summary=ok --step memory-reindex=ok --step code-map=skip --step code-style=ok --step verify=ok`
+`reins setup summary --step detect=ok --step install=ok --step tools=skip --step old-skills=ok --step chat-import=ok --step chat-summary=ok --step memory-reindex=ok --step code-map=skip --step semantic=skip --step code-style=ok --step verify=ok`
 Use the real outcomes; `NAME=fail:<next command>` for each failure. Show its output to the human as is.
 
 Run again on a set-up project, every step reports in order and changes nothing.

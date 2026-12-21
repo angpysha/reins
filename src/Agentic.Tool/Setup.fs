@@ -28,17 +28,19 @@ let setupHosts = [ "claude"; "copilot" ]
 let proposedFolders = [ ".claude/skills"; ".github/skills"; ".agents/custom"; ".agents/custom/migrated" ]
 
 /// The steps of the summary, in order (FR-015).
-let summarySteps = [ "detect"; "install"; "tools"; "old-skills"; "chat-import"; "chat-summary"; "memory-reindex"; "code-map"; "code-style"; "verify" ]
+let summarySteps = [ "detect"; "install"; "tools"; "old-skills"; "chat-import"; "chat-summary"; "memory-reindex"; "code-map"; "semantic"; "code-style"; "verify" ]
 
 let summaryStatuses = [ "ok"; "fail"; "skip"; "not-available-yet" ]
 
 /// Step names of a recorded decision, and the answers each may take.
 let private fixedDecisionSteps =
-    [ "folders"; "install"; "update"; "tools"; "memory-reindex"; "code-map"; "chat-import"; "chat-import-collect"
+    [ "folders"; "install"; "update"; "tools"; "memory-reindex"; "code-map"; "semantic-build"; "chat-import"; "chat-import-collect"
       "chat-accept"; "chat-summary"; "chat-summary-index"; "style"; "style-collect"; "style-write"; "style-overwrite"; "style-index" ]
 let private oldSkillStep = Regex("^old-skill-[a-z0-9][a-z0-9._-]{0,63}$", RegexOptions.Compiled)
 let private skillAnswers = [ "keep"; "catalog"; "skip" ]
 let private yesNo = [ "yes"; "no" ]
+/// Step `semantic`: the human's choice of the semantic provider (spec 014 plan item 2); none is the default.
+let private semanticAnswers = Semantic.providerNames
 
 /// Gate id of a decision step in the 018 store.
 let gateOf (step: string) = "setup-" + step
@@ -323,13 +325,14 @@ let private detectText (d: Detect) : string list =
 /// The answers a decision step takes; None for a step name that is not a setup decision.
 let answersOf (step: string) : string list option =
     if oldSkillStep.IsMatch step then Some skillAnswers
+    elif step = "semantic" then Some semanticAnswers
     elif List.contains step fixedDecisionSteps then Some yesNo
     else None
 
 let record (root: string) (now: DateTime) (step: string) (answer: string) (reason: string) (saw: string list) (recommended: string) : Result<string, string> =
     match answersOf step with
     | None ->
-        Error $"""unknown step '{step}' (one of: {String.Join(", ", fixedDecisionSteps)}, old-skill-<name>)"""
+        Error $"""unknown step '{step}' (one of: {String.Join(", ", fixedDecisionSteps)}, semantic, old-skill-<name>)"""
     | Some answers when not (List.contains answer answers) ->
         Error $"""step '{step}' takes the answer {String.Join(" | ", answers)}, not '{answer}'"""
     | Some _ ->

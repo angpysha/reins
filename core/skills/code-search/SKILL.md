@@ -62,6 +62,11 @@ codesearch index .                  # offline, vector + BM25; see skills/codesea
 npm install -g @teknologika/mcp-codebase-search && mcp-codebase-ingest --path . --name <project-name>
 ```
 
+The human picks one provider (or none, the default) in the setup step; with a fresh index `reins step next` lists
+its hits as `[semantic]` leads in "Possible existing code", and `reins semantic search "<question>"` runs one search
+(`--json` for a machine answer). Cite a semantic hit as evidence only with `confirmed_by: exact | map | query |
+structural` and a `file:line` that exists; `step done` refuses evidence that rests on it alone.
+
 Switching the `query` provider: `reins update --code-search codesearch` (or `mcp-codebase-search`).
 
 ## Degraded mode — labelled, never "stop"

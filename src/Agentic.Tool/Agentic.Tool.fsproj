@@ -74,6 +74,7 @@
     <Compile Include="Memory.fs" />
     <Compile Include="GateRecords.fs" />
     <Compile Include="MemoryCapture.fs" />
+    <Compile Include="Semantic.fs" />
     <Compile Include="MemoryPrior.fs" />
     <Compile Include="ReuseCheck.fs" />
     <Compile Include="ReviewStore.fs" />
