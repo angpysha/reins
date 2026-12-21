@@ -31,7 +31,7 @@ No install or update logic is added: detect reads, record writes one decision re
 
 ## Delivery to hosts
 
-`pipeline-setup` is in `core/skills.yml` as `user_command` with `apply: true`. `install` copies it with the other pre-skills (`Program.fs`), `apply` keeps it in `.agents/skills/`, and the host sync links it into `.claude/skills/pipeline-setup` (Claude Code reads it as `/pipeline-setup`). **Gap**: the sync has no folder projection for Copilot (`scripts/sync-to-host.ps1`: "copilot, gemini, opencode: no folder projection"), so on Copilot the skill is in `.agents/skills/pipeline-setup/` only; nothing links it into `.github/skills/`. This is open (task T012), not hidden.
+`pipeline-setup` is in `core/skills.yml` as `user_command` with `apply: true`. `install` copies it with the other pre-skills (`Program.fs`), `apply` keeps it in `.agents/skills/`, and the host sync links it into `.claude/skills/pipeline-setup` (Claude Code reads it as `/pipeline-setup`). **Copilot (T012)**: the sync has a `copilot` row that projects the same `.agents/skills/` entries into `.github/skills/<name>` (relative link; copy when links fail). Decisions: (1) only `.agents/skills/`, i.e. the `user_command` skills, as for Claude Code. Role skills (`run_only`) stay in the agent folders: a role skill visible to every Copilot chat could be started outside its role and would break the one-class rule V10/V16 checks (014 FR-084/085); the briefs reach them by `.agents/` path. (2) `.github/skills/` is shared with Spec Kit's `speckit-*` skills and the user's own, so the row never touches a `speckit-*` name, never replaces a folder that differs from the catalog, and removes only what `.agents/host-projection.json` names (a link into `.agents/`, or a copy that still equals the hash recorded when the tool made it; an edited copy is kept with a WARN). (3) The folder stays a protected area for agents (`Protected.roots`; `HandoffRules.protectedAreas` now lists it too); the tool's own writes go through `SafeIO.ps1` and are not agent edits. Not verified: a live Copilot session reading the skill (T014).
 
 ## Design decisions
 
@@ -67,4 +67,4 @@ docs/reference/cli.md                    regenerated
 
 ## Open
 
-Copilot folder projection (T012); Windows run of the new tests and of the scratch flow (T013); a live chat run of the skill on both hosts (T014); the wizard of FR-001 to FR-008 (doctor mode, packs) is a later increment.
+Copilot folder projection: a live Copilot run (T012 partial, with T014); Windows run of the new tests and of the scratch flow (T013); a live chat run of the skill on both hosts (T014); the wizard of FR-001 to FR-008 (doctor mode, packs) is a later increment.

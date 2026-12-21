@@ -268,6 +268,7 @@ elseif ($status -eq 'ready') {
                 'cursor' { '.cursor' }
                 'claude' { '.claude' }
                 'windsurf' { '.windsurf' }
+                'copilot' { '.github' }
                 default { $null }
             }
             if (-not $hostRoot) { Write-Host "INFO host $hostName — no folder projection"; continue }
@@ -278,7 +279,8 @@ elseif ($status -eq 'ready') {
                 continue
             }
             $links = 0; $broken = 0; $absolute = 0; $copies = 0
-            foreach ($kind in @('skills', 'agents', 'rules')) {
+            $kinds = if ($hostName.ToLowerInvariant() -eq 'copilot') { @('skills') } else { @('skills', 'agents', 'rules') }
+            foreach ($kind in $kinds) {
                 $dir = Join-Path $hostRoot $kind
                 if (-not (Test-Path $dir)) { continue }
                 foreach ($item in Get-ChildItem -LiteralPath $dir -Force) {
@@ -293,6 +295,25 @@ elseif ($status -eq 'ready') {
                         }
                     }
                     elseif (Test-Path -LiteralPath (Join-Path (Join-Path '.agents' $kind) $item.Name)) { $copies++ }
+                }
+            }
+            if ($hostName.ToLowerInvariant() -eq 'copilot') {
+                # Copies the tool made (no link available) are named in the record: each must still exist.
+                $recFile = Join-Path '.agents' 'host-projection.json'
+                if (Test-Path -LiteralPath $recFile) {
+                    try {
+                        $rec = Get-Content -LiteralPath $recFile -Raw | ConvertFrom-Json -AsHashtable
+                        $names = $rec['copilot-skills']
+                        if ($names -is [System.Collections.IDictionary]) {
+                            foreach ($n in $names.Keys) {
+                                if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $hostRoot 'skills') (Join-Path $n 'SKILL.md')))) {
+                                    Write-Host "MISS recorded copilot skill: $hostRoot/skills/$n/SKILL.md — run reins sync --host copilot"
+                                    $broken++
+                                }
+                            }
+                        }
+                    }
+                    catch { Write-Warn "host-projection.json unreadable: $($_.Exception.Message)" }
                 }
             }
             $Errors += $broken

@@ -640,6 +640,15 @@ rules:
     enforcement: instruction
     enforced_by:
       - "core/skills/pipeline-setup/SKILL.md (text)"
+  - id: copilot-skills-projection
+    rule: "For the copilot host the sync links every `.agents/skills/` skill into `.github/skills/<name>` (a copy where links fail), records them in `.agents/host-projection.json`, and removes only what the record names; `speckit-*` folders and the user's own skills there are never replaced or removed"
+    source: "spec 008 T012"
+    enforcement: partial
+    gap: "no live GitHub Copilot session has listed or started a skill from `.github/skills/`; a user folder with a catalog skill's name wins (kept with a WARN), so that catalog skill is not visible to Copilot; a copy the user edited is kept, not refreshed; `reins verify` checks links and recorded copies but not that a copy still equals its source"
+    enforced_by:
+      - "scripts/sync-to-host.ps1 + Sync-LinkedEntries (ExcludePrefix speckit-, RecordFile)"
+      - "scripts/verify-pipeline.ps1 (copilot host: links into .agents, recorded copies present)"
+      - "tests CopilotSkillsTests (projection, speckit and user folders untouched, idempotent update, stale removal, copy fallback)"
   - id: setup-install-human-only-in-lane
     rule: "While a lane session is in progress, install and update stay human-only: `reins setup detect` reports the session and marks the command shown-only, and the agent runs none"
     source: "spec 008 FR-010, spec 014 Bash guard (T004)"

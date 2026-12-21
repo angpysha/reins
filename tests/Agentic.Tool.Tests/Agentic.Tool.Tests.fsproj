@@ -60,6 +60,7 @@
     <Compile Include="EvidenceTests.fs" />
     <Compile Include="RenameTests.fs" />
     <Compile Include="SetupTests.fs" />
+    <Compile Include="CopilotSkillsTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

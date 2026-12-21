@@ -1088,7 +1088,7 @@ let modelChoiceFindings (target: string) : Finding list =
 // Every message names the file or folder and the command that fixes it. Nothing here deletes a file.
 
 /// Host skill directories (project-relative). A `run_only` skill or a module never belongs in one (FR-085).
-let hostSkillDirs = [ ".agents/skills"; ".claude/skills"; ".cursor/skills"; ".windsurf/skills" ]
+let hostSkillDirs = [ ".agents/skills"; ".claude/skills"; ".cursor/skills"; ".windsurf/skills"; ".github/skills" ]
 
 let private ord (a: string) (b: string) = String.CompareOrdinal(a, b)
 

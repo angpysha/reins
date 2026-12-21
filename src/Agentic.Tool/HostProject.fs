@@ -39,9 +39,11 @@ let private hostDirName host =
     | Codex
     | AgentsMd
     | Manual
-    | Copilot
     | Gemini
     | OpenCode -> None // no folder projection: the brief points at .agents/ paths
+    // Copilot: sync-to-host.ps1 projects the skills kind into `.github/skills/` (008 T012); `.github` is not made here,
+    // it is the user's folder (workflows, Spec Kit skills), so the sync creates only `.github/skills/`.
+    | Copilot -> None
 
 /// Pre-0.10 installs copied the adapt skill to `<host>/skills/agents-adapt`. It is replaced by
 /// the `pipeline-adapt` skill (projected by sync). Remove only our own copy (by frontmatter name).

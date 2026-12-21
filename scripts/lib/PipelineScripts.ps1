@@ -97,6 +97,11 @@ function Sync-LinkedEntries {
       -FilesOnly: project files only (the 'agents' kind). Per-agent folders under
         .agents/agents/<agent>/ hold modules and run-only skills and must never reach a host,
         so they are not projected, and our old links or identical copies of them are removed.
+      -ExcludePrefix: source entries whose name starts with one of these are never projected (Spec Kit's `speckit-*`).
+      -RecordFile / -RecordKey: a JSON record of what this call projected (name -> mode link|copy, tree hash of a
+        copy). Only a recorded copy that still equals its recorded hash is the tool's: it is refreshed or, when its
+        source is gone, removed. A folder the record does not name (user's, Spec Kit's) is never removed or replaced
+        unless it equals the source. Used for hosts whose folder is shared with other tools (copilot `.github/skills`).
       -PruneCatalogCopies <catalog root>: a real folder in DestDir whose source left SourceDir
         (a skill that became run-only) is removed when its tree hash equals a catalog source
         (core/skills/<name> or packs/*/skills/<name>). A folder that differs is kept.
@@ -110,7 +115,10 @@ function Sync-LinkedEntries {
         [string[]]$Exclude = @('available', 'archive', '.overlay-stash', '.backup', '.hand-added'),
         [switch]$FilesOnly,
         [string]$PruneCatalogCopies = '',
-        [string]$ProjectRoot = ''
+        [string]$ProjectRoot = '',
+        [string[]]$ExcludePrefix = @(),
+        [string]$RecordFile = '',
+        [string]$RecordKey = ''
     )
     $stats = @{ linked = 0; unchanged = 0; replaced = 0; kept = 0; removed = 0; fallback = 0 }
     if (-not (Test-Path -LiteralPath $SourceDir)) { return $stats }
@@ -142,10 +150,28 @@ function Sync-LinkedEntries {
     }
     New-SafeDirectory -ProjectRoot $ProjectRoot -Path $DestDir
 
+    # What an earlier call recorded for this key (name -> @{ mode; hash }); the new record is built as we go.
+    $prevRecord = @{}
+    $newRecord = [ordered]@{}
+    $recordDoc = $null
+    if ($RecordFile -and $RecordKey) {
+        Assert-InsideProject -ProjectRoot $ProjectRoot -Path $RecordFile
+        if (Test-Path -LiteralPath $RecordFile -PathType Leaf) {
+            try {
+                $recordDoc = Get-Content -LiteralPath $RecordFile -Raw | ConvertFrom-Json -AsHashtable
+                if ($recordDoc.ContainsKey($RecordKey) -and $recordDoc[$RecordKey] -is [System.Collections.IDictionary]) { $prevRecord = $recordDoc[$RecordKey] }
+            }
+            catch { Write-Warning "ignored unreadable projection record ${RecordFile}: $($_.Exception.Message)"; $recordDoc = $null }
+        }
+    }
+
     $expected = @{}
     $sourceEntries = if ($FilesOnly) { Get-ChildItem -LiteralPath $SourceDir -Force -File } else { Get-ChildItem -LiteralPath $SourceDir -Force }
     foreach ($entry in $sourceEntries) {
         if ($entry.Name -in $Exclude -or $entry.Name.EndsWith('.hand-added')) { continue }
+        $skip = $false
+        foreach ($pre in $ExcludePrefix) { if ($entry.Name.StartsWith($pre, [StringComparison]::Ordinal)) { $skip = $true } }
+        if ($skip) { continue }
         $name = $entry.Name
         if ($FromExtension -and -not $entry.PSIsContainer -and $name.EndsWith($FromExtension)) {
             $name = $name.Substring(0, $name.Length - $FromExtension.Length) + $ToExtension
@@ -157,7 +183,7 @@ function Sync-LinkedEntries {
         if (Test-IsLink $dest) {
             $current = Get-LinkTargetFull $dest
             $currentReal = try { Get-RealPath $dest } catch { '' }
-            if ($current -eq [IO.Path]::GetFullPath($source) -and $currentReal -and (Test-PathUnder $rootReal $currentReal)) { $stats.unchanged++; continue }
+            if ($current -eq [IO.Path]::GetFullPath($source) -and $currentReal -and (Test-PathUnder $rootReal $currentReal)) { $stats.unchanged++; $newRecord[$name] = [ordered]@{ mode = 'link' }; continue }
             if ($current.StartsWith($agentsFull)) {
                 Remove-SafeLink -ProjectRoot $ProjectRoot -Path $dest
             }
@@ -172,7 +198,10 @@ function Sync-LinkedEntries {
             }
         }
         elseif (Test-Path -LiteralPath $dest) {
-            if ((Get-TreeHash $dest) -eq (Get-TreeHash $source)) {
+            $destHash = Get-TreeHash $dest
+            $ownedCopy = $prevRecord.ContainsKey($name) -and $prevRecord[$name] -is [System.Collections.IDictionary] -and $prevRecord[$name]['mode'] -eq 'copy' -and $prevRecord[$name]['hash'] -eq $destHash
+            if ($destHash -eq (Get-TreeHash $source) -or $ownedCopy) {
+                # identical to the source (legacy copy), or our own recorded copy that nobody edited (refresh it)
                 Remove-SafeTree -ProjectRoot $ProjectRoot -Path $dest
                 $stats.replaced++
             }
@@ -189,7 +218,26 @@ function Sync-LinkedEntries {
             $stats.kept++; continue
         }
         $mode = New-SafeLink -ProjectRoot $ProjectRoot -Link $dest -Source $source
-        if ($mode -eq 'link') { $stats.linked++ } else { $stats.fallback++ }
+        if ($mode -eq 'link') { $stats.linked++; $newRecord[$name] = [ordered]@{ mode = 'link' } }
+        elseif ($mode -eq 'junction') { $stats.linked++; $newRecord[$name] = [ordered]@{ mode = 'link' } }
+        else { $stats.fallback++; $newRecord[$name] = [ordered]@{ mode = 'copy'; hash = (Get-TreeHash $dest) } }
+    }
+
+    # A recorded copy whose source is gone: removed when it still equals what we wrote; an edited one is kept.
+    foreach ($name in @($prevRecord.Keys)) {
+        if ($expected.ContainsKey($name)) { continue }
+        $rec = $prevRecord[$name]
+        if (-not ($rec -is [System.Collections.IDictionary]) -or $rec['mode'] -ne 'copy') { continue }
+        $stale = Join-Path $DestDir $name
+        if (-not (Test-Path -LiteralPath $stale) -or (Test-IsLink $stale)) { continue }
+        if ((Get-TreeHash $stale) -eq $rec['hash']) {
+            Remove-SafeTree -ProjectRoot $ProjectRoot -Path $stale
+            $stats.removed++
+        }
+        else {
+            Write-Warning "kept host copy $stale (no longer in .agents, but edited since the tool copied it)"
+            $stats.kept++
+        }
     }
 
     # Remove only OUR stale links (into .agents, source gone). Never touch anything else.
@@ -247,6 +295,14 @@ function Sync-LinkedEntries {
                 }
             }
         }
+    }
+    if ($RecordFile -and $RecordKey) {
+        # Stale links were removed above; drop names that are gone, keep the record of other keys.
+        $doc = if ($recordDoc) { $recordDoc } else { @{} }
+        $doc['version'] = 1
+        $doc[$RecordKey] = $newRecord
+        New-SafeDirectory -ProjectRoot $ProjectRoot -Path (Split-Path $RecordFile -Parent)
+        Write-SafeText -ProjectRoot $ProjectRoot -Path $RecordFile -Value (($doc | ConvertTo-Json -Depth 6))
     }
     return $stats
 }

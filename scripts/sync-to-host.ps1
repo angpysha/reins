@@ -53,7 +53,9 @@ function Get-CatalogRoot {
 }
 $CatalogRoot = Get-CatalogRoot
 
-# copilot, gemini, opencode (D): no folder projection; their briefs point at .agents/ paths.
+# gemini, opencode (D): no folder projection; their briefs point at .agents/ paths.
+# copilot (008 T012): only the skills kind, into .github/skills/<name> (the folder Spec Kit's `speckit-*` skills and the
+# user's own skills share). A record in .agents/host-projection.json names what the tool projected there.
 $Known = @('cursor', 'claude', 'windsurf', 'codex', 'agents-md', 'manual', 'copilot', 'gemini', 'opencode')
 
 function Get-DetectedHosts {
@@ -82,6 +84,7 @@ $Layouts = @{
     cursor   = @{ root = '.cursor';   kinds = @(@('skills', '', ''), @('agents', '', ''), @('rules', '', '')) }
     claude   = @{ root = '.claude';   kinds = @(@('skills', '', ''), @('agents', '', ''), @('rules', '.mdc', '.md')) }
     windsurf = @{ root = '.windsurf'; kinds = @(@('skills', '', ''), @('agents', '', ''), @('rules', '.mdc', '.md')) }
+    copilot  = @{ root = '.github';   kinds = @(,@('skills', '', '')); shared = $true }
 }
 
 function Invoke-HostSync {
@@ -96,7 +99,13 @@ function Invoke-HostSync {
         $dest = Join-Path (Join-Path $Target $layout.root) $sub
         $extra = @{}
         if ($sub -eq 'agents') { $extra.FilesOnly = $true }   # per-agent folders never reach a host
-        if ($sub -eq 'skills' -and $CatalogRoot) { $extra.PruneCatalogCopies = $CatalogRoot }
+        if ($layout.shared) {
+            # A folder other tools write to: never prune by catalog hash, never touch speckit-*; only the record's copies go.
+            $extra.ExcludePrefix = @('speckit-')
+            $extra.RecordFile = Join-Path $Src 'host-projection.json'
+            $extra.RecordKey = "$Name-$sub"
+        }
+        elseif ($sub -eq 'skills' -and $CatalogRoot) { $extra.PruneCatalogCopies = $CatalogRoot }
         $s = Sync-LinkedEntries -SourceDir (Join-Path $Src $sub) -DestDir $dest -AgentsRoot $Src -ProjectRoot $Target -FromExtension $fromExt -ToExtension $toExt @extra
         $rel = [IO.Path]::GetRelativePath($Target, $dest)
         Write-Host ("sync -> {0,-18} linked={1} unchanged={2} deduped={3} kept={4} stale-removed={5} fallback={6}" -f `

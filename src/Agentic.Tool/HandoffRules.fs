@@ -124,7 +124,7 @@ let declaredMatch (entry: string) (path: string) : bool =
 /// Protected project areas (lower case, forward slashes; a trailing `/` is a folder). `_code_agent/` is tool state:
 /// the step's own run folder is where its handoff goes, but no declared file may name anything in it.
 let protectedAreas =
-    [ ".git/"; ".specify/"; "_code_agent/"; ".agents/"; ".claude/"; ".cursor/"; ".windsurf/"; ".github/hooks/"; ".gemini/"
+    [ ".git/"; ".specify/"; "_code_agent/"; ".agents/"; ".claude/"; ".cursor/"; ".windsurf/"; ".github/hooks/"; ".github/skills/"; ".gemini/"
       ".opencode/"; "pipeline.manifest.json"; ".mcp.json"; ".gitleaks.toml"; ".gitleaksignore" ]
 
 /// The protected area a path lies in, else None (compared as `pathKey`).

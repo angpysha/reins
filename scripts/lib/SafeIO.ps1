@@ -88,13 +88,16 @@ function New-SafeLink {
     }
     $relative = [IO.Path]::GetRelativePath($realParent, $realSource)
     $isDir = Test-Path -LiteralPath $Source -PathType Container
+    # REINS_NO_LINKS=1 forces the copy fallback (tests simulate a host that cannot make links).
+    $noLinks = $env:REINS_NO_LINKS -eq '1'
     try {
+        if ($noLinks) { throw 'links disabled by REINS_NO_LINKS' }
         if ($isDir) { [IO.Directory]::CreateSymbolicLink($Link, $relative) | Out-Null }
         else { [IO.File]::CreateSymbolicLink($Link, $relative) | Out-Null }
         return 'link'
     }
     catch {
-        if ($isDir -and $IsWindows) {
+        if ($isDir -and $IsWindows -and -not $noLinks) {
             New-Item -ItemType Junction -Path $Link -Target $Source | Out-Null
             return 'junction'
         }
