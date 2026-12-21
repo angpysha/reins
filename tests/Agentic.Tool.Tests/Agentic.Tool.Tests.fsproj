@@ -61,6 +61,7 @@
     <Compile Include="RenameTests.fs" />
     <Compile Include="SetupTests.fs" />
     <Compile Include="CopilotSkillsTests.fs" />
+    <Compile Include="SetupHistoryStyleTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

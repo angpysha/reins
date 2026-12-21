@@ -1080,3 +1080,55 @@ let lookupSymbol (project: string) (cfg: Config) (cited: string) : SymbolLookup 
                 | Ok rows ->
                     let found = rows |> List.exists (fun r -> cell r [ "name"; "n.name" ] = name)
                     if found then InMap(not stale) else NotInMap(not stale, stamp.Commit)
+
+// ---------------------------------------------------------------------------
+// Symbol samples for the code-style card (spec 008 FR-021)
+// ---------------------------------------------------------------------------
+
+/// Up to `cap` symbols of the built map (name, kind, file), files in `/` form, sorted by file then name (ordinal). Read-only.
+/// Error when there is no usable map; the caller falls back to a plain scan.
+let mapSymbols (project: string) (cfg: Config) (cap: int) : Result<Sym list, string> =
+    match status project cfg with
+    | NoProvider why -> Error why
+    | NotBuilt -> Error "the map is not built (run: reins map build)"
+    | Built(stamp, _, _) ->
+        match resolveProvider project cfg with
+        | Error why -> Error why
+        | Ok p ->
+            let q =
+                $"MATCH (n:Function|Method|Class|Interface|Type|Struct|Enum|Module) RETURN n.name AS name, labels(n) AS kind, n.file_path AS file, n.start_line AS line LIMIT {max 1 (min cap 2000)}"
+            cypher p stamp.ProjectName q
+            |> Result.map (fun rows ->
+                rows
+                |> List.map (fun r ->
+                    { Name = cell r [ "name"; "n.name" ]
+                      Kind = cleanKind (cell r [ "kind"; "labels(n)" ])
+                      File = (cell r [ "file"; "n.file_path" ]).Replace('\\', '/')
+                      Line = cell r [ "line"; "n.start_line" ] })
+                |> List.filter (fun s -> s.Name <> "" && s.File <> "")
+                |> List.sortWith (fun a b -> match String.CompareOrdinal(a.File, b.File) with 0 -> String.CompareOrdinal(a.Name, b.Name) | c -> c))
+
+/// Definition names found by a plain scan of `files` (project-relative), file by file, no model and no map. Names are 4+ characters.
+let scanSymbols (project: string) (files: string list) (perFile: int) : Sym list =
+    files
+    |> List.collect (fun f ->
+        try
+            let p = Path.Combine(project, f)
+            if File.Exists p && FileInfo(p).Length < 200_000L then
+                definitionName.Matches(File.ReadAllText p)
+                |> Seq.map (fun m -> m.Groups[1].Value)
+                |> Seq.distinct
+                |> Seq.truncate perFile
+                |> Seq.map (fun n -> sym n "def" f "")
+                |> Seq.toList
+            else []
+        with _ -> [])
+
+/// The language id of a file by its extension (None for a file that is not source code).
+let languageOfFile (file: string) : string option = Map.tryFind (Path.GetExtension(file).ToLowerInvariant()) extensionLanguage
+
+/// Source files of the project (tracked, generated and vendored folders skipped), `/` paths, sorted.
+let sourceFiles (project: string) : string list =
+    projectFiles project
+    |> List.filter (fun f -> not (f.Split('/') |> Array.exists (fun seg -> skipDirs.Contains seg)))
+    |> List.filter (fun f -> (languageOfFile f).IsSome)

@@ -1,6 +1,6 @@
 # Implementation Plan: Setup Agent (008 increment)
 
-**Spec**: [spec.md](./spec.md) (FR-009 to FR-017, SC-006) | **Date**: 2026-12-21 | **Depends on**: [014](../014-dynamic-agent-dispatch/spec.md) (host detection, adapters, skill classes, Bash guard, `map`, `tools check`), [016](../016-session-memory/spec.md) (`memory reindex`, `memory import`), [018](../018-gate-learning/spec.md) (the decision store, `gates decisions`), [019](../019-secret-leak-protection/spec.md) (`Secrets.scan`, `redact`)
+**Spec**: [spec.md](./spec.md) (FR-009 to FR-022, SC-006, SC-007) | **Date**: 2026-12-21 | **Depends on**: [014](../014-dynamic-agent-dispatch/spec.md) (host detection, adapters, skill classes, Bash guard, `map`, `tools check`), [016](../016-session-memory/spec.md) (`memory reindex`, `memory import`), [018](../018-gate-learning/spec.md) (the decision store, `gates decisions`), [019](../019-secret-leak-protection/spec.md) (`Secrets.scan`, `redact`)
 
 ## Summary
 
@@ -11,6 +11,16 @@ The wizard of FR-001 to FR-008 is not started. This increment builds the first p
 3. **`setup summary --step NAME=STATUS[:NEXT]`**: the FR-015 summary, one line per step, `ok | fail | skip | not-available-yet`, the next command for every `fail`.
 
 No install or update logic is added: detect reads, record writes one decision record, summary prints.
+
+## Increment 2 (FR-018 to FR-022): history, summary, indexes, style
+
+The skill order becomes: detect, install, tools, old skills, **1 history, 2 summary, 3 indexes, 4 style**, verify. All four follow one pattern: show the exact command, wait for the yes, run, record with `setup record`.
+
+- **History** needs no new CLI: the 016 flow (`memory import --dry-run`, `import`, card dispatch, `--collect`, `proposals`, `accept|reject`) is walked by the skill. Detail goes into a skill module (`core/skills/pipeline-setup/modules/chat-history.md`) to keep SKILL.md within the footprint caps.
+- **Summary**: `MemorySummary.fs` (`reins memory summary [--json] [--write] [--create-index]`) over accepted entries; `InstructionsIndex.fs` holds the INDEX.md row writer shared with the style step.
+- **Indexes**: only the order changes (reindex after accept, then `map build`, then the `verify` coverage lines).
+- **Style**: `SetupStyle.fs`, called by `reins setup style`: facts (no model), card, `--collect <file>` validation, `--write` with a diff when the file exists. The map samples come from `CodeMap.mapSymbols` (new, read-only query); without a map a plain scan gives the same fields.
+- `implement-code-standards` names `.agents/instructions/code-style.md` statically (the catalog text changes, the setup skill edits no skill file).
 
 ## Technical Context
 

@@ -699,13 +699,16 @@ let private mainWith (argv: string array) : int =
                 |> Option.orElse (Runs.projectRootFrom (Directory.GetCurrentDirectory()))
                 |> Option.defaultValue (Directory.GetCurrentDirectory())
             MemoryCapture.runSessionHandoff root DateTime.UtcNow Console.Out Console.Error o
+        | "memory" :: "summary" :: rest ->
+            let root = Runs.projectRootFrom (Directory.GetCurrentDirectory()) |> Option.defaultValue (Directory.GetCurrentDirectory())
+            MemorySummary.run root Console.Out Console.Error rest
         | "memory" :: (("add" | "list" | "show" | "edit" | "delete" | "reindex" | "proposals" | "accept" | "reject") :: _ as sub) ->
             let root = Runs.projectRootFrom (Directory.GetCurrentDirectory()) |> Option.defaultValue (Directory.GetCurrentDirectory())
             Memory.runMemory root DateTime.UtcNow Console.Out Console.Error sub
         | "recall" :: rest ->
             let root = Runs.projectRootFrom (Directory.GetCurrentDirectory()) |> Option.defaultValue (Directory.GetCurrentDirectory())
             Memory.runRecall root Console.Out Console.Error rest
-        | "memory" :: _ -> fail "usage: reins memory add|list|show|edit|delete|reindex|proposals|accept|reject|import (see: reins help memory)"
+        | "memory" :: _ -> fail "usage: reins memory add|list|show|edit|delete|reindex|summary|proposals|accept|reject|import (see: reins help memory)"
         | "owner" :: rest ->
             Owner.runCli rest
         | "review" :: rest ->
