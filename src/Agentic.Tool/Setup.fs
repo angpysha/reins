@@ -130,7 +130,7 @@ let private hostSource (root: string) : string list * string =
 let private latestAnswer (all: GateRecords.Decision list) (gate: string) : string =
     all
     |> List.filter (fun d -> d.Record = "setup_decision" && d.Gate = gate)
-    |> List.tryLast
+    |> GateRecords.latestOf
     |> Option.map (fun d -> d.Answer)
     |> Option.defaultValue ""
 

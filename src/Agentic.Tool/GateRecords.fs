@@ -291,8 +291,18 @@ let write (root: string) (d: Decision) : Result<string, string> =
     with ex -> Error ex.Message
 
 /// The latest record of `kind` for the same session and gate, to name as superseded.
+/// The latest of a set of decisions on one gate: the one no other record of the set supersedes. Record file
+/// names start with a millisecond stamp and end with a random part, so two answers written in the same millisecond
+/// sort in random order; the `supersedes` chain, not the file order, says which came last. Falls back to the
+/// last in file order when the chain does not decide (no links, or a broken chain).
+let latestOf (xs: Decision list) : Decision option =
+    let superseded = xs |> List.map (fun d -> d.Supersedes) |> List.filter (fun s -> s <> "") |> Set.ofList
+    match xs |> List.filter (fun d -> not (superseded.Contains d.Id)) with
+    | [ only ] -> Some only
+    | _ -> List.tryLast xs
+
 let latestFor (root: string) (kind: string) (session: string) (gate: string) : Decision option =
-    readAll root |> fst |> List.filter (fun d -> d.Record = kind && d.Session = session && d.Gate = gate) |> List.tryLast
+    readAll root |> fst |> List.filter (fun d -> d.Record = kind && d.Session = session && d.Gate = gate) |> latestOf
 
 /// A gate verdict already recorded for this engine run and gate (a repeated `step done` on a run with no ledger).
 let verdictRecorded (root: string) (engineRun: string) (gate: string) : bool =

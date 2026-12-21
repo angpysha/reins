@@ -366,3 +366,11 @@ let ``the pipeline-setup skill is a user_command skill with the marker, Cursor i
     // every command the skill shows exists in the CLI help
     for cmd in [ "setup"; "tools"; "skills"; "memory"; "map"; "verify" ] do
         Assert.True((Help.tryFind cmd).IsSome, cmd)
+
+[<Fact>]
+let ``latestOf follows the supersedes chain, not the file order of answers written in the same millisecond`` () =
+    let at = DateTime(2026, 12, 21, 9, 0, 0, DateTimeKind.Utc)
+    let a = { GateRecords.basic "p" at "setup" "setup_decision" "setup:update" "" with Id = "zzz-first"; Answer = "no" }
+    let b = { GateRecords.basic "p" at "setup" "setup_decision" "setup:update" "" with Id = "aaa-second"; Answer = "yes"; Supersedes = "zzz-first" }
+    Assert.Equal(Some "yes", GateRecords.latestOf [ b; a ] |> Option.map (fun d -> d.Answer))
+    Assert.Equal(Some "yes", GateRecords.latestOf [ a; b ] |> Option.map (fun d -> d.Answer))
