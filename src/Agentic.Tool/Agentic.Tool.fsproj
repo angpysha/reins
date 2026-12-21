@@ -93,6 +93,7 @@
     <Compile Include="ReviewPackage.fs" />
     <Compile Include="ReviewTriage.fs" />
     <Compile Include="ReviewCli.fs" />
+    <Compile Include="Setup.fs" />
     <Compile Include="Help.fs" />
     <Compile Include="Program.fs" />
     <None Include="../../README.md" Pack="true" PackagePath="\" Link="README.md" />

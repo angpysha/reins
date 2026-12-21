@@ -59,6 +59,7 @@
     <Compile Include="ReuseCheckTests.fs" />
     <Compile Include="EvidenceTests.fs" />
     <Compile Include="RenameTests.fs" />
+    <Compile Include="SetupTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

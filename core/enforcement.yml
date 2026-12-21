@@ -616,3 +616,35 @@ rules:
     gap: "the scan is the built-in secret patterns of `Secrets.scan` (spec 019), so a secret no pattern knows is stored; the reason is the human's own text and is not checked for private names"
     enforced_by:
       - "GateRecords.cleanReason (Secrets.scan, Secrets.redact, a rescan)"
+  - id: setup-reads-only-project
+    rule: "The setup agent reads old skills only in project folders the human confirmed; a folder that is absolute, starts with `~`, has `..` or leads out of the project through a link is refused, and a user-level skill folder is never read"
+    source: "spec 008 FR-009, Q4 (T004)"
+    enforcement: partial
+    gap: "`reins setup detect` refuses such folders, but the setup agent is a chat agent: nothing stops it from opening ~/.claude/skills with its own file tools; the skill text forbids it"
+    enforced_by:
+      - "Setup.normalizeFolder (lexical refusal, then PathSafety.escapesProject)"
+      - "tests SetupTests (outside folders refused and never read; a link that leads out is refused)"
+      - "core/skills/pipeline-setup/SKILL.md (text)"
+  - id: setup-decision-recorded
+    rule: "Every human decision of the setup agent is one record in the gate decision store (gate `setup-<step>`, kind `setup`, source `chat`), readable with `reins gates decisions`; an old skill with an answer on record is not asked again"
+    source: "spec 008 FR-017, FR-015 (T005)"
+    enforcement: partial
+    gap: "the agent runs `reins setup record` after it asks; the tool cannot know that the human was asked or what they said, so the attestation is `unattested` and a skipped call leaves no record; the skill text is the only check that every ask is recorded"
+    enforced_by:
+      - "reins setup record (step and answer vocabulary, --saw inside the project, secret-scanned reason, supersedes the earlier answer)"
+      - "reins gates decisions"
+      - "core/skills/pipeline-setup/SKILL.md (text)"
+  - id: setup-no-side-effect-without-yes
+    rule: "The setup agent shows the exact command and waits for the human's yes before install, update, skills add, memory reindex, map build or a chat import; it never edits a skill's own files, never deletes, never writes a secret or chat text"
+    source: "spec 008 FR-010, FR-012, FR-016 (T006)"
+    enforcement: instruction
+    enforced_by:
+      - "core/skills/pipeline-setup/SKILL.md (text)"
+  - id: setup-install-human-only-in-lane
+    rule: "While a lane session is in progress, install and update stay human-only: `reins setup detect` reports the session and marks the command shown-only, and the agent runs none"
+    source: "spec 008 FR-010, spec 014 Bash guard (T004)"
+    enforcement: partial
+    gap: "the pre-bash hook blocks `reins install` and `reins update` from an agent's Bash only on a host with hooks (Claude Code); on Copilot the guard is the skill text and the detect report"
+    enforced_by:
+      - "reins hook pre-bash (install and update are blocked while a run lock is open)"
+      - "reins setup detect (lane_session.in_progress, install_step.human_only)"

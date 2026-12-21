@@ -17,6 +17,7 @@ skills:
   - { name: design-context,       class: user_command, roles: [], apply: true }   # Spec Kit extension path
   - { name: project-intake,       class: user_command, roles: [], apply: true }
   - { name: pipeline-adapt,       class: user_command, roles: [], apply: false }
+  - { name: pipeline-setup,       class: user_command, roles: [], apply: true }   # setup agent (spec 008 FR-009..017): drives install/update, tools check, old skills, indexes, verify
   - { name: agent-reconcile,      class: user_command, roles: [], apply: true }
   - { name: codesearch-install,   class: user_command, roles: [], apply: true }   # tools.yml fix commands use its scripts
   - { name: serena-install,       class: user_command, roles: [], apply: false }

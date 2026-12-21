@@ -4,7 +4,7 @@
 
 **Created**: 2026-07-19
 
-**Status**: Draft — **separate feature** (helps install all pipeline tools); setup agent increment added 2026-12-17
+**Status**: Draft — **separate feature** (helps install all pipeline tools); setup agent increment added 2026-12-17, **in progress** since 2026-12-21 ([plan](./plan.md), [tasks](./tasks.md)); the wizard (FR-001–FR-008) is not started
 
 **Related**: [`../003-agentic-tool/spec.md`](../003-agentic-tool/spec.md) (CLI as-is),
 [`../005-stable-flow-observability/spec.md`](../005-stable-flow-observability/spec.md)
@@ -149,6 +149,7 @@ flowchart LR
 - **FR-014**: Once 016 F ships, it offers `memory import --dry-run` and shows what a real import would read. It never starts an import without the human's yes.
 - **FR-015**: It ends with `verify` and the summary of FR-008: each step as `ok`, `fail`, `skip` or `not available yet`, with the next command for every `fail`. Run again on a set-up project (FR-004), it changes nothing that is already in order.
 - **FR-016**: It writes no secret and no chat text into its summary or into the project (FR-005). Skill contents are shown by name, description and size only, not copied into chat.
+- **FR-017** (owner, 2026-12-21): Every human decision the setup agent asks for is recorded in the gate decision store of spec 018 (`GateRecords.fs`, under git's common directory): the folders to scan, install or update, each tool remediation the human acts on, each old skill (keep, catalog, skip), the index builds, the chat import and its collect. A record has gate `setup-<step>`, gate kind `setup`, source `chat`, the project files the human was shown (path and hash, never a copy), the agent's one-line recommendation, the answer and the reason (secret-scanned). This is the "FDE with a human first, then automate" model: the decisions are read later with `reins gates decisions`. A decision the store already holds for an old skill is not asked again (FR-015).
 
 ### Key Entities
 

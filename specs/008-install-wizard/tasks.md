@@ -1,0 +1,32 @@
+# Tasks: 008 Setup Agent
+
+Scope per [plan.md](./plan.md). Format as in 016, 017 and 018: `- [ ] T### what — files — done when: …`. Ticked tasks have their done-when clause met on this branch; a task left open says `partial:` or `not done:` and what is missing. Every task leaves `dotnet build src/Agentic.Tool` and `dotnet test tests/Agentic.Tool.Tests` green.
+
+Open questions 1 and 2 of the spec (CLI or web wizard, global install from a nupkg) belong to the later wizard increment; nothing here decides them.
+
+```mermaid
+flowchart LR
+  T001 --> T002 --> T003 --> T007
+  T002 --> T004 --> T007
+  T002 --> T005 --> T007
+  T002 --> T006 --> T007
+  T007 --> T008 --> T009 --> T010 --> T011
+```
+
+## Setup agent
+
+- [x] T001 Plan, tasks, FR-017, status — `specs/008-install-wizard/{spec,plan,tasks}.md`, `specs/README.md` — done when: FR-017 (every human decision in the 018 store) is in the spec, each task here names files and a done-when, and the README row says the setup agent is in progress
+- [x] T002 Gate kind `setup` and record kind `setup_decision` — `src/Agentic.Tool/GateRecords.fs` — done when: `gateKindOf "setup-old-skill-x"` is `setup`, `gates decisions --gate setup` lists them, and the existing 018 tests pass unchanged
+- [x] T003 `setup detect` — `src/Agentic.Tool/Setup.fs` (new), `Agentic.Tool.fsproj`, `Program.fs` (one verb) — done when: it reports hosts and their source, install and both catalog versions, an open lane session, the proposed folders, and for confirmed folders each old skill (name, description, est. tokens, collision, state), writes nothing, skips links, byte-identical catalog copies and `speckit-*`, and refuses an absolute, `~`, `..` or link-out folder (FR-009, Q4)
+- [x] T004 Lane session rule — `Setup.fs` — done when: with an open run lock `detect` marks `install_step` `shown_only` and `human_only` and prints "do not run it"; after the run ends it is `needed` again (FR-010)
+- [x] T005 `setup record` — `Setup.fs` — done when: a known step with an allowed answer writes one record (gate `setup-<step>`, kind `setup`, source `chat`, attestation `unattested`, saw hashes, recommendation, secret-scanned reason); an unknown step, a wrong answer or a `--saw` outside the project writes nothing; a new answer names the earlier record it supersedes; every record is in `gates decisions` (FR-017)
+- [x] T006 `setup summary` — `Setup.fs` — done when: every step prints once as ok, fail, skip or not-available-yet, an unreported step is `skip (not reported)`, a fail without its next command is refused, the output is secret-redacted, exit 1 on a fail (FR-015, FR-016)
+- [x] T007 The `pipeline-setup` skill — `core/skills/pipeline-setup/SKILL.md` (new), `core/skills.yml`, `src/Agentic.Tool/Program.fs` (install pre-skill list), `tests/.../SkillMetaTests.fs` — done when: it is a `user_command` skill with `disable-model-invocation: true`, `install` places it in `.agents/skills/`, the Claude sync links it into `.claude/skills/`, each step shows the exact `reins` command and waits for a yes, and verify V9, V12, V15 and V17 are OK
+- [x] T008 Tests — `tests/Agentic.Tool.Tests/SetupTests.fs` (new), `Agentic.Tool.Tests.fsproj` — done when: fresh project, existing install with two old skills (one named like a catalog skill) and a kept-as-own skill, a lane session in progress, outside folders (and a link out), a second run that changes nothing, record refusals and supersession, redaction and summary rules pass; the tests use the portable helpers (`/` in shown paths, ordinal order, CRLF-safe, `TestHelpers.deleteTree`), but they ran on macOS only (T013)
+- [x] T009 Records — `core/enforcement.yml`, `src/Agentic.Tool/Help.fs`, `docs/reference/cli.md`, `scripts/gen-cli-docs.ps1` — done when: four enforcement rows with honest status exist (two partial with their gap, one instruction, one partial), `reins help setup` and the generated CLI docs agree; the lane docs did not change (V12 OK)
+- [x] T010 Scratch run of the packed tool — none (a check) — done when: `scripts/build-tool.ps1 -Pack -Version 0.11.1-local.2` is installed to a scratch `--tool-path` and `install`, `setup detect`, `tools check`, `update --preserve-user`, `skills add`, `memory reindex`, `map build`, `memory import --dry-run`, `setup record`, `gates decisions`, `verify` and `setup summary` run on a scratch git project; findings fed back (the `speckit-*` skills; the `skills add` apply that needs an adapted project)
+- [ ] T011 partial: the chat-import step of the skill offers `memory import --dry-run` and, on yes, the import and `--collect`; the commands exist and the dry run was run, but the extraction card and `--collect` were not run from the skill — done when: a live session walks the offer on both hosts (with T014)
+- [ ] T012 not done: deliver the skill to GitHub Copilot — `scripts/sync-to-host.ps1` (a `copilot` row projecting user_command skills into `.github/skills/`), `Apply.fs` if needed — done when: after `install --host copilot` the skill is readable by Copilot as a command; today only `.agents/skills/pipeline-setup/` exists there. Waits on the owner: `.github/skills/` also holds Spec Kit's `speckit-*` skills and is a protected area (`Protected.fs`)
+- [ ] T013 not done: run the new tests and the scratch flow on Windows — done when: CI on `windows-latest` is green for `SetupTests` (CI was not run from this branch)
+- [ ] T014 not done: a live run of `/pipeline-setup` in Claude Code and in Copilot against a scratch project — done when: the chat shows the commands, waits for each yes, and `gates decisions --gate setup` lists the answers
+- [ ] T015 not done: the wizard of FR-001 to FR-008 (doctor mode, pack confirmation, Spec Kit prerequisites, optional UI) — done when: a later increment plans it; the setup agent covers FR-009 to FR-017 only

@@ -21,11 +21,11 @@ type Saw = { Ref: string; Sha256: string }
 
 type Decision =
     { Id: string
-      /// `gate_verdict` (the answer at the gate), `prior_work_answer` (stop|extend|proceed) or `approve_reason`.
+      /// `gate_verdict` (the answer at the gate), `prior_work_answer` (stop|extend|proceed), `approve_reason` or `setup_decision` (spec 008 FR-017).
       Record: string
       /// The gate step id (`review-spec`, `prior-work`, ...).
       Gate: string
-      /// `spec | plan | tasks | review | prior_work | final | other`.
+      /// `spec | plan | tasks | review | prior_work | final | setup | other`.
       GateKind: string
       /// The workflow id of the lane, as the lock or card names it.
       Lane: string
@@ -49,7 +49,7 @@ type Decision =
       /// The id of the record this one replaces; empty for none.
       Supersedes: string }
 
-let recordKinds = [ "gate_verdict"; "prior_work_answer"; "approve_reason" ]
+let recordKinds = [ "gate_verdict"; "prior_work_answer"; "approve_reason"; "setup_decision" ]
 
 /// FR-001 gate kind from the gate step id. Ids are lane data; this only reads the part after `review-`.
 let gateKindOf (gateId: string) : string =
@@ -59,6 +59,7 @@ let gateKindOf (gateId: string) : string =
     | "spec" | "plan" | "tasks" | "final" -> tail
     | "prior-work" | "prior_work" -> "prior_work"
     | "converge" | "security" -> "review"
+    | _ when tail = "setup" || tail.StartsWith "setup-" -> "setup"
     | _ -> "other"
 
 /// `chat` for a word the hook attested, else `cli`.

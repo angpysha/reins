@@ -93,7 +93,7 @@ let private minimalScaffold (target: string) (pipelineHome: string) =
         (Path.Combine(target, ".agents", "SKILL.md"))
 
     // user_command skills only: `spec-kit` is run_only since D (agent folders, placed by apply), never .agents/skills/
-    for preSkill in [ "pipeline-adapt"; "project-intake"; "code-search"; "serena-install"; "codesearch-install" ] do
+    for preSkill in [ "pipeline-adapt"; "pipeline-setup"; "project-intake"; "code-search"; "serena-install"; "codesearch-install" ] do
         let skillSrc = Path.Combine(pipelineHome, "core", "skills", preSkill)
         let skillDst = Path.Combine(target, ".agents", "skills", preSkill)
         if Directory.Exists(skillSrc) then
@@ -713,6 +713,9 @@ let private mainWith (argv: string array) : int =
         // Spec 018 stage 1: read the gate decision records (the tool writes them at every human gate answer).
         | "gates" :: rest ->
             GateRecords.runCli (Directory.GetCurrentDirectory()) Console.Out Console.Error rest
+        // Spec 008 setup agent (FR-009..017): detect, record a human decision, summary. Runs no install or update.
+        | "setup" :: rest ->
+            Setup.runCli pipelineHome (Directory.GetCurrentDirectory()) DateTime.UtcNow Console.Out Console.Error rest
         // Spec 016 FR-019 (Q-P11): the human's answer to the prior-work gate; the pre-bash hook blocks it from an agent's Bash.
         | "prior-work" :: rest ->
             MemoryPrior.runCli (Directory.GetCurrentDirectory()) DateTime.UtcNow Console.Out Console.Error rest
@@ -740,7 +743,7 @@ let private mainWith (argv: string array) : int =
                 printfn "unknown"
             0
         | command :: _ ->
-            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | secrets | owner | review | gates | prior-work | map | memory | recall | toon | version)"
+            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | secrets | owner | review | gates | setup | prior-work | map | memory | recall | toon | version)"
     with
     | PathSafety.UnsafePath msg -> fail msg
     | :? ArgumentException as ex -> fail ex.Message

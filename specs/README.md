@@ -11,7 +11,7 @@ Active feature pointer: `.specify/feature.json` → `013-speckit-design-context`
 | 005 | `005-stable-flow-observability` | **Core**: stable stack skills, sessions↔Spec Kit, lane human-confirm, preflight | Implemented |
 | 006 | `006-observability-hooks-epic` | **Deferred**: tokens + **hooks for separate agents** (enriches UI later) | Deferred |
 | 007 | `007-basic-session-ui` | **Separate**: basic local UI (sessions, checkpoints, agent data) | Implemented |
-| 008 | `008-install-wizard` | **Separate**: wizard to install/verify full toolchain + packs | Draft — separate |
+| 008 | `008-install-wizard` | **Separate**: wizard to install/verify full toolchain + packs | Draft — separate; setup agent (FR-009–FR-017) in progress: `/pipeline-setup` skill and `reins setup detect\|record\|summary` built, Windows and live host runs open |
 | 009 | `009-pipeline-flow-refresh` | Lane workflows, dashboard, Spec Kit readiness | Implemented |
 | 010 | `010-speckit-branch-format` | Branch-format preset/skill + `packages.yml` / `agentic-tool speckit-packages` | Implemented |
 | 011 | `011-speckit-tasks-beads` | Beads-first tasks presets (`br` graph, render, grill, implement sync) | Implemented |

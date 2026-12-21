@@ -405,7 +405,7 @@ let commands: CommandHelp list =
         Summary = "Gate learning, stage 1 (spec 018 FR-001..FR-005): read the decision records the tool writes for every human gate answer, on every lane."
         Usage = [ "reins gates decisions [--gate ID|KIND] [--since DATE] [--json] [--target DIR]" ]
         Options =
-          [ "decisions", "lists the decision records, newest last, with counts per gate. `--gate` takes a gate id (`review-spec`) or a gate kind (`spec`, `plan`, `tasks`, `review`, `prior_work`, `final`, `other`); `--since` keeps records at or after a date (`2026-12-18` or an ISO time, UTC); `--json` prints counts and every record"
+          [ "decisions", "lists the decision records, newest last, with counts per gate. `--gate` takes a gate id (`review-spec`) or a gate kind (`spec`, `plan`, `tasks`, `review`, `prior_work`, `final`, `setup`, `other`); `--since` keeps records at or after a date (`2026-12-18` or an ISO time, UTC); `--json` prints counts and every record"
             "what is recorded", "one record file per human answer: the gate verdict at `step done` (the human's reply in the chat, source `chat`, or `step done --verdict`, source `cli`; the attestation status is kept), `prior-work answer`, and `owner approve-reason`. Each holds the gate id and kind, lane, run key, session, feature, task, references and SHA-256 hashes of what the human saw (never a copy), the recommendations of the owner, the reviewer and the prior-work check at that moment, the answer, the reason and the time"
             "where", "the git common directory of the project (`.git/agentic/gate-decisions/records/` of the main checkout), shared by every worktree and kept when a worktree is removed; never committed. A project that is not a git repository uses `.agents/gate-decisions/records/`. A record is created once and never edited; a corrected prior-work answer or reason is a new record naming the one it supersedes"
             "reason", "the reason passes the secret scan before it is written: a hit is replaced by `[redacted:<rule>]` (`reason_redacted` true), and a reason that still has a hit is dropped"
@@ -415,6 +415,25 @@ let commands: CommandHelp list =
         Examples =
           [ "Everything", "reins gates decisions"
             "One gate kind since a date, as JSON", "reins gates decisions --gate final --since 2026-12-18 --json" ] }
+
+      { Name = "setup"
+        Summary = "Setup agent support (spec 008 FR-009..FR-017): what the `/pipeline-setup` skill needs from the tool. It installs, updates and edits nothing."
+        Usage =
+          [ "reins setup detect [--folders a,b] [--json] [--target DIR]"
+            "reins setup record --step S --answer A [--reason R] [--saw PATH] [--recommended T] [--target DIR]"
+            "reins setup summary [--step NAME=STATUS[:NEXT]]... [--target DIR]" ]
+        Options =
+          [ "detect", "read-only report: hosts in use (and those outside v1: claude and copilot are covered, cursor is not), whether an install exists and its catalog version against the tool's, whether a lane session is in progress (then `install` and `update` are shown, never run), the folders the agent proposes (`.claude/skills`, `.github/skills`, `.agents/custom`, `.agents/custom/migrated`), and, for the folders passed with `--folders`, every old skill with name, description (shortened, secret-scanned), est. tokens, whether a catalog skill has the same name, and its state (`new`, `kept_as_own`, `decided`). Catalog copies and links are not old skills. Only folders inside the project are read: an absolute path, `..`, `~` or a link that leads out is refused; a user-level folder is never read"
+            "--json", "the same as one JSON object (hosts, install, lane_session, install_step, proposed_folders, scanned_folders, refused_folders, old_skills, old_skills_to_decide)"
+            "record", "one human decision of the setup into the gate decision store (spec 018, `reins gates decisions`): gate `setup-<step>`, gate kind `setup`, source `chat`, attestation `unattested` (the human answered in the chat; no hook attests it). Steps: folders, install, update, tools, memory-reindex, code-map, chat-import, chat-import-collect (answers yes | no) and old-skill-<name> (answers keep | catalog | skip). `--saw` names a project file the human was shown (its hash is stored, never its text), `--recommended` is the one-line recommendation of the agent; the reason passes the secret scan. A new answer to the same step names the earlier record it supersedes"
+            "summary", "prints one line per step (detect, install, tools, old-skills, memory-reindex, code-map, chat-import, verify) as ok, fail, skip or not-available-yet; `--step NAME=STATUS[:NEXT]` reports a step, a `fail` needs the next command; a step nobody reported shows as skip. Exit 1 when a step failed"
+            targetOpt
+            "exit codes", "0 done, 1 a failed step (summary) or a refused record, 2 bad arguments" ]
+        Examples =
+          [ "What is there, before anything changes", "reins setup detect --json"
+            "Look for old skills in the folders the human confirmed", "reins setup detect --folders .claude/skills,.agents/custom/migrated"
+            "Record the answer for one old skill", "reins setup record --step old-skill-my-notes --answer keep --saw .claude/skills/my-notes/SKILL.md"
+            "End of the setup", "reins setup summary --step detect=ok --step install=ok --step tools=fail:pwsh .agents/skills/gitleaks-install/scripts/install.ps1" ] }
 
       { Name = "map"
         Summary = "The code map (spec 014 FR-057, FR-060, increment E1): a commit-stamped index of symbols, callers and dependents built by codebase-memory-mcp, from which `step next` cuts a slice for implement cards. The map is never committed and never loaded whole."
