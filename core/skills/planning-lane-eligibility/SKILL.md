@@ -1,6 +1,6 @@
 ---
 name: planning-lane-eligibility
-description: Lane eligibility per lane (ids from agentic-tool lanes). Load when the coordinator asks you to confirm a lane.
+description: Lane eligibility per lane (ids from reins lanes). Load when the coordinator asks you to confirm a lane.
 applies_to: [planning]
 ---
 

@@ -40,7 +40,7 @@ uvx --from git+https://github.com/github/spec-kit.git specify init . --integrati
 
 ## Initialize in a repo (during install / adapt)
 
-Run **after** `agentic-tool install --host cursor`, from the repo root:
+Run **after** `reins install --host cursor`, from the repo root:
 
 ```bash
 # Cursor host (this pipeline's default). --here / . = current repo.

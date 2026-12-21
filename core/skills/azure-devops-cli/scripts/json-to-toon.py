@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""JSON stdin/file → TOON stdout. Fallback when agentic-tool is not on PATH.
+"""JSON stdin/file → TOON stdout. Fallback when reins is not on PATH.
 
 Requires: pip install toon-format==0.9.0b1
 """

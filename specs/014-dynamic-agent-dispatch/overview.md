@@ -10,7 +10,7 @@ flowchart LR
     C1["Coordinator (637 lines)"] --> A1["All lanes + all phases + all agents loaded"]
   end
   subgraph After
-    K["Kernel (~190 lines)"] --> E["agentic-tool + Spec Kit engine"]
+    K["Kernel (~190 lines)"] --> E["reins + Spec Kit engine"]
     E --> SC["One step card"]
     SC --> AG["Isolated agent + brief"]
   end
@@ -24,7 +24,7 @@ Before: one coordinator carries everything. After: the orchestrator holds a kern
 sequenceDiagram
   actor H as Human
   participant O as Orchestrator
-  participant T as agentic-tool
+  participant T as reins
   participant E as Spec Kit engine
   participant A as Isolated agent
   H->>O: confirm lane
@@ -40,7 +40,7 @@ sequenceDiagram
   O->>H: gate (when the step has one)
 ```
 
-The orchestrator never reads engine state or working artifacts. Mandatory rules are enforced by `agentic-tool` (and host hooks), not by instructions.
+The orchestrator never reads engine state or working artifacts. Mandatory rules are enforced by `reins` (and host hooks), not by instructions.
 
 ## 3. What is discovered
 
@@ -132,4 +132,4 @@ xychart-beta
 | implement | 2200 | 1500 | over |
 | verify | 400 | 1500 | ok |
 
-Example only; real reports come from `agentic-tool runs <session> --report`.
+Example only; real reports come from `reins runs <session> --report`.

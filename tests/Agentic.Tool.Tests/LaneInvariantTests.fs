@@ -267,7 +267,7 @@ let ``I1 an installed catalog lane that differs from the catalog fails; line end
         // E17 class: any hand edit, here one that keeps every lane rule
         installFast root (text.Replace("Approve fast-lane delivery.", "ok"))
         match Verify.installedLaneCheck root [ fast ] fast with
-        | Some ps -> Assert.Contains("installed lane fast differs from the catalog; run `agentic-tool update`", ps)
+        | Some ps -> Assert.Contains("installed lane fast differs from the catalog; run `reins update`", ps)
         | None -> failwith "not installed"
         Assert.Contains(Verify.v9InstalledFindings root [ fast ], fun f -> f.Severity = Verify.Fail && f.Message = Verify.differsFromCatalog "fast")
         // R2 b-d on the installed copy: I1 and I3 both refuse

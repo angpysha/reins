@@ -8,7 +8,7 @@ task + dependency graph in **beads rust (`br`)** before writing `tasks.md`.
 ```bash
 specify preset add --dev speckit-tools/presets/br-task-graph
 # or
-agentic-tool speckit-packages install --id br-task-graph
+reins speckit-packages install --id br-task-graph
 ```
 
 ## Agent `br` patterns

@@ -584,7 +584,7 @@ let scanInstalled (target: string) (laneWorkflows: string list) (otherWorkflows:
                     | None, None when not (Directory.GetFiles(d) |> Array.exists (fun f -> let e = Path.GetExtension(f).ToLowerInvariant() in e = ".yml" || e = ".yaml")) ->
                         None // an empty or non-overlay folder applies nothing
                     | None, None ->
-                        problems.Add(None, $".specify/workflows/overlays/{name}/ is not the id of an installed workflow, so its overlays are never applied: rename it to a workflow id (see agentic-tool lanes) or delete it")
+                        problems.Add(None, $".specify/workflows/overlays/{name}/ is not the id of an installed workflow, so its overlays are never applied: rename it to a workflow id (see reins lanes) or delete it")
                         None
                 match wf with
                 | None -> ()

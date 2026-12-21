@@ -1,7 +1,7 @@
 module Agentic.Tool.Report
 
 // Run report for dynamic agent dispatch (spec 014 FR-048, contracts/run-tracking.md):
-// `agentic-tool runs <session> --report` writes `_code_agent/<session>/report.md`.
+// `reins runs <session> --report` writes `_code_agent/<session>/report.md`.
 //
 // `render` is a pure function from run records and journal events to text. Same input gives the same
 // bytes, with "\n" line ends. The report has no prose: a Mermaid flowchart (state and budget classes), a
@@ -560,10 +560,10 @@ let render (i: ReportInput) : string =
     String.Join("\n", lines) + "\n"
 
 // ---------------------------------------------------------------------------
-// CLI: agentic-tool runs <session> --report [--target DIR]
+// CLI: reins runs <session> --report [--target DIR]
 // ---------------------------------------------------------------------------
 
-let private usage = "usage: agentic-tool runs <session> --report [--target DIR]"
+let private usage = "usage: reins runs <session> --report [--target DIR]"
 
 /// Workflow id of the session: the twin in `state.json`, else the first card that names one.
 let private workflowIdOf (session: string) : string option =

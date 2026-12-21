@@ -8,7 +8,7 @@ alwaysApply: true
 This project uses **beads_rust** for local issue tracking. The CLI binary is **`br`**.
 
 This rule is **always applied** and is **installed into every client repo** by
-`agentic-tool install` (pre-rule) and refreshed on every `apply` (all `core/rules/**`).
+`reins install` (pre-rule) and refreshed on every `apply` (all `core/rules/**`).
 Host sync projects it to `.cursor/rules/` / `.claude/rules/` (etc.). Every installed
 agent persona also restates this hard lock.
 

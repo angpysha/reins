@@ -10,6 +10,6 @@ Infra work traces to the Spec Kit **`plan.md`** / **`tasks.md`**. See the `spec-
 
 - Infra tasks come from `tasks.md`; implement via `/speckit.implement` (plan-diff →
   apply-with-approval → verify still applies on top).
-- The **spec-kit `specify` init step is part of `agentic-tool install --host cursor`
+- The **spec-kit `specify` init step is part of `reins install --host cursor`
   bring-up** — when scripting environment setup / CI bootstrap, ensure `specify` (uv/uvx) is
   available and `specify init . --integration cursor` has run so `/speckit.*` exist.

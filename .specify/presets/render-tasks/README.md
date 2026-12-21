@@ -7,7 +7,7 @@ Append-only Spec Kit preset for **`speckit.tasks`**: render `tasks.md` (checklis
 
 ```bash
 specify preset add --dev speckit-tools/presets/render-tasks
-agentic-tool speckit-packages install --id render-tasks
+reins speckit-packages install --id render-tasks
 ```
 
 ## Render I/O

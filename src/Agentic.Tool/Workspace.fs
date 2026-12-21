@@ -233,7 +233,7 @@ let noticeText (cardName: string) (root: string) (hits: Hit list) : string =
     let joined = String.Join("; ", items)
     $"WRONG-WORKSPACE? This message names {joined}, which is not in this workspace ({cardName}, {root}). "
     + "Before doing anything else, ask the human whether the message is meant for this project or chat. "
-    + "Edits and `agentic-tool step next` are blocked until the human runs: agentic-tool workspace confirm --reason TEXT"
+    + "Edits and `reins step next` are blocked until the human runs: reins workspace confirm --reason TEXT"
 
 // ---------------------------------------------------------------------------
 // IO
@@ -450,7 +450,7 @@ let pendingMessage (project: string) : string option =
         let tokens = pendingHits project |> List.map (fun h -> h.Token)
         Some(
             $"""a wrong-workspace notice is pending ({String.Join(", ", tokens)}): ask the human whether the request is meant for this project; """
-            + "they clear it with: agentic-tool workspace confirm --reason TEXT"
+            + "they clear it with: reins workspace confirm --reason TEXT"
         )
 
 /// The UserPromptSubmit text: the card, then the notice on a hit (written to the pending file) or a
@@ -498,9 +498,9 @@ let confirm (project: string) (reason: string option) (now: DateTime) : string =
         let recorded = if names.IsEmpty then "no open session to record it in" else "recorded in " + String.Join(", ", names)
         $"""workspace: confirmed ({String.Join(", ", hits |> List.map (fun h -> h.Token))}); notice cleared, {recorded}""" + "\nnext: continue with the human's request\n"
 
-let private usage = "usage: agentic-tool workspace card [--target DIR] | workspace confirm [--reason TEXT] [--target DIR]"
+let private usage = "usage: reins workspace card [--target DIR] | workspace confirm [--reason TEXT] [--target DIR]"
 
-/// `agentic-tool workspace card|confirm`.
+/// `reins workspace card|confirm`.
 let runCli (args: string list) : int =
     let rec parse (xs: string list) (target: string option) (reason: string option) (rest: string list) =
         match xs with

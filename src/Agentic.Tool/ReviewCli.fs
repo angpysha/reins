@@ -1,6 +1,6 @@
 module Agentic.Tool.ReviewCli
 
-// `agentic-tool review open <session>` and `review findings list|show|add <session>` (spec 017 FR-001, FR-002,
+// `reins review open <session>` and `review findings list|show|add <session>` (spec 017 FR-001, FR-002,
 // FR-004; task T010). The tool builds the package and prints the card; it never starts a host session and never
 // dispatches a run (Q-R1, decided 2026-12-16). The human pastes the card into a new, separate chat.
 
@@ -9,15 +9,15 @@ open System.IO
 open System.Text.Json.Nodes
 
 let private usage =
-    "usage: agentic-tool review open <session> [--base REV] [--head REV] [--task T###] [--feature DIR] [--tests FILE]... [--minor-cap N] [--target DIR]\n"
-    + "       agentic-tool review findings list <session> [--round N] [--json] [--target DIR]\n"
-    + "       agentic-tool review findings show <session> <id> [--round N] [--target DIR]\n"
-    + "       agentic-tool review triage <session> <finding> accept | reject --reason TEXT | discuss --message TEXT [--author NAME] [--round N] [--target DIR]\n"
-    + "       agentic-tool review submit <session> [--round N] [--lane short|fast|full] [--target DIR]\n"
-    + "       agentic-tool review verdict <session> approved | changes_requested [--round N] [--target DIR]\n"
-    + "       agentic-tool review verdict <session> --arv [--timeout SECONDS] [--round N] [--target DIR]\n"
-    + "       agentic-tool review lessons import [--target DIR]\n"
-    + "       agentic-tool review findings add <session> --at FILE:LINE --severity blocker|major|minor|question --claim TEXT --evidence TEXT --suggest TEXT [--round N] [--target DIR]"
+    "usage: reins review open <session> [--base REV] [--head REV] [--task T###] [--feature DIR] [--tests FILE]... [--minor-cap N] [--target DIR]\n"
+    + "       reins review findings list <session> [--round N] [--json] [--target DIR]\n"
+    + "       reins review findings show <session> <id> [--round N] [--target DIR]\n"
+    + "       reins review triage <session> <finding> accept | reject --reason TEXT | discuss --message TEXT [--author NAME] [--round N] [--target DIR]\n"
+    + "       reins review submit <session> [--round N] [--lane short|fast|full] [--target DIR]\n"
+    + "       reins review verdict <session> approved | changes_requested [--round N] [--target DIR]\n"
+    + "       reins review verdict <session> --arv [--timeout SECONDS] [--round N] [--target DIR]\n"
+    + "       reins review lessons import [--target DIR]\n"
+    + "       reins review findings add <session> --at FILE:LINE --severity blocker|major|minor|question --claim TEXT --evidence TEXT --suggest TEXT [--round N] [--target DIR]"
 
 /// The card the human pastes into a new chat. The package is the only input it names.
 let reviewerCard (project: string) (session: string) (r: ReviewStore.Round) : string =
@@ -31,7 +31,7 @@ let reviewerCard (project: string) (session: string) (r: ReviewStore.Round) : st
     line "limit: this chat can still read the repository; staying inside the package is an instruction, not something the tool enforces."
     line "task: judge the change in the package and write findings. Read .agents/skills/review-findings/SKILL.md first."
     line "write each finding with:"
-    line $"  agentic-tool review findings add {session} --round {r.Round} --at FILE:LINE --severity blocker|major|minor|question --claim \"...\" --evidence \"...\" --suggest \"...\""
+    line $"  reins review findings add {session} --round {r.Round} --at FILE:LINE --severity blocker|major|minor|question --claim \"...\" --evidence \"...\" --suggest \"...\""
     line "A finding whose FILE:LINE is not in diff.patch or whose evidence is empty is refused and nothing is stored."
     line $"At most {r.MinorCap} minor findings. You do not decide the verdict; the human does."
     line "--- end of card ---"
@@ -212,7 +212,7 @@ let runFull (arvOverride: ReviewArv.Arv option) (trackerOverride: (ReviewTriage.
                                     if o <> "" then out.WriteLine o
                                     out.WriteLine text
                                     out.WriteLine ""
-                                    out.WriteLine $"next: the human reviews in arv; then run: agentic-tool review verdict {session} --arv"
+                                    out.WriteLine $"next: the human reviews in arv; then run: reins review verdict {session} --arv"
                                     0
                                 | Error e ->
                                     err.WriteLine $"review submit: {e}"
@@ -221,7 +221,7 @@ let runFull (arvOverride: ReviewArv.Arv option) (trackerOverride: (ReviewTriage.
                                 out.WriteLine "--- review request (arv is not installed: read this, then give the verdict with the tool) ---"
                                 out.WriteLine text
                                 out.WriteLine ""
-                                out.WriteLine $"next: the human runs: agentic-tool review verdict {session} approved|changes_requested"
+                                out.WriteLine $"next: the human runs: reins review verdict {session} approved|changes_requested"
                                 out.WriteLine "--- end of review request ---"
                                 0
                 | _ -> fail $"review submit: expected one session name\n{usage}"
@@ -252,7 +252,7 @@ let runFull (arvOverride: ReviewArv.Arv option) (trackerOverride: (ReviewTriage.
                 | true, [ session ], Ok secs ->
                     let arv = arvOverride |> Option.defaultWith (fun () -> ReviewArv.real project)
                     if not arv.Installed then
-                        err.WriteLine "review verdict: arv is not installed; give the verdict with: agentic-tool review verdict <session> approved|changes_requested"
+                        err.WriteLine "review verdict: arv is not installed; give the verdict with: reins review verdict <session> approved|changes_requested"
                         1
                     else
                         match pickRound project session c with

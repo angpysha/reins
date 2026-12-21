@@ -8,7 +8,7 @@ Source packages for Spec Kit `specify workflow` lane drivers (`pipeline-spike` �
 After adapt recommendation exists:
 
 ```bash
-agentic-tool update            # or: agentic-tool apply
+reins update            # or: reins apply
 # copies core/workflows/pipeline-* → .specify/workflows/pipeline-*
 ```
 
@@ -25,8 +25,8 @@ A lane run is started and advanced only through the tool. Do not call
 lock and the gate ledger.
 
 ```bash
-agentic-tool step next <session> --spec "…"
-agentic-tool step next <session>
+reins step next <session> --spec "…"
+reins step next <session>
 ```
 
 A gate is answered by the human in the host chat with the gate word (for example

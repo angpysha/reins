@@ -3,16 +3,16 @@
 Universal bootstrap for the agent SDLC pipeline on **any** repo:
 
 ```text
-0. dotnet tool install -g Agentic.Tool          # local nupkg or GitHub beta feed (see below)
-1. agentic-tool install --host cursor,claude    # initial scaffold, Spec Kit, Serena MCP, host links
+0. dotnet tool install -g Reins          # local nupkg or GitHub beta feed (see below)
+1. reins install --host cursor,claude    # initial scaffold, Spec Kit, Serena MCP, host links
 2. /pipeline-adapt mode=init                    # native skill (strict params) in your IDE
 3. Run SDLC for: {feature}                      # coordinator uses pipeline.manifest.json
-…  agentic-tool update                          # after every tool upgrade — keeps your settings
+…  reins update                          # after every tool upgrade — keeps your settings
 ```
 
 Full cross-repo guide: [reference/cross-repo-install.md](reference/cross-repo-install.md).
 Every command with options and examples: [reference/cli.md](reference/cli.md) — or in the
-terminal: `agentic-tool help <command>`, `agentic-tool examples`.
+terminal: `reins help <command>`, `reins examples`.
 
 ---
 
@@ -34,7 +34,7 @@ brew install powershell
 | Verify | `pwsh .agents/scripts/verify-pipeline.ps1 .` |
 | Checkpoint | `pwsh .agents/skills/checkpoint/scripts/checkpoint.ps1 resume <session>` |
 
-`agentic-tool sync` / `verify` invoke pwsh automatically. Gate and skill script paths use the
+`reins sync` / `verify` invoke pwsh automatically. Gate and skill script paths use the
 canonical `.agents/skills/…` tree (identical for every IDE).
 
 ### Secret scanner: gitleaks (required)
@@ -53,17 +53,17 @@ winget install --id Gitleaks.Gitleaks -e      # or: scoop install gitleaks
 ```
 
 Or run the skill a project gets from `apply`: `pwsh .agents/skills/gitleaks-install/scripts/install-gitleaks.ps1`
-(`-DryRun` shows the command). Check with `agentic-tool tools check` (gitleaks `ok`).
+(`-DryRun` shows the command). Check with `reins tools check` (gitleaks `ok`).
 
 What it protects, and what you control:
 
 | Point | What happens |
 |-------|--------------|
 | `step done` (every host) | gitleaks scans the files the step changed or created, its commits and the session files it wrote; a finding refuses the step: `secret_detected: <file>:<line> (<rule>)` |
-| git pre-commit hook (every host) | `apply`/`update` add a block to `.git/hooks/pre-commit` that runs `agentic-tool hook git-pre-commit`. An existing hook is kept (the block goes on top). With `core.hooksPath`, husky, lefthook or pre-commit nothing is written: apply prints a WARN with the line `agentic-tool hook git-pre-commit` to add to your hook; `verify` reports it |
+| git pre-commit hook (every host) | `apply`/`update` add a block to `.git/hooks/pre-commit` that runs `reins hook git-pre-commit`. An existing hook is kept (the block goes on top). With `core.hooksPath`, husky, lefthook or pre-commit nothing is written: apply prints a WARN with the line `reins hook git-pre-commit` to add to your hook; `verify` reports it |
 | Claude Code hooks | block new secrets in edits, Bash commands and your messages; block secret-printing commands (`cat .env`, `printenv`, `gh auth token`, `kubectl get secret -o yaml`, `git show HEAD:.env`, …) and reads of secret files (`.env`, `id_rsa*`, a `*.pem`/`*.key` with a private-key header, …; a git-tracked `.env*`, `.npmrc` or `*.tfvars` with no secret in it stays readable); record `secret_seen` when a tool output holds one |
 | allowlist (you only) | `.gitleaksignore` (one `file:rule:line` line per finding, as the refusal names it; a 4-part `commit:file:rule:line` line does not match step done or commit scans), `.gitleaks.toml` (keep `[extend] useDefault = true`, or the default rules are off; a relative `[extend] path` is resolved from the project root), a `gitleaks:allow` comment you write on the line, and `orchestration.secrets` in `pipeline.manifest.json`: `protected_files`, `readable_files` (globs), `allow.patterns` (regexes), `allow.paths` (globs), `strict_firebase` (bool) |
-| `agentic-tool secrets accept` (you only, in a terminal) | puts your edits of the allowlist into effect: every check uses the copy in your per-user state (`~/.agentic-pipeline/runs/<project id>/secrets-allowlist/`), never the project files. It prints what changed (names and counts) and logs the accept. `apply`/`update` take the first copy only; afterwards a changed file shows a `Note:` in refusals and a WARN in `verify` until you accept it. The agent's Bash is blocked from running it |
+| `reins secrets accept` (you only, in a terminal) | puts your edits of the allowlist into effect: every check uses the copy in your per-user state (`~/.agentic-pipeline/runs/<project id>/secrets-allowlist/`), never the project files. It prints what changed (names and counts) and logs the accept. `apply`/`update` take the first copy only; afterwards a changed file shows a `Note:` in refusals and a WARN in `verify` until you accept it. The agent's Bash is blocked from running it |
 | Firebase client keys | default exception: the Google API key in `google-services.json`, `GoogleService-Info.plist` and `firebase_options.dart` is not blocked or refused (it ships in every app build and is restricted in the Firebase console); `strict_firebase: true` turns this off |
 
 ---
@@ -74,7 +74,7 @@ From the `ai-dev-pipeline` repo root:
 
 ```powershell
 pwsh ./scripts/install-local.ps1     # build, pack, uninstall old, install new
-agentic-tool version
+reins version
 ```
 
 Local dev without global install:
@@ -115,27 +115,41 @@ any other committed file.
 Install or update the prerelease tool (again from outside the clone):
 
 ```bash
-dotnet tool install -g Agentic.Tool --prerelease                 # latest beta
-dotnet tool update  -g Agentic.Tool --prerelease                 # move to the newest beta
-dotnet tool install -g Agentic.Tool --version 0.11.1-beta.1      # one exact version
-agentic-tool version
+dotnet tool install -g Reins --prerelease                 # latest beta
+dotnet tool update  -g Reins --prerelease                 # move to the newest beta
+dotnet tool install -g Reins --version 0.11.1-beta.1      # one exact version
+reins version
 ```
 
-If a local build (`*-local`) is installed, uninstall it first (`dotnet tool uninstall -g Agentic.Tool`):
+### Switching from Agentic.Tool
+
+Up to 0.11.x the package was `Agentic.Tool` and the command `agentic-tool`; the package is now `Reins` and the command `reins`
+(no `agentic-tool` alias). The old versions stay in the feed. Switch once:
+
+```bash
+dotnet tool uninstall -g Agentic.Tool
+dotnet tool install -g Reins --prerelease
+```
+
+Then run `reins update` in each installed project: it rewrites the old `.claude/settings.json` hook entries
+(`agentic-tool hook …`) and the git pre-commit secret-scan block to `reins`. Until then the Bash guards
+recognise both names, so a project that is not updated yet stays protected.
+
+If a local build (`*-local`) is installed, uninstall it first (`dotnet tool uninstall -g Reins`):
 in SemVer `0.11.1-local` sorts above `0.11.1-beta.1`, so `update` would not replace it.
 
 ---
 
-## Step 1 — `agentic-tool install` (initial only)
+## Step 1 — `reins install` (initial only)
 
 From the **target repository root**:
 
 ```bash
-agentic-tool install --host claude            # or: auto | all | claude | copilot | gemini | opencode | cursor | windsurf | codex | manual
+reins install --host claude            # or: auto | all | claude | copilot | gemini | opencode | cursor | windsurf | codex | manual
 ```
 
 `install` is for the **first** setup. On an already-installed repo it stops and points you to
-`agentic-tool update` (use `install --force` only to re-initialize).
+`reins update` (use `install --force` only to re-initialize).
 
 ### What it does
 
@@ -163,7 +177,7 @@ agentic-tool install --host claude            # or: auto | all | claude | copilo
 
 ### Hosts: where lanes run
 
-A lane is a list of **agent steps**: `agentic-tool step next` hands out one step card, an isolated agent runs it and writes a handoff, `agentic-tool step done` checks it. The host decides how the isolated run starts.
+A lane is a list of **agent steps**: `reins step next` hands out one step card, an isolated agent runs it and writes a handoff, `reins step done` checks it. The host decides how the isolated run starts.
 
 | Host | Lanes | How a step runs |
 |------|-------|-----------------|
@@ -211,7 +225,7 @@ Windows without symlink privilege: directories fall back to junctions, files to 
 | mcp-codebase-search | `npm i -g @teknologika/mcp-codebase-search` | manual |
 
 An existing server entry with the same name is **never overwritten** (custom args/env survive).
-Switch with `agentic-tool update --code-search codesearch`.
+Switch with `reins update --code-search codesearch`.
 
 ---
 
@@ -224,7 +238,7 @@ Install the `specify` CLI once (needs **uv** + Python 3.11+) and initialize it p
 uv tool install specify-cli --from git+https://github.com/github/spec-kit.git   # once
 specify version
 
-# Done for you by agentic-tool install/update — one integration per manifest host:
+# Done for you by reins install/update — one integration per manifest host:
 #   specify init --here --force --integration <first host>
 #   specify integration install <each other host>      (cursor → cursor-agent)
 ```
@@ -242,19 +256,19 @@ After `specify init`, manage catalog Spec Kit packages via `speckit-tools/packag
 
 ```bash
 # List used packages from the pipeline catalog
-agentic-tool speckit-packages list --target .
+reins speckit-packages list --target .
 
 # Install/update (merge-only — never removes unlisted workspace packages)
-agentic-tool speckit-packages install --target .
-agentic-tool speckit-packages install --target . --id branch-format
-agentic-tool speckit-packages update --target .
+reins speckit-packages install --target .
+reins speckit-packages install --target . --id branch-format
+reins speckit-packages update --target .
 
 # Or install branch-format directly with Spec Kit
 specify preset add --dev /path/to/ai-dev-pipeline/speckit-tools/presets/branch-format
 specify preset list
 ```
 
-`agentic-tool update` / `apply` best-effort run the same list install when `.specify/` exists.
+`reins update` / `apply` best-effort run the same list install when `.specify/` exists.
 Sources: **local** uses `--dev` paths; **community** uses marketplace ids; **enterprise**
 registers an org catalog then installs by id. Batch continues on errors and exits non-zero
 if any entry failed.
@@ -277,7 +291,7 @@ task-split pack. See `speckit-tools/extensions/design-context/README.md` and
 ### Bug fixing (`bug` extension)
 
 `speckit-packages` also installs the upstream **`bug`** extension (default Spec Kit catalog,
-`source: community`), so `agentic-tool update` keeps it in place. It is a repair flow that does not
+`source: community`), so `reins update` keeps it in place. It is a repair flow that does not
 need the feature SDD workflow — see the
 [Spec Kit bugfix guide](https://github.github.com/spec-kit/guides/bugfix.html):
 
@@ -288,7 +302,7 @@ need the feature SDD workflow — see the
 ```
 
 Records live in `.specify/bugs/<slug>/` (`assessment.md`, `fix.md`, `test.md`). In Claude Code the
-commands use dots (`/speckit.bug.assess`). Install on its own: `agentic-tool speckit-packages install --id bug`.
+commands use dots (`/speckit.bug.assess`). Install on its own: `reins speckit-packages install --id bug`.
 
 | `/speckit` command | Phase |
 |--------------------|-------|
@@ -319,16 +333,16 @@ flowchart TD
   Z --> B[code-search: Serena → alternates → Grep/Glob]
   B --> C[stack-selector scoring]
   C --> D[Human confirm]
-  D --> R[agentic-tool recommend — strict validation]
-  R --> U[agentic-tool update — apply, Spec Kit, MCP, links, verify]
+  D --> R[reins recommend — strict validation]
+  R --> U[reins update — apply, Spec Kit, MCP, links, verify]
   U --> K[/speckit.constitution from PROJECT.md/]
 ```
 
-`agentic-tool recommend` is the only writer of `.agents/pipeline.recommendation.json`:
+`reins recommend` is the only writer of `.agents/pipeline.recommendation.json`:
 
 ```bash
-agentic-tool recommend --list
-agentic-tool recommend --packs dotnet-minimal,postgres-ef --features dotnet-minimal:native-aot \
+reins recommend --list
+reins recommend --packs dotnet-minimal,postgres-ef --features dotnet-minimal:native-aot \
   --hosts cursor,claude --code-search serena --confidence high --signal "PROJECT.md: .NET 10"
 ```
 
@@ -375,8 +389,8 @@ AGENTS.md  CLAUDE.md       # marked pipeline block + your own text
 ## Dashboard (multi-workspace hub)
 
 ```bash
-agentic-tool dashboard
-# or: agentic-tool dashboard --register /path/to/other/repo
+reins dashboard
+# or: reins dashboard --register /path/to/other/repo
 ```
 
 Machine-global registry: `~/.agentic-pipeline/workspace-registry.json`.
@@ -384,7 +398,7 @@ Machine-global registry: `~/.agentic-pipeline/workspace-registry.json`.
 ## Verify
 
 ```bash
-agentic-tool verify --target .
+reins verify --target .
 ```
 
 Checks structure, gate scripts, pack skills, **every host's links** (count, absolute links,
@@ -397,7 +411,7 @@ in `verify`; tool *data* problems (a required tool without a build for a support
 ### Tool check (same command locally and in CI)
 
 ```bash
-agentic-tool tools check --target .
+reins tools check --target .
 ```
 
 Checks every tool in `core/tools.yml` (pack/project `tools.yml` override by `id`): presence on
@@ -407,7 +421,7 @@ Checks every tool in `core/tools.yml` (pack/project `tools.yml` override by `id`
 A tool without a build for the OS shows `not_available_on_os`, not `not_installed`.
 
 **CI**: the repo has no CI workflow yet. A CI job runs exactly this one command —
-`agentic-tool tools check --target "$GITHUB_WORKSPACE"` (Azure DevOps: `--target "$(Build.SourcesDirectory)"`) —
+`reins tools check --target "$GITHUB_WORKSPACE"` (Azure DevOps: `--target "$(Build.SourcesDirectory)"`) —
 which is the same check `verify` runs (FR-072).
 
 ---
@@ -416,7 +430,7 @@ which is the same check `verify` runs (FR-072).
 
 ```powershell
 cd /path/to/ai-dev-pipeline && pwsh ./scripts/install-local.ps1   # 1. new tool
-cd /path/to/your-project && agentic-tool update                    # 2. each repo
+cd /path/to/your-project && reins update                    # 2. each repo
 ```
 
 `update` runs the installer steps again, settings-safe:
@@ -439,7 +453,7 @@ Flags: `--host LIST` / `--code-search B` (explicit changes win over the backup),
 
 ### Upgrading from an earlier install
 
-Run `agentic-tool update` in each repo after installing the new tool. What changes for you:
+Run `reins update` in each repo after installing the new tool. What changes for you:
 
 | Before | After |
 |--------|-------|
@@ -466,8 +480,8 @@ packs/<pack>/workflows/overlays/<workflow>/<pack>-<name>.yml     # e.g. pipeline
 `docs/reference/pipeline-flows.md` §1 and §5 are generated from the lane packages. After editing a lane in a catalog checkout:
 
 ```bash
-agentic-tool lanes --doc            # print the generated sections
-agentic-tool lanes --doc --write    # rewrite the marked regions; verify V12 fails until they match
+reins lanes --doc            # print the generated sections
+reins lanes --doc --write    # rewrite the marked regions; verify V12 fails until they match
 ```
 
 ### Maintainers: after a release commit
@@ -505,7 +519,7 @@ CI also scans with gitleaks: the pull request range on PRs, the full history on 
    ```
 
 3. `.github/workflows/release.yml` checks the tag (valid SemVer; base equals `VERSION`; a prerelease
-   suffix is required while in beta), runs the tests, packs `Agentic.Tool` `X.Y.Z-beta.N` and pushes
+   suffix is required while in beta), runs the tests, packs `Reins` `X.Y.Z-beta.N` and pushes
    it to the owner's GitHub Packages NuGet feed with the workflow's `GITHUB_TOKEN`, then publishes a
    GitHub release for the tag (a pre-release when the tag has a hyphen) with the `.nupkg` and
    `SHA256SUMS` attached. A version that is already published cannot be pushed again: bump `N`.

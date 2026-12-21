@@ -570,7 +570,7 @@ let private parseMaxChars (args: string array) =
     maxChars, rest |> Seq.toList
 
 let private usage () =
-    eprintfn "Usage: agentic-tool checkpoint <command> <session> [args...]"
+    eprintfn "Usage: reins checkpoint <command> <session> [args...]"
     eprintfn "Commands:"
     eprintfn "  start  <session> <phase> <step> <agent> <summary>"
     eprintfn "  done   <session> <phase> <step> <summary> [artifact...]"
@@ -626,7 +626,7 @@ let private cmdWorkflowSet (session: string) (workflowId: string) (runId: string
     let laneOpt = writeWorkflowTwin (root ()) session workflowId runId status
     printfn "OK workflow twin set: %s run=%s status=%s" workflowId runId status
     if laneOpt.IsNone then
-        eprintfn "WARN workflow '%s' is not a lane in the registry — lane/flow left unset (see: agentic-tool lanes)" workflowId
+        eprintfn "WARN workflow '%s' is not a lane in the registry — lane/flow left unset (see: reins lanes)" workflowId
     0
 
 let private cmdWorkflowSync (session: string) =
@@ -690,7 +690,7 @@ let private cmdWorkflowSync (session: string) =
             eprintfn "ERROR no workflow twin on session %s — use workflow-set first" session
             2
 
-/// Route `agentic-tool checkpoint ...` subcommands. `args` excludes the leading "checkpoint".
+/// Route `reins checkpoint ...` subcommands. `args` excludes the leading "checkpoint".
 let run (args: string list) : int =
     match args with
     | "start" :: session :: phase :: step :: agent :: rest when not (List.isEmpty rest) ->

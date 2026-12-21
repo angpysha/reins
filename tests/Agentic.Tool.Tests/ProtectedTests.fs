@@ -285,7 +285,7 @@ let ``G1 between steps: an agent's change counts, the tool's write is excused, _
     let text = Protected.betweenStepsText "s1" v
     Assert.StartsWith("protected_area_touched: ", text)
     Assert.Contains("changed between steps", text)
-    Assert.Contains("agentic-tool step next s1 --accept-protected", text)
+    Assert.Contains("reins step next s1 --accept-protected", text)
 
 [<Fact>]
 let ``G1 between steps: a file update wrote back to its baseline content is an undo; rewritten to other content it counts`` () =
@@ -366,9 +366,9 @@ let ``G1 update stashing and restoring an agent's file does not make it the tool
 
 [<Fact>]
 let ``G1/G3 the human-only commands: --accept-protected and step close are blocked from Bash`` () =
-    for c in [ "agentic-tool step next s1 --accept-protected"; "agentic-tool step close s1"; "./bin/agentic-tool step close s1 --target ." ] do
+    for c in [ "reins step next s1 --accept-protected"; "reins step close s1"; "./bin/reins step close s1 --target ." ] do
         Assert.True((Hooks.bashGuardHit [] c).IsSome, c)
-    for c in [ "agentic-tool step next s1 --spec \"x\""; "agentic-tool step next s1"; "agentic-tool step done s1 specify" ] do
+    for c in [ "reins step next s1 --spec \"x\""; "reins step next s1"; "reins step done s1 specify" ] do
         Assert.True((Hooks.bashGuardHit [] c).IsNone, c)
 
 [<Fact>]

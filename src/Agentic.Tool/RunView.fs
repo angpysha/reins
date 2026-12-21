@@ -1,6 +1,6 @@
 module Agentic.Tool.RunView
 
-// Read-only run snapshot for the dashboard (spec 014): `agentic-tool runs --snapshot [<session>] [--target DIR]`.
+// Read-only run snapshot for the dashboard (spec 014): `reins runs --snapshot [<session>] [--target DIR]`.
 //
 // One JSON document with every session of the project (or the one named): run status, the open card(s), one row per
 // run record, the gates of the session's engine run with their state, the secret events (rule, file and line only;
@@ -324,9 +324,9 @@ let snapshot (project: string) (only: string option) (now: DateTime) : JsonObjec
     o["sessions"] <- arr
     o
 
-let private usage = "usage: agentic-tool runs --snapshot [<session>] [--target DIR]"
+let private usage = "usage: reins runs --snapshot [<session>] [--target DIR]"
 
-/// `agentic-tool runs --snapshot [<session>] [--target DIR]` (the flag is removed by the caller). Read only. Exit 0, or
+/// `reins runs --snapshot [<session>] [--target DIR]` (the flag is removed by the caller). Read only. Exit 0, or
 /// 2 for bad arguments or an unknown session.
 let runCli (args: string list) : int =
     let mutable target = Directory.GetCurrentDirectory()

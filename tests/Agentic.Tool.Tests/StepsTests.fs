@@ -317,7 +317,7 @@ let ``budget events: none for ok, budget_warning for warn, budget_exceeded check
 let ``next line for one card names key, subagent, model and the step done call`` () =
     let one = CardsPending [ { Key = "implement"; Agent = "developer"; Model = Some "haiku" } ]
     Assert.Equal(
-        "next: dispatch card implement to subagent developer with model haiku, then run: agentic-tool step done s1 implement",
+        "next: dispatch card implement to subagent developer with model haiku, then run: reins step done s1 implement",
         nextLine "s1" one
     )
     let noModel = CardsPending [ { Key = "implement"; Agent = "developer"; Model = None } ]
@@ -328,20 +328,20 @@ let ``next line for a batch lists every key`` () =
     let cards = [ 0..2 ] |> List.map (fun i -> { Key = $"fan__impl__{i}"; Agent = "developer"; Model = None })
     let line = nextLine "s1" (CardsPending cards)
     Assert.StartsWith("next: dispatch cards fan__impl__0, fan__impl__1, fan__impl__2 ", line)
-    Assert.EndsWith("then run agentic-tool step done s1 <key> for each", line)
+    Assert.EndsWith("then run reins step done s1 <key> for each", line)
 
 [<Fact>]
 let ``over budget means checkpoint before any dispatch; a finished run comes first`` () =
     let one = CardsPending [ { Key = "implement"; Agent = "developer"; Model = None } ]
     Assert.Equal(
-        "next: checkpoint, then start a fresh session and run agentic-tool step next s1 --fresh",
+        "next: checkpoint, then start a fresh session and run reins step next s1 --fresh",
         nextLine "s1" OverBudget
     )
     Assert.Equal("over", statusOf OverBudget)
     ignore one
     Assert.StartsWith("next: stop and tell the human the workflow completed", nextLine "s1" EngineCompleted)
     Assert.Equal(
-        "next: stop and ask the human: step implement failed (boom); a retry is theirs to run in a terminal: agentic-tool step next s1 --retry implement",
+        "next: stop and ask the human: step implement failed (boom); a retry is theirs to run in a terminal: reins step next s1 --retry implement",
         nextLine "s1" (EngineFailed(Some "implement", "boom"))
     )
     Assert.StartsWith("next: stop and tell the human the workflow was aborted", nextLine "s1" (EngineAborted "Gate rejected"))
@@ -484,7 +484,7 @@ let ``gate cards are not agent cards in the pending set`` () =
 let ``gate next line asks the question with options and show_file`` () =
     let g = (gateInfo legacyMicro "review-spec").Value
     Assert.Equal(
-        "next: show the human the gate card verbatim: \"Approve minimal spec before implement.\" (show them specs/demo/spec.md) Reply with one of: approve | reject. Wait for the human's answer in the chat (never answer for them), then run: agentic-tool step done s1 review-spec --verdict <their option>",
+        "next: show the human the gate card verbatim: \"Approve minimal spec before implement.\" (show them specs/demo/spec.md) Reply with one of: approve | reject. Wait for the human's answer in the chat (never answer for them), then run: reins step done s1 review-spec --verdict <their option>",
         nextLine "s1" (GatePending("review-spec", g))
     )
     Assert.Equal<string list>([ "workflow"; "resume"; "r1"; "-i"; "spec_verdict=approve"; "--json" ], gateResumeArgv "r1" "spec_verdict" "approve")
@@ -494,22 +494,22 @@ let ``gate next line asks the question with options and show_file`` () =
 [<Fact>]
 let ``done next line: human stop first, then finished engine, then re-issue, then open batch, else step next`` () =
     Assert.Equal(
-        "next: run agentic-tool step next s1 to get card implement again (attempt 2, tier simple)",
+        "next: run reins step next s1 to get card implement again (attempt 2, tier simple)",
         doneNextLine "s1" "implement" (Reissue(2, "simple", false)) [] "paused" None ""
     )
     Assert.Equal(
-        "next: run agentic-tool step next s1 to get card implement again, escalated to tier strong (attempt 3)",
+        "next: run reins step next s1 to get card implement again, escalated to tier strong (attempt 3)",
         doneNextLine "s1" "implement" (Reissue(3, "strong", true)) [] "paused" None ""
     )
     Assert.Equal(
-        "next: stop and ask the human: step implement was refused at tier simple and again at tier strong (last reasons: missing_field: summary); no further card is issued; a retry is theirs to run in a terminal: agentic-tool step next s1 --retry implement",
+        "next: stop and ask the human: step implement was refused at tier simple and again at tier strong (last reasons: missing_field: summary); no further card is issued; a retry is theirs to run in a terminal: reins step next s1 --retry implement",
         doneNextLine "s1" "implement" (HumanStop [ "missing_field: summary" ]) [] "failed" (Some "implement") "boom"
     )
     Assert.Equal(
-        "next: wait for the open cards fan__impl__2; run agentic-tool step done s1 <key> as each agent returns",
+        "next: wait for the open cards fan__impl__2; run reins step done s1 <key> as each agent returns",
         doneNextLine "s1" "fan__impl__0" NoRefusal [ "fan__impl__2" ] "paused" None ""
     )
-    Assert.Equal("next: run agentic-tool step next s1", doneNextLine "s1" "implement" NoRefusal [] "paused" None "")
+    Assert.Equal("next: run reins step next s1", doneNextLine "s1" "implement" NoRefusal [] "paused" None "")
     Assert.StartsWith("next: stop and ask the human: step implement failed", doneNextLine "s1" "implement" NoRefusal [] "failed" (Some "implement") "boom")
     Assert.StartsWith("next: stop and tell the human the workflow completed", doneNextLine "s1" "x" NoRefusal [] "completed" None "")
 

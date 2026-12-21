@@ -54,7 +54,7 @@ human review; they do not replace it.
 Stack behaviour MUST come from `pipeline.manifest.json` and **packs** — never from
 hardcoded paths, build/test commands, or agent assumptions in core. Core remains
 stack-agnostic; packs overlay rules, skills, and agent behaviour. Adapt MUST confirm
-packs/agents/features with the human before `agentic-tool apply`.
+packs/agents/features with the human before `reins apply`.
 
 **Rationale:** One pipeline installs into many repos; project specifics live in one
 manifest contract.
@@ -119,7 +119,7 @@ When the project tracker is beads (manifest `tracker.type: beads` or equivalent)
 - Triage robots MAY use **`bv`** alongside `br` (`bv --robot-triage`, `bv --robot-*`).
 - Planning, per-task implementation tracking, and closeout MUST go through `br` when
   beads is the configured tracker.
-- **Client install:** `agentic-tool install` / `apply` / `sync` MUST project `beads.mdc`
+- **Client install:** `reins install` / `apply` / `sync` MUST project `beads.mdc`
   and agent personas that restate this hard lock into the target repository and host
   folders so every specialist on the client follows **`br` only**.
 

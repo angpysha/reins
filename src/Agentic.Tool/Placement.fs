@@ -256,12 +256,12 @@ let describe (a: Action) : string =
     match a with
     | Copy(it, rel) -> $"placed {filePath it rel}"
     | Replace(it, rel, true) ->
-        $"WARN hand-edited copy {filePath it rel} replaced from {it.Source} (edits to tool-owned copies are overwritten; add your own content with: agentic-tool skills add <path>)"
+        $"WARN hand-edited copy {filePath it rel} replaced from {it.Source} (edits to tool-owned copies are overwritten; add your own content with: reins skills add <path>)"
     | Replace(it, rel, false) -> $"updated {filePath it rel}"
     | RemoveOwned(p, true) -> $"WARN removed hand-edited copy {p} (no longer placed for this agent)"
     | RemoveOwned(p, false) -> $"removed {p}"
     | ReportHandAdded p ->
-        $"WARN hand-added {p} is not tool-owned; kept (to place your own skill for chosen roles use: agentic-tool skills add <path>)"
+        $"WARN hand-added {p} is not tool-owned; kept (to place your own skill for chosen roles use: reins skills add <path>)"
 
 // ---------------------------------------------------------------------------
 // Lock file

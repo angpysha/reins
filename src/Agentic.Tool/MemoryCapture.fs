@@ -221,7 +221,7 @@ let runSessionHandoff (root: string) (now: DateTime) (out: TextWriter) (err: Tex
                         + (if o.Written.IsEmpty then "" else " (" + String.Join(", ", o.Written) + ")"))
                     0
     | _ ->
-        err.WriteLine "usage: agentic-tool memory add --session-handoff --session ID [--file PATH] [--commit SHA] [--cap N] [--target DIR]"
+        err.WriteLine "usage: reins memory add --session-handoff --session ID [--file PATH] [--commit SHA] [--cap N] [--target DIR]"
         1
 
 /// `checkpoint done <session> ...` captures the session handoff when its file `_code_agent/<session>/session-handoff.json`

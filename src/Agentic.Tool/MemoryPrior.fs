@@ -5,7 +5,7 @@ module Agentic.Tool.MemoryPrior
 // Before the first requirements card, `recall` runs over every source with the request text. The top hits go into the
 // brief by path (never pasted), and the shown hits are stored on the card. The requirements handoff then judges each
 // shown hit (`prior_work[]`, checked in HandoffRules). A `duplicate` or `conflicts` verdict opens the lane gate
-// `prior-work`; the human answers it with `agentic-tool prior-work answer <session> stop|extend|proceed` (Q-P11,
+// `prior-work`; the human answers it with `reins prior-work answer <session> stop|extend|proceed` (Q-P11,
 // decided 2026-12-17), which writes `_code_agent/<session>/prior-work/answer.json` and one `decision` entry. The gate
 // reads that file the way the review gate reads `verdict.json` (017 FR-008). Q-P10: short, fast and full only.
 
@@ -216,9 +216,9 @@ let readAnswer (project: string) (session: string) : AnswerRecord option =
 let gateRefusal (project: string) (session: string) (key: string) : string option =
     match readAnswer project session with
     | None ->
-        Some $"prior-work gate '{key}': no answer file for session '{session}', so it cannot pass (the human decides: agentic-tool prior-work answer {session} stop|extend|proceed)"
+        Some $"prior-work gate '{key}': no answer file for session '{session}', so it cannot pass (the human decides: reins prior-work answer {session} stop|extend|proceed)"
     | Some a when a.Answer = "stop" ->
-        Some $"prior-work gate '{key}': the human answered stop, so approve is refused; answer reject to end the lane (or the human gives a new answer: agentic-tool prior-work answer {session} extend|proceed)"
+        Some $"prior-work gate '{key}': the human answered stop, so approve is refused; answer reject to end the lane (or the human gives a new answer: reins prior-work answer {session} extend|proceed)"
     | Some _ -> None
 
 /// The hits the gate shows the human: those of the newest requirements card that carries a prior-work check.
@@ -300,7 +300,7 @@ let decisionEntry (session: string) (now: DateTime) (answer: string) (cited: Sho
         |> Map.ofList
       Body = $"Prior-work check: the human {what} after the check found {where}." }
 
-/// `agentic-tool prior-work answer <session> stop|extend|proceed`: write the answer file and the decision entry.
+/// `reins prior-work answer <session> stop|extend|proceed`: write the answer file and the decision entry.
 /// 0 done, 1 refused (nothing written).
 let runAnswer (project: string) (now: DateTime) (out: TextWriter) (err: TextWriter) (session: string) (answer: string) : int =
     let dir = Runs.sessionDir project session
@@ -363,9 +363,9 @@ let gateMessage (project: string) (session: string) : string =
     let flagged = flaggedOfSession project session
     let items = if flagged.IsEmpty then shownOfSession project session else flagged
     let list = items |> List.map (fun s -> $"{s.Path} (date {s.Date}, status {s.Status})") |> String.concat "; "
-    $"The request may repeat or contradict earlier work: {list}. The human answers with: agentic-tool prior-work answer {session} stop|extend|proceed, then replies approve (extend or proceed) or reject (stop)."
+    $"The request may repeat or contradict earlier work: {list}. The human answers with: reins prior-work answer {session} stop|extend|proceed, then replies approve (extend or proceed) or reject (stop)."
 
-let usage = "usage: agentic-tool prior-work answer <session> stop | extend | proceed [--target DIR]   (human-only)"
+let usage = "usage: reins prior-work answer <session> stop | extend | proceed [--target DIR]   (human-only)"
 
 let runCli (cwd: string) (now: DateTime) (out: TextWriter) (err: TextWriter) (args: string list) : int =
     let rec target (xs: string list) (acc: string list) (t: string option) =

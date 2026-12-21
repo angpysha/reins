@@ -13,7 +13,7 @@ different chat** without losing context. The **coordinator** owns these files.
 Checkpoints here are small, step-tracking artifacts: "what phase/step did we finish, what
 was the input/output, what's next, where are the artifacts."
 
-Implementation: the `agentic-tool` (F#/.NET 10) owns reads/writes. JSON is the **source of
+Implementation: the `reins` (F#/.NET 10) owns reads/writes. JSON is the **source of
 truth**; **TOON** projections are rendered with the [Cysharp.AI ToonEncoder](https://github.com/Cysharp/ToonEncoder)
 purely for **token-efficient resume** — TOON is encode-only, so it is never parsed back.
 
@@ -123,7 +123,7 @@ surfaces the full JSON on `resume` (including any fields the coordinator wrote).
 | Concern | Who writes it |
 |---------|----------------|
 | Spec Kit twin ids (`feature_directory`, `spec_kit`, `branch`, `lane_status`, `created`, …) | **Coordinator** — Write/edit `state.json` at session bind (playbook) |
-| Step lifecycle (`start` / `done` / `gate` / `link` / …) | **`agentic-tool checkpoint`** |
+| Step lifecycle (`start` / `done` / `gate` / `link` / …) | **`reins checkpoint`** |
 | Resume projection | `checkpoint resume` reads whatever is in `state.json` |
 
 Do **not** rely on `checkpoint start` alone for Spec Kit bind — after ensuring the session
@@ -210,7 +210,7 @@ See [pipeline-flows.md](pipeline-flows.md) for lane rules and parallel dispatch.
 > If `state.json` and reality disagree, trust the gate output and the tracker issue status,
 > then reconcile `state.json`.
 
-## Commands (via `agentic-tool checkpoint`)
+## Commands (via `reins checkpoint`)
 
 | Command | Action |
 |---------|--------|

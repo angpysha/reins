@@ -68,7 +68,7 @@ One JSON file per record, indented, `\n` line ends: `version`, `id` (`gd-<utc ti
 | FR-004 | `prior-work answer` and `owner approve-reason` already write 016 `decision` entries; a memory entry for any other answer that goes against a recommendation | partial: not built for the other gates |
 | FR-005 | references and hashes; reason scanned and redacted | built (built-in patterns only) |
 
-Reading: `agentic-tool gates decisions [--gate ID|KIND] [--since DATE] [--json]` and the `## Gate decisions` section of `runs <session> --report`.
+Reading: `reins gates decisions [--gate ID|KIND] [--since DATE] [--json]` and the `## Gate decisions` section of `runs <session> --report`.
 
 ## Stage 2 — Shadow predictions (outline, not started)
 

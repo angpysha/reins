@@ -11,7 +11,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 # Catalog agents (core + pack layers) come from `.agents/registry.json` agents[] written by
-# `agentic-tool apply|update`; without a registry, from the catalog's core/agents/*.md (never a literal list).
+# `reins apply|update`; without a registry, from the catalog's core/agents/*.md (never a literal list).
 $coreSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 $registryPath = Join-Path $Target '.agents/registry.json'
 if (Test-Path -LiteralPath $registryPath) {
@@ -32,7 +32,7 @@ if ($coreSet.Count -eq 0) {
     }
 }
 if ($coreSet.Count -eq 0) {
-    Write-Host 'WARN no .agents/registry.json and no catalog core/agents — run agentic-tool apply first'
+    Write-Host 'WARN no .agents/registry.json and no catalog core/agents — run reins apply first'
     exit 1
 }
 

@@ -76,7 +76,7 @@ let ``verify lists reviewer-package-only (FR-003) as partial with its enforcemen
     let find (id: string) (ls: string list) = ls |> List.tryFind (fun l -> l.Trim().StartsWith(id + " ")) |> Option.defaultWith (fun () -> failwith $"{id} not listed")
     let row = find "reviewer-package-only" (Verify.enforcementRows rules)
     Assert.Contains("partial", row)
-    Assert.Contains("agentic-tool review open", row)
+    Assert.Contains("reins review open", row)
     let gap = find "reviewer-package-only" (Verify.enforcementSummary rules)
     Assert.Contains("partial", gap)
     Assert.Contains("a separate chat can still read the whole repository", gap)

@@ -8,9 +8,9 @@ parent: docs/install.md
 # Cross-Repo Pipeline Install
 
 End-to-end guide for installing the AI dev pipeline into **any** repository using the
-`Agentic.Tool` dotnet global tool. The catalog stays in the tool package; target repos
+`Reins` dotnet global tool. The catalog stays in the tool package; target repos
 receive only what they need after adapt. Every command below is also printed by the CLI:
-`agentic-tool help <command>` and `agentic-tool examples` (full reference: [cli.md](cli.md)).
+`reins help <command>` and `reins examples` (full reference: [cli.md](cli.md)).
 
 ---
 
@@ -18,10 +18,10 @@ receive only what they need after adapt. Every command below is also printed by 
 
 ```mermaid
 flowchart LR
-  A[dotnet tool install -g] --> B[agentic-tool install --host cursor,claude]
+  A[dotnet tool install -g] --> B[reins install --host cursor,claude]
   B --> C[/pipeline-adapt mode=init/]
-  C --> R[agentic-tool recommend]
-  R --> U[agentic-tool update]
+  C --> R[reins recommend]
+  R --> U[reins update]
   U --> S[/speckit.constitution from PROJECT.md/]
   S --> F[Run SDLC for: feature]
   F -.tool upgraded.-> U
@@ -29,12 +29,12 @@ flowchart LR
 
 | Phase | Command | What lands in the target repo |
 |-------|---------|-------------------------------|
-| Tool install | `pwsh ./scripts/install-local.ps1` (in this repo) | global `agentic-tool` |
-| Initial install | `agentic-tool install --host cursor,claude` | `.agents/` bootstrap skills, manifest stub, `AGENTS.md`/`CLAUDE.md` blocks, relative IDE links, Spec Kit (one integration per IDE), Serena MCP |
+| Tool install | `pwsh ./scripts/install-local.ps1` (in this repo) | global `reins` |
+| Initial install | `reins install --host cursor,claude` | `.agents/` bootstrap skills, manifest stub, `AGENTS.md`/`CLAUDE.md` blocks, relative IDE links, Spec Kit (one integration per IDE), Serena MCP |
 | Adapt | `/pipeline-adapt mode=init` (IDE) | `PROJECT.md`, validated `.agents/pipeline.recommendation.json` |
-| Apply + refresh | `agentic-tool update` (run by adapt) | agents, skills, rules, pack overlays, `status: ready` |
+| Apply + refresh | `reins update` (run by adapt) | agents, skills, rules, pack overlays, `status: ready` |
 | Constitution | `/speckit.constitution` | `.specify/memory/constitution.md` |
-| Every tool upgrade | `agentic-tool update` | refreshed catalog; your settings restored |
+| Every tool upgrade | `reins update` | refreshed catalog; your settings restored |
 
 ---
 
@@ -44,8 +44,8 @@ From the `ai-dev-pipeline` repo root:
 
 ```powershell
 pwsh ./scripts/install-local.ps1     # build, pack, uninstall old, install new
-agentic-tool version                 # e.g. 0.11.1
-agentic-tool help                    # commands + quick examples
+reins version                 # e.g. 0.11.1
+reins help                    # commands + quick examples
 ```
 
 Local dev without a global install:
@@ -57,25 +57,25 @@ dotnet run --project src/Agentic.Tool/Agentic.Tool.fsproj -- install --target /p
 
 ---
 
-## Step 1 — `agentic-tool install` (first time only)
+## Step 1 — `reins install` (first time only)
 
 ```bash
 cd /path/to/my-project
-agentic-tool install --host cursor,claude
+reins install --host cursor,claude
 ```
 
 More examples:
 
 ```bash
-agentic-tool install                                         # detect IDEs (.cursor/, .claude/, CLAUDE.md)
-agentic-tool install --host claude --code-search codesearch  # Claude Code only, codesearch backend
-agentic-tool install --host cursor --no-mcp                  # offline / CI: skip MCP install
-agentic-tool install --host manual                           # .agents/ only, no IDE folders
-agentic-tool install --force                                 # re-initialize an existing install
+reins install                                         # detect IDEs (.cursor/, .claude/, CLAUDE.md)
+reins install --host claude --code-search codesearch  # Claude Code only, codesearch backend
+reins install --host cursor --no-mcp                  # offline / CI: skip MCP install
+reins install --host manual                           # .agents/ only, no IDE folders
+reins install --force                                 # re-initialize an existing install
 ```
 
 Running `install` again on an installed repo stops with
-`pipeline already installed here — run 'agentic-tool update'`.
+`pipeline already installed here — run 'reins update'`.
 
 ### Created in the target repo
 
@@ -102,28 +102,28 @@ The skill runs intake (PROJECT.md) → code search (Serena) → stack scoring �
 the two CLI calls below. You can also run them yourself (scripted adapt):
 
 ```bash
-agentic-tool recommend --list
-agentic-tool recommend --packs dotnet-minimal,postgres-ef --features dotnet-minimal:native-aot \
+reins recommend --list
+reins recommend --packs dotnet-minimal,postgres-ef --features dotnet-minimal:native-aot \
   --hosts cursor,claude --confidence high --signal "PROJECT.md: .NET 10"
-agentic-tool update
+reins update
 ```
 
 Bad values are rejected before anything is written:
 
 ```text
-$ agentic-tool recommend --packs dotnet-minimal,react
+$ reins recommend --packs dotnet-minimal,react
 ERROR packs: unknown pack 'react' (available: dotnet-minimal, flutter-bloc, generic, helm-k8s, ios-native, node-typescript, postgres-ef)
 ```
 
 ---
 
-## Step 3 — Keep it current: `agentic-tool update`
+## Step 3 — Keep it current: `reins update`
 
 ```bash
-agentic-tool update                                  # after each tool upgrade
-agentic-tool update --host cursor,claude,windsurf    # add an IDE
-agentic-tool update --code-search codesearch         # switch code-search backend
-agentic-tool update --target ~/src/other-repo        # another repo
+reins update                                  # after each tool upgrade
+reins update --host cursor,claude,windsurf    # add an IDE
+reins update --code-search codesearch         # switch code-search backend
+reins update --target ~/src/other-repo        # another repo
 ```
 
 Typical output:
@@ -153,25 +153,25 @@ WARN restored 1 user setting(s) the refresh had changed:
 
 ```bash
 cd ~/projects/my-api
-agentic-tool install --host cursor,claude
+reins install --host cursor,claude
 # IDE: /pipeline-adapt mode=init     → dotnet-minimal (+ postgres-ef if EF Core is detected)
-agentic-tool verify
+reins verify
 ```
 
 ### Flutter app, Cursor only
 
 ```bash
 cd ~/projects/my-flutter-app
-agentic-tool install --host cursor
+reins install --host cursor
 # IDE: /pipeline-adapt mode=init packs=flutter-bloc
 ```
 
 ### Manual host (`.agents/` only)
 
 ```bash
-agentic-tool install --host manual
-agentic-tool recommend --packs generic
-agentic-tool update --host manual
+reins install --host manual
+reins recommend --packs generic
+reins update --host manual
 ```
 
 ### Add packs / agents through the manifest
@@ -190,7 +190,7 @@ Edit `pipeline.manifest.json` (these lists survive every update):
 Then:
 
 ```bash
-agentic-tool update
+reins update
 ```
 
 Stack itself changed → `/pipeline-adapt mode=update`.
@@ -202,11 +202,11 @@ Stack itself changed → `/pipeline-adapt mode=update`.
 | Symptom | Fix |
 |---------|-----|
 | `Unable to resolve pipeline home` | Set `AI_PIPELINE_HOME` or reinstall the global tool |
-| `pipeline already installed here` | Use `agentic-tool update` (or `install --force` to re-initialize) |
-| `Invalid recommendation (N error(s))` | Re-run `agentic-tool recommend …` with values from `--list` |
-| verify: `MISS host projection` | `agentic-tool sync --host <ide>` |
-| verify: `host-local copies that differ` | move the edit into `.agents/` (or a `## local overlay`), then `agentic-tool sync` |
-| `serena not on PATH` | `uv tool update-shell`, restart the shell, `agentic-tool update` |
+| `pipeline already installed here` | Use `reins update` (or `install --force` to re-initialize) |
+| `Invalid recommendation (N error(s))` | Re-run `reins recommend …` with values from `--list` |
+| verify: `MISS host projection` | `reins sync --host <ide>` |
+| verify: `host-local copies that differ` | move the edit into `.agents/` (or a `## local overlay`), then `reins sync` |
+| `serena not on PATH` | `uv tool update-shell`, restart the shell, `reins update` |
 | Need an old setting back | copy from `.agents/.backup/<ts>/` |
 
 ---

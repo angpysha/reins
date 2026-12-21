@@ -254,14 +254,14 @@ let ``T034 the gate card shows the earlier work with date and status`` () =
         session root "duplicate"
         let m = MemoryPrior.gateMessage root "s1"
         Assert.Contains("specs/001-invoice-export/spec.md (date 2026-12-01, status Complete)", m)
-        Assert.Contains("agentic-tool prior-work answer s1 stop|extend|proceed", m))
+        Assert.Contains("reins prior-work answer s1 stop|extend|proceed", m))
 
 [<Fact>]
-let ``T034 agentic-tool prior-work answer is blocked from an agent's Bash in any spelling`` () =
-    for c in [ "agentic-tool prior-work answer s1 proceed"; "dotnet Agentic.Tool.dll prior-work answer s1 stop"; "/usr/bin/agentic-tool prior-work answer s1 extend --target x"; "echo hi && agentic-tool prior-work answer s1 stop"
-               "agentic-tool 'prior-work' 'answer' s1 stop" ] do
+let ``T034 reins prior-work answer is blocked from an agent's Bash in any spelling`` () =
+    for c in [ "reins prior-work answer s1 proceed"; "dotnet Agentic.Tool.dll prior-work answer s1 stop"; "/usr/bin/reins prior-work answer s1 extend --target x"; "echo hi && reins prior-work answer s1 stop"
+               "reins 'prior-work' 'answer' s1 stop" ] do
         Assert.True(Secrets.runsPriorWorkAnswer c, c)
-    for c in [ "agentic-tool prior-work"; "agentic-tool recall prior work"; "agentic-tool step next s1"; "echo prior-work answer" ] do
+    for c in [ "reins prior-work"; "reins recall prior work"; "reins step next s1"; "echo prior-work answer" ] do
         Assert.False(Secrets.runsPriorWorkAnswer c, c)
 
 // ---------------------------------------------------------------------------

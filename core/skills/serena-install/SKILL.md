@@ -16,7 +16,7 @@ backed by language servers. It is **Priority 1** in [`code-search`](../code-sear
 Alternates stay supported: [`codesearch-install`](../codesearch-install/SKILL.md) (semantic,
 offline) and mcp-codebase-search.
 
-`agentic-tool install` / `update` run this automatically when
+`reins install` / `update` run this automatically when
 `pipeline.manifest.json` → `code_search.primary` is `serena` (the default).
 
 ## Parameters (strict)

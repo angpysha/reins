@@ -1,17 +1,17 @@
 ---
-title: agentic-tool — Distribution & Bootstrap Specification
+title: reins — Distribution & Bootstrap Specification
 status: draft
 version: 0.1.0
 parent: docs/install.md
 ---
 
-# agentic-tool — Distribution & Bootstrap Specification
+# reins — Distribution & Bootstrap Specification
 
 Specification for the distributable installer CLI and the bootstrap flow that turns any
 repository into an agent-orchestrated SDLC project. This document is the contract for the
 tool; local development uses `bin/agentic-tool.ps1` (PowerShell Core wrapper).
 
-> Naming: `agentic-tool` is the **working name**. Candidates: `agentic-tool`,
+> Naming: `reins` is the **working name**. Candidates: `reins`,
 > `agentic-helper`, `aidp` (ai-dev-pipeline). Final name is decided before first publish;
 > everything in this spec is name-agnostic.
 
@@ -40,7 +40,7 @@ tool; local development uses `bin/agentic-tool.ps1` (PowerShell Core wrapper).
 
 ## 3. Distribution — decision
 
-**Decision: dotnet global tool** (`Agentic.Tool`), installed from a **local nupkg** (no NuGet.org
+**Decision: dotnet global tool** (`Reins`), installed from a **local nupkg** (no NuGet.org
 publish in v1).
 
 | Location | Contents |
@@ -68,8 +68,8 @@ Agentic.Tool/                    # nupkg root
 ```bash
 # pack + global install (local source)
 pwsh ./scripts/install-local.ps1          # build + pack + reinstall global tool
-agentic-tool install --target /path/to/repo --host cursor,claude
-agentic-tool help install                 # options + examples for any command
+reins install --target /path/to/repo --host cursor,claude
+reins help install                 # options + examples for any command
 
 # local dev (unpublished)
 export AI_PIPELINE_HOME=/path/to/ai-dev-pipeline
@@ -124,12 +124,12 @@ Conventions:
 
 ```mermaid
 flowchart TD
-  A[1. agentic-tool install --host cursor,claude] --> B[bootstrap skills + manifest stub<br/>links, Spec Kit, Serena MCP<br/>status: needs_adapt]
+  A[1. reins install --host cursor,claude] --> B[bootstrap skills + manifest stub<br/>links, Spec Kit, Serena MCP<br/>status: needs_adapt]
   B --> C[2. /pipeline-adapt mode=init]
   C --> D[intake + code-search + stack scoring]
   D --> E[Human confirms]
-  E --> R[3. agentic-tool recommend — strict validation]
-  R --> F[4. agentic-tool update — apply, Spec Kit, MCP, restore settings, links, verify]
+  E --> R[3. reins recommend — strict validation]
+  R --> F[4. reins update — apply, Spec Kit, MCP, restore settings, links, verify]
   F --> S[/speckit.constitution from PROJECT.md/]
   S --> I[Run SDLC for: ...]
   I -.tool upgraded.-> F
@@ -144,7 +144,7 @@ flowchart TD
 - Record catalog path in `.agents/pipeline.home`.
 - Wire host docs (`AGENTS.md`, `CLAUDE.md` marker blocks) and relative links per host.
 - `specify init` + one Spec Kit integration per host; Serena MCP (add-only).
-- Print next steps (`/pipeline-adapt mode=init`, `agentic-tool update`).
+- Print next steps (`/pipeline-adapt mode=init`, `reins update`).
 - **Do not** copy full `core/` or `packs/` — catalog stays in tool package.
 
 ### Phase 2 — assets land with `apply` (after adapt)
@@ -171,7 +171,7 @@ Owned by the adapt skill (`core/skills/pipeline-adapt/SKILL.md`), refined as fol
 3. **Filesystem fallback.** Signals from `registry.json` (`*.csproj`, `pubspec.yaml`,
    `PROJECT.md` Stack section, …).
 4. **Ask the human** when neither yields a confident match, or on conflicts.
-5. Write values with `agentic-tool recommend …` (strict), then `agentic-tool update`; seed
+5. Write values with `reins recommend …` (strict), then `reins update`; seed
    `/speckit.constitution` from `PROJECT.md`.
 
 Detection is **re-runnable**: `/pipeline-adapt mode=update` re-reads the code and diffs the
@@ -260,7 +260,7 @@ is a .NET project that starts **without** Native AOT and adopts it later.
 
 Mechanism — **variants, not freehand edits**:
 
-1. `agentic-tool edit agent developer` (CLI) or `Run .agents edit developer` (skill) lists
+1. `reins edit agent developer` (CLI) or `Run .agents edit developer` (skill) lists
    the active overlays and available pack variants for that agent.
 2. Switching variant (`standard` → `native-aot`) re-renders the agent file: base persona + ordered
    overlay sections from the selected variant. Local custom sections (marked
@@ -286,7 +286,7 @@ This keeps agent files reproducible: any agent can be regenerated from
 
 ## 10. Open questions
 
-- Final package name on NuGet.org (`Agentic.Tool` vs `agentic-tool`).
+- Final package name on NuGet.org (decided: `Reins`, command `reins`).
   (Current lean: leave it to adapt — keeps `install` mechanical and non-interactive.)
 - Hook projection for non-Cursor hosts (Claude hooks differ) — define per-host mapping
   table in M2.

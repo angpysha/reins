@@ -400,7 +400,7 @@ let build
 /// Registry document. Lanes by (order, id), roles in vocabulary order, errors sorted.
 let toJson (catalog: string) (b: RegistryBuild) : JsonObject =
     let root = JsonObject()
-    root["generated_by"] <- JsonValue.Create($"agentic-tool {toolVersion ()}")
+    root["generated_by"] <- JsonValue.Create($"reins {toolVersion ()}")
     root["catalog_version"] <- JsonValue.Create(catalogVersion catalog)
     root["generated_at"] <- JsonValue.Create(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"))
     match speckitVerified catalog with

@@ -17,7 +17,7 @@ provider, default `serena`; `code_search.alternates` lists the semantic sources)
 
 | Priority | Layer | Provider | Use it for |
 |----------|-------|----------|-----------|
-| **1** | **map slice** | codebase-memory-mcp via `agentic-tool map build` (or the labelled fallback) | orientation: files, symbols, direct callers, dependents of the task's files |
+| **1** | **map slice** | codebase-memory-mcp via `reins map build` (or the labelled fallback) | orientation: files, symbols, direct callers, dependents of the task's files |
 | **2** | **query** | Serena MCP (best effort per host) | symbols, definitions, references, overviews |
 | **3** | **structural** | ast-grep CLI | syntax-shaped patterns, works on every host |
 | **4** | **fallback** | Grep, Glob, Read | always available |
@@ -62,11 +62,11 @@ codesearch index .                  # offline, vector + BM25; see skills/codesea
 npm install -g @teknologika/mcp-codebase-search && mcp-codebase-ingest --path . --name <project-name>
 ```
 
-Switching the `query` provider: `agentic-tool update --code-search codesearch` (or `mcp-codebase-search`).
+Switching the `query` provider: `reins update --code-search codesearch` (or `mcp-codebase-search`).
 
 ## Degraded mode — labelled, never "stop"
 
-When a layer is missing (`agentic-tool verify` lists languages with no map or query coverage;
+When a layer is missing (`reins verify` lists languages with no map or query coverage;
 the run record says `query: unavailable`), state **DEGRADED MODE** once, keep working with the
 layers that remain, and cite the search you ran (command and hit paths) for each structural
 claim. A public signature change or symbol removal with no `query` is confirmed by a

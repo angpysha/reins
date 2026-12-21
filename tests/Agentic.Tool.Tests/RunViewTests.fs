@@ -1,6 +1,6 @@
 module Agentic.Tool.Tests.RunViewTests
 
-// The read-only run snapshot behind the dashboard (`agentic-tool runs --snapshot`, RunView.fs) and the removal of the
+// The read-only run snapshot behind the dashboard (`reins runs --snapshot`, RunView.fs) and the removal of the
 // dashboard's resume path (spec 014: the dashboard never advances a run or supplies a gate verdict).
 
 open System
@@ -166,7 +166,7 @@ let ``dashboard --resume-run and --resume-input are refused with the step next p
     for args in [ [ "--resume-run"; "r1" ]; [ "--resume-input"; "spec_verdict=approve" ]; [ "--generate-only"; "--resume-run"; "r1" ] ] do
         let ex = Assert.Throws<ArgumentException>(fun () -> Dashboard.parseArgs "/w" args |> ignore)
         Assert.Contains("read-only", ex.Message)
-        Assert.Contains("agentic-tool step next <session>", ex.Message)
+        Assert.Contains("reins step next <session>", ex.Message)
         Assert.Contains("host chat", ex.Message)
     let o = Dashboard.parseArgs "/w" [ "--generate-only"; "--port"; "9000"; "--serve"; "--smoke" ]
     Assert.True(o.GenerateOnly && o.Serve && o.Smoke)

@@ -39,7 +39,7 @@ specify preset add --dev /path/to/ai-dev-pipeline/speckit-tools/presets/branch-f
 specify preset list
 ```
 
-`agentic-tool apply` also best-effort installs this preset when `.specify/` is present.
+`reins apply` also best-effort installs this preset when `.specify/` is present.
 
 ## Verify / remove
 

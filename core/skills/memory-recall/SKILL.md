@@ -6,7 +6,7 @@ applies_to: [requirements, design, planning, owner]
 
 # Recall before asking
 
-Before you ask the human a question, run `agentic-tool recall --before-ask "<question>" --session <code>`.
+Before you ask the human a question, run `reins recall --before-ask "<question>" --session <code>`.
 The tool records that you recalled (a hash of the question, hit or miss, the entry ids), not the question text.
 
 - An in-scope `preference` or `decision` entry that answers the question: do not ask again. Use it.

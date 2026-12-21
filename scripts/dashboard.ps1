@@ -12,8 +12,8 @@
 #
 # Read-only with respect to runs (spec 014): no route, form or flag resumes an engine run or supplies a gate verdict,
 # and no session file or per-user state is written (the only writes are the HTML pages under .session-ui/). Run data
-# comes from `agentic-tool runs --snapshot` (lib/RunView.ps1). A gate is answered by the human in the host chat with
-# the gate word; the run is advanced by `agentic-tool step next <session>`.
+# comes from `reins runs --snapshot` (lib/RunView.ps1). A gate is answered by the human in the host chat with
+# the gate word; the run is advanced by `reins step next <session>`.
 
 [CmdletBinding()]   # an unknown parameter (e.g. the removed resume parameters) is an error, not ignored
 param(
@@ -27,7 +27,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib/SafeIO.ps1')   # every write goes through the path-safety helpers
-. (Join-Path $PSScriptRoot 'lib/RunView.ps1')  # read-only run snapshot (agentic-tool runs --snapshot)
+. (Join-Path $PSScriptRoot 'lib/RunView.ps1')  # read-only run snapshot (reins runs --snapshot)
 
 function Get-RegistryPath {
     if ($env:AGENTIC_PIPELINE_HOME) { return (Join-Path $env:AGENTIC_PIPELINE_HOME 'workspace-registry.json') }
@@ -86,7 +86,7 @@ function Get-SpecKitRunState {
 
 function Get-SessionWorkflowTwin {
     # Read only: the session twin (state.json `workflow`) with the engine's own status next to it. Nothing is written:
-    # the twin is written only by `agentic-tool step next` / `step done`.
+    # the twin is written only by `reins step next` / `step done`.
     param([string]$Root, [string]$SessionDir)
     $statePath = Join-Path $SessionDir 'state.json'
     if (-not (Test-Path -LiteralPath $statePath)) { return $null }
@@ -231,7 +231,7 @@ function New-WorkflowBlockHtml {
   $(if ($Workflow.step) { "· step <code>$(ConvertTo-SafeHtml $Workflow.step)</code>" } else { '' })
   $(if ($Workflow.session) { "· session <code>$(ConvertTo-SafeHtml $Workflow.session)</code>" } else { '' })</p>
   <p>Run: $(ConvertTo-SafeHtml $RunSummary)</p>
-  <p class="meta">Read-only. A gate is answered by the human in the host chat with the gate word; the run is advanced by <code>agentic-tool step next &lt;session&gt;</code>.</p>
+  <p class="meta">Read-only. A gate is answered by the human in the host chat with the gate word; the run is advanced by <code>reins step next &lt;session&gt;</code>.</p>
 </div>
 "@
 }
@@ -331,7 +331,7 @@ a{color:#6cb6ff}
 </style></head><body>
 <h1>Pipeline workspaces</h1>
 <p class="meta">Registry: $(ConvertTo-SafeHtml $RegistryPath)</p>
-<p class="meta">Click a path for detail (Spec Kit readiness, sessions, run status, steps, gates). Read-only: a gate is answered by the human in the host chat; a run advances with <code>agentic-tool step next &lt;session&gt;</code>.</p>
+<p class="meta">Click a path for detail (Spec Kit readiness, sessions, run status, steps, gates). Read-only: a gate is answered by the human in the host chat; a run advances with <code>reins step next &lt;session&gt;</code>.</p>
 <table>
 <thead><tr><th>Path</th><th>Name</th><th>Status</th><th>Skills</th><th>Stack</th><th>Constitution</th><th>Spec Kit</th><th>Run</th></tr></thead>
 <tbody>
@@ -369,7 +369,7 @@ function Write-DetailText {
         $r = if ($_.run) { (Get-RunStatusLabel ([string]$_.run.status)).text } else { '—' }
         Write-Host ("  - {0}  run={1}  twin={2}" -f $_.name, $r, $w)
     }
-    Write-Host 'next:         read-only view; a gate is answered by the human in the host chat; a run advances with: agentic-tool step next <session>'
+    Write-Host 'next:         read-only view; a gate is answered by the human in the host chat; a run advances with: reins step next <session>'
 }
 
 # --- main ---

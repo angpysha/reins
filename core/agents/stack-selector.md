@@ -17,7 +17,7 @@ to the coordinator.
 
 When this repo’s tracker is beads (or you recommend `tracker.type: beads`): use **`br`
 only** — **never `bd`** (legacy CLI). Correct any `bd` suggestion before running. Triage
-via `bv`. Full rule: `rules/beads.mdc` (installed into the client on `agentic-tool install`
+via `bv`. Full rule: `rules/beads.mdc` (installed into the client on `reins install`
 / `apply` / `sync`). Recommendation JSON MUST NOT document `bd` as the tracker CLI.
 
 ## Project instructions
@@ -81,21 +81,21 @@ written and strictly validated by the CLI (unknown packs/features/hosts are reje
 agent names are kept with a warning so users can add `.agents/agents/<name>.md` manually):
 
 ```bash
-agentic-tool recommend --list   # valid names
-agentic-tool recommend --packs dotnet-minimal,postgres-ef --features dotnet-minimal:native-aot \
+reins recommend --list   # valid names
+reins recommend --packs dotnet-minimal,postgres-ef --features dotnet-minimal:native-aot \
   --hosts cursor,claude --code-search serena --confidence high \
   --signal "PROJECT.md: .NET 10" --signal "serena: 42 C# modules"
 ```
 
 Omit `--build/--test/--format` to use the first pack's `manifest_defaults` (paths are
-canonicalized to `.agents/skills/`). Spec Kit is always enabled; `agentic-tool update`
+canonicalized to `.agents/skills/`). Spec Kit is always enabled; `reins update`
 initializes it and installs one integration per host.
 
 Also append a human-readable **Detection** table to `.agents/install-report.md`.
 
 ## Constraints
 
-- Never apply packs — only recommend. After human confirm the adapt skill writes the recommendation with `agentic-tool recommend` (strict validation) and runs `agentic-tool update`.
+- Never apply packs — only recommend. After human confirm the adapt skill writes the recommendation with `reins recommend` (strict validation) and runs `reins update`.
 - **Semantic MCP before filesystem deep dives** for file/symbol discovery.
 - No secrets in recommendation or install-report.
 - If all code-search sources missing, use filesystem + PROJECT.md and set `confidence: low`.

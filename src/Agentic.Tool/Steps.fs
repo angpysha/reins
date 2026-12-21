@@ -1,6 +1,6 @@
 module Agentic.Tool.Steps
 
-// `agentic-tool step next` (spec 014, contracts/agent-step-and-cli.md "Orchestrator CLI").
+// `reins step next` (spec 014, contracts/agent-step-and-cli.md "Orchestrator CLI").
 //
 // The tool drives the Spec Kit workflow engine (`specify workflow run|resume`, argv lists only) and hands the
 // orchestrator one result per call: the pending step cards, one `budget:` line and one `next:` line that says
@@ -919,7 +919,7 @@ let resolvesInsideAgent (project: string) (agent: string) (rel: string) : bool =
 
 /// `step done` refusal when the agent's `modules/INDEX.md` is gone but the lock places modules for it (D7).
 let missingIndexMessage (agent: string) : string =
-    $"{ModuleIndex.indexPath agent} is missing, so the modules_loaded of the handoff cannot be checked; run: agentic-tool update (it regenerates the index), then run step done again"
+    $"{ModuleIndex.indexPath agent} is missing, so the modules_loaded of the handoff cannot be checked; run: reins update (it regenerates the index), then run step done again"
 
 /// D7 (pure): refuse `step done` when the lock places modules for `agent` and its index is missing.
 let missingIndexRefusal (agent: string) (lockEntries: Placement.Item list) (indexExists: bool) : string option =
@@ -931,7 +931,7 @@ let missingIndexRefusal (agent: string) (lockEntries: Placement.Item list) (inde
 
 let refusalMessage (key: string) (r: PlacedRefusal) : string =
     let detail = if r.Why = "outside" then "outside the agent's folder" else "not found"
-    $"card_refused: '{key}' lists a path that is {detail}: {r.Path} (reason: path_outside_agent_folder); run: agentic-tool update"
+    $"card_refused: '{key}' lists a path that is {detail}: {r.Path} (reason: path_outside_agent_folder); run: reins update"
 
 let private enrichedFields =
     set [ "kind"; "key"; "step_id"; "run_id"; "session"; "workflow_id"; "workspace_id"; "role"; "command"; "item"; "inside_fan_out"; "task_id"
@@ -1049,7 +1049,7 @@ let workspaceMismatch (card: JsonObject) (current: string) : string option =
     match jstr card "workspace_id" with
     | Some w when w <> current ->
         let key = defaultArg (jstr card "key") "?"
-        Some $"card '{key}' was issued in workspace {w}, but this is workspace {current}: run it in the workspace it came from (agentic-tool workspace card)"
+        Some $"card '{key}' was issued in workspace {w}, but this is workspace {current}: run it in the workspace it came from (reins workspace card)"
     | _ -> None
 
 let private itemText (card: JsonObject) : string option =
@@ -1079,7 +1079,7 @@ let commandFileWarning (fileExists: string -> bool) (host: string) (cards: JsonO
     | [] -> None
     | missing ->
         let shown = String.Join(", ", missing |> List.map (fun (c, f) -> $"{c} ({f})"))
-        Some $"WARN command file(s) not installed for host {host}: {shown}; the brief names the command only (fix: agentic-tool update re-initialises Spec Kit for the host)"
+        Some $"WARN command file(s) not installed for host {host}: {shown}; the brief names the command only (fix: reins update re-initialises Spec Kit for the host)"
 
 /// `brief.md` from the contract template. Paths and ids only; no file is read here. `refused` holds the
 /// reasons of the previous attempt's refusal (same step's retry only, contract "Brief"). `commandFileExists`
@@ -1143,7 +1143,7 @@ and renderBriefWith
         | None -> ()
     match jstr card "dossier" with
     | Some d ->
-        line $"""- Dossier: {d}. Start from it, not from chat history; agentic-tool owner check must accept it before you assess (module owner-dossier)"""
+        line $"""- Dossier: {d}. Start from it, not from chat history; reins owner check must accept it before you assess (module owner-dossier)"""
         line $"""- Assessment: gate {s "owner_gate"}; put outputs.assessment in the handoff (schema in module owner-dossier). You are read-only: write nothing but the dossier"""
     | None -> ()
     match jstr card "review_verdict_file" with
@@ -1531,14 +1531,14 @@ let statusOf (o: Outcome) : string =
     | EngineFailed _ -> "failed"
     | EngineOther s -> s
 
-let private doneCmd (session: string) (key: string) = $"agentic-tool step done {session} {key}"
+let private doneCmd (session: string) (key: string) = $"reins step done {session} {key}"
 
 let private terminalLine (session: string) (engineStatus: string) (failedKey: string option) (error: string) : string option =
     match engineStatus, failedKey with
     | "completed", _ -> Some "next: stop and tell the human the workflow completed; there is nothing to dispatch"
     | "aborted", _ -> Some $"next: stop and tell the human the workflow was aborted ({error}); start again only on their request"
     | "failed", Some key ->
-        Some $"next: stop and ask the human: step {key} failed ({error}); a retry is theirs to run in a terminal: agentic-tool step next {session} --retry {key}"
+        Some $"next: stop and ask the human: step {key} failed ({error}); a retry is theirs to run in a terminal: reins step next {session} --retry {key}"
     | "failed", None -> Some $"next: stop and ask the human: the workflow failed ({error})"
     | _ -> None
 
@@ -1562,7 +1562,7 @@ let nextLineOn (host: string) (session: string) (o: Outcome) : string =
     | EngineAborted err -> (terminalLine session "aborted" None err).Value
     | EngineFailed(key, err) -> (terminalLine session "failed" key err).Value
     | EngineOther s -> $"next: stop and ask the human: the engine reports status '{s}'"
-    | OverBudget -> $"next: checkpoint, then start a fresh session and run agentic-tool step next {session} --fresh"
+    | OverBudget -> $"next: checkpoint, then start a fresh session and run reins step next {session} --fresh"
     | CardsPending [ c ] ->
         $"next: dispatch card {c.Key} to subagent {c.Agent} with {withModel c.Model}, then run: {doneCmd session c.Key}"
     | CardsPending(_ :: _ as cards) ->
@@ -1585,7 +1585,7 @@ let heldSuffix (line: string) (session: string) (held: HeldCard list) : string =
     | [] -> line
     | hs ->
         let each = HandoffRules.oneLine (String.Join(", ", hs |> List.map (fun h -> $"{h.Key} (waits for {h.HeldBy})")))
-        $"{line}; do not dispatch the held cards {each}: their files overlap; once those runs are closed run agentic-tool step next {session} to get them"
+        $"{line}; do not dispatch the held cards {each}: their files overlap; once those runs are closed run reins step next {session} to get them"
 
 /// How a refusal ended, for the `next:` line after `step done`.
 type RefusalNext =
@@ -1615,27 +1615,27 @@ let doneNextLine
             if reasons |> List.exists Evidence.isEvidenceReason then
                 " the refused evidence is in the run folder (handoff.json and handoff.rejected.N.json) for the human to read;"
             else ""
-        $"next: stop and ask the human: step {key} was refused at tier simple and again at tier strong (last reasons: {last}); no further card is issued;{evidenceNote} a retry is theirs to run in a terminal: agentic-tool step next {session} --retry {key}"
+        $"next: stop and ask the human: step {key} was refused at tier simple and again at tier strong (last reasons: {last}); no further card is issued;{evidenceNote} a retry is theirs to run in a terminal: reins step next {session} --retry {key}"
     | CapReached reasons ->
         let last = String.Join("; ", reasons)
         let evidenceNote =
             if reasons |> List.exists Evidence.isEvidenceReason then
                 " the refused evidence is in the run folder (handoff.json and handoff.rejected.N.json) for the human to read;"
             else ""
-        $"next: stop and ask the human: step {key} reached its retry cap (last reasons: {last}); no further card is issued;{evidenceNote} a retry is theirs to run in a terminal: agentic-tool step next {session} --retry {key}"
+        $"next: stop and ask the human: step {key} reached its retry cap (last reasons: {last}); no further card is issued;{evidenceNote} a retry is theirs to run in a terminal: reins step next {session} --retry {key}"
     | _ ->
     match terminalLine session engineStatus failedKey error with
     | Some line -> line
     | None ->
         match refusal with
         | Reissue(n, tier, true) ->
-            $"next: run agentic-tool step next {session} to get card {key} again, escalated to tier {tier} (attempt {n})"
-        | Reissue(n, tier, false) -> $"next: run agentic-tool step next {session} to get card {key} again (attempt {n}, tier {tier})"
+            $"next: run reins step next {session} to get card {key} again, escalated to tier {tier} (attempt {n})"
+        | Reissue(n, tier, false) -> $"next: run reins step next {session} to get card {key} again (attempt {n}, tier {tier})"
         | _ when not waiting.IsEmpty ->
             let keys = String.Join(", ", waiting)
             let each = doneCmd session "<key>"
             $"next: wait for the open cards {keys}; run {each} as each agent returns"
-        | _ -> $"next: run agentic-tool step next {session}"
+        | _ -> $"next: run reins step next {session}"
 
 // ---------------------------------------------------------------------------
 // Engine argv (pure, FR-022: fixed templates plus registry and session values, no shell)
@@ -1708,7 +1708,7 @@ let private engineRunIds (project: string) : Set<string> =
 /// Run `specify` with an argv list in the project; returns the merged output.
 let private callEngine (project: string) (args: string list) (timeoutMs: int) : Result<string, string> =
     match Tools.resolveExecutable "specify" with
-    | None -> Error "specify is not on PATH (Spec Kit CLI; see: agentic-tool tools check)"
+    | None -> Error "specify is not on PATH (Spec Kit CLI; see: reins tools check)"
     | Some exe ->
         let r = Tools.runArgv exe args project timeoutMs
         match r.StartError with
@@ -1822,7 +1822,7 @@ let private sessionNameOf (sdir: string) = Path.GetFileName(sdir.TrimEnd(Path.Di
 
 /// The recovery line of every lock refusal: a new run, the old run's cards archived as on any restart.
 let restartHint (session: string) =
-    $"restart the lane with agentic-tool step next {session} --spec <task> (a new engine run from the lane's first step, every gate is asked again; this run's cards are archived and it is never resumed; artifacts already written, such as the spec, plan and tasks under specs/ and the session folder, stay on disk)"
+    $"restart the lane with reins step next {session} --spec <task> (a new engine run from the lane's first step, every gate is asked again; this run's cards are archived and it is never resumed; artifacts already written, such as the spec, plan and tasks under specs/ and the session folder, stay on disk)"
 
 /// Append a guard event once per identical payload (a refused `step next` repeated by the orchestrator logs it once).
 let private guardEvent (sdir: string) (now: DateTime) (t: string) (fields: (string * string) list) =
@@ -1866,7 +1866,7 @@ let checkLock (project: string) (sdir: string) (runId: string) (now: DateTime) :
             // G3: a run the human released with `step close` is never resumed (the guard is off for it).
             match Map.tryFind runId (RunGuard.readEnded project session) with
             | Some(how, at) when how = RunGuard.endedReleased ->
-                Error $"run {runId} was released by the human with agentic-tool step close {session} ({at}); no card is issued and the engine is not resumed. {restartHint session}"
+                Error $"run {runId} was released by the human with reins step close {session} ({at}); no card is issued and the engine is not resumed. {restartHint session}"
             | _ -> Ok(Some l)
     | Ok None ->
         // U6: a lock of this session and run under another project id: the project folder was moved or copied.
@@ -1880,9 +1880,9 @@ let checkLock (project: string) (sdir: string) (runId: string) (now: DateTime) :
             let created = readEngineState project runId |> Result.toOption |> Option.map (fun e -> e.CreatedAt) |> Option.filter (fun c -> c <> "")
             if RunGuard.legacyAllowed (RunGuard.readMarker project) runId created then Ok None
             else
-                guardEvent sdir now "run_refused" [ "engine_run_id", runId; "reason", "not started by agentic-tool" ]
+                guardEvent sdir now "run_refused" [ "engine_run_id", runId; "reason", "not started by reins" ]
                 let since = RunGuard.readMarker project |> Option.map (fun m -> m.AgentStepsSince) |> Option.defaultValue "?"
-                Error $"run {runId} is refused: not started by agentic-tool (it has no run lock and is not one of the runs that existed when this project was updated to agent steps, {since}); no card is issued and the engine is not resumed.{moved} {restartHint session}"
+                Error $"run {runId} is refused: not started by reins (it has no run lock and is not one of the runs that existed when this project was updated to agent steps, {since}); no card is issued and the engine is not resumed.{moved} {restartHint session}"
         | Some _ ->
             guardEvent sdir now "run_refused" [ "engine_run_id", runId; "reason", "no run lock" ]
             Error $"run {runId} runs agent steps but has no run lock in the per-user state (it was not started by this tool, or its lock was removed); no card is issued.{moved} {restartHint session}"
@@ -1901,7 +1901,7 @@ let attestModeFor (project: string) (laneHost: string) : string =
 let hooksRefusal (project: string) (laneHost: string) : string option =
     match laneHost, Settings.attestHooksMissing project with
     | "claude", (_ :: _ as missing) ->
-        Some $"""the agentic-tool hooks that record the human's gate answers are not in .claude/settings.json (missing: {String.Join("; ", missing)}); the human runs `agentic-tool apply` in a terminal to reinstall the hooks, then this command is run again"""
+        Some $"""the reins hooks that record the human's gate answers are not in .claude/settings.json (missing: {String.Join("; ", missing)}); the human runs `reins apply` in a terminal to reinstall the hooks, then this command is run again"""
     | _ -> None
 
 /// Spec 019: a run starts only with gitleaks on PATH (every step done scans with it) and, on lane host `claude`, with the
@@ -1910,9 +1910,9 @@ let secretStartRefusal (project: string) (laneHost: string) : string option =
     let hooks = if laneHost = "claude" then Settings.secretHooksMissing project else []
     match Secrets.gitleaksExe (), hooks with
     | None, _ ->
-        Some $"no engine run is started: gitleaks is not on PATH; every step done scans the step's files for secrets with it. The human installs gitleaks >= {Secrets.gitleaksMinVersion} (skill gitleaks-install; agentic-tool tools check shows the fix), then this command is run again"
+        Some $"no engine run is started: gitleaks is not on PATH; every step done scans the step's files for secrets with it. The human installs gitleaks >= {Secrets.gitleaksMinVersion} (skill gitleaks-install; reins tools check shows the fix), then this command is run again"
     | _, (_ :: _ as missing) ->
-        Some $"""no engine run is started: the agentic-tool secret-protection hooks are not in .claude/settings.json (missing: {String.Join("; ", missing)}); the human runs `agentic-tool apply` in a terminal to reinstall the hooks, then this command is run again"""
+        Some $"""no engine run is started: the reins secret-protection hooks are not in .claude/settings.json (missing: {String.Join("; ", missing)}); the human runs `reins apply` in a terminal to reinstall the hooks, then this command is run again"""
     | _ -> None
 
 /// P2 (X9): a run on lane host `claude` whose lock is not pinned `attest: hook` (an older lock shape, or a run started
@@ -2444,7 +2444,7 @@ let reuseCheckMode (workflow: YamlMappingNode option) (stepId: string) : string 
     | None -> None
 
 /// Spec 016 FR-006 (T027): the one line a brief carries when no in-scope entry is listed. Short and fixed.
-let memoryNoneLine = "- Memory: no in-scope entries (agentic-tool recall <query>)."
+let memoryNoneLine = "- Memory: no in-scope entries (reins recall <query>)."
 
 /// T027: the recall query for a card, from its task text and step, with no model call.
 let memoryBriefQuery (card: JsonObject) : string =
@@ -2775,7 +2775,7 @@ let private prepareAgent
             let fix =
                 match links with
                 | [] -> "fix the workflow step or the tasks handoff"
-                | ls -> $"""remove the link {String.Join(", ", ls |> List.map HandoffRules.oneLine)} (it leads outside the project), then run agentic-tool step next again; or fix the tasks handoff"""
+                | ls -> $"""remove the link {String.Join(", ", ls |> List.map HandoffRules.oneLine)} (it leads outside the project), then run reins step next again; or fix the tasks handoff"""
             Error $"card_refused: '{key}' declares a file that is refused ({why}): {HandoffRules.oneLine (HandoffRules.withoutFormatChars bad)} (declared files are plain project-relative paths with no '..' segment that stay inside the project; {fix})"
         | None ->
         match jstrList card "declared_files" with
@@ -2968,7 +2968,7 @@ let private resolveRole (ctx: Context) (cf: CardFile) : Result<RoleEntry, string
     | Some entry -> Ok entry
     | None ->
         let stepId = defaultArg (jstr cf.Card "step_id") cf.Key
-        Error $"role '{role}' of step '{stepId}' has no agent in .agents/registry.json (run: agentic-tool update)"
+        Error $"role '{role}' of step '{stepId}' has no agent in .agents/registry.json (run: reins update)"
 
 /// R11 (pure): a dispatched run whose lane host is no longer `host`: the run moved to the new host (host and
 /// isolation from the adapter row; state, attempt and baseline unchanged). None when the host is the same.
@@ -3138,7 +3138,7 @@ let private protectedOnRetry (project: string) (sdir: string) (runId: string) (k
         match paths, accept with
         | [], _ -> Ok()
         | _, false ->
-            Error $"""--retry {key}: protected file(s) changed since the card was dispatched: {String.Join(", ", paths |> List.map HandoffRules.oneLine)}; nothing was retried. Undo the change(s) (git checkout, or delete what was added); if the human made them on purpose, the human runs in a terminal: agentic-tool step next {session} --retry {key} --accept-protected"""
+            Error $"""--retry {key}: protected file(s) changed since the card was dispatched: {String.Join(", ", paths |> List.map HandoffRules.oneLine)}; nothing was retried. Undo the change(s) (git checkout, or delete what was added); if the human made them on purpose, the human runs in a terminal: reins step next {session} --retry {key} --accept-protected"""
         | _, true ->
             Protected.dropPrint project session runId key
             eprintfn "NOTE --retry %s --accept-protected: the protected change(s) made since the card was dispatched are accepted as the human's: %s" key (String.Join(", ", paths))
@@ -3395,7 +3395,7 @@ let next (opts: NextOptions) (now: DateTime) : Result<NextResult, Refusal> =
             let _, lanes, _ = Lanes.loadForTarget project
             match lanes |> List.tryFind (fun l -> l.Lane = lane) with
             | Some l -> Ok l.Workflow
-            | None -> refused $"lane '{lane}' is not in the lane registry (see: agentic-tool lanes)"
+            | None -> refused $"lane '{lane}' is not in the lane registry (see: reins lanes)"
     // E5: an engine run starts only on a lane whose installed composed workflow (base + installed overlays) passes the
     // lane rules; checked before anything is archived or started. A run already in progress is not blocked.
     // I1-I4: the same lane check `verify` runs (Verify.installedLaneCheck): the installed catalog lane equals the
@@ -3431,7 +3431,7 @@ let next (opts: NextOptions) (now: DateTime) : Result<NextResult, Refusal> =
                 match lane with
                 | Some l -> Verify.installedRemedy l overlays (String.Join("; ", ps))
                 | None -> "fix the lane or its overlays in .specify/workflows/"
-            Some $"""lane '{name}' ({workflowId}) as installed fails V9, so no engine run is started: {String.Join("; ", ps)}. Remedy: {remedy}; then agentic-tool verify"""
+            Some $"""lane '{name}' ({workflowId}) as installed fails V9, so no engine run is started: {String.Join("; ", ps)}. Remedy: {remedy}; then reins verify"""
         | _ -> None)
     let start (workflowId: string) (oldRunId: string) =
         match opts.Spec, laneRefusal workflowId, hooksRefusal project laneHost.Host with
@@ -3752,11 +3752,11 @@ let private withExtra (r: Runs.Run) (fields: (string * JsonNode | null) list) : 
 let reviewGateRefusal (project: string) (session: string) (key: string) : string option =
     match ReviewStore.latestVerdict project session with
     | None ->
-        Some $"review gate '{key}': no review round and no verdict file for session '{session}', so it cannot pass (run: agentic-tool review open {session}, then the human gives the verdict: agentic-tool review verdict {session} approved|changes_requested)"
+        Some $"review gate '{key}': no review round and no verdict file for session '{session}', so it cannot pass (run: reins review open {session}, then the human gives the verdict: reins review verdict {session} approved|changes_requested)"
     | Some(r, None) ->
-        Some $"review gate '{key}': round {r.Round} has no verdict file, so it cannot pass (the human gives the verdict: agentic-tool review verdict {session} approved|changes_requested, or --arv)"
+        Some $"review gate '{key}': round {r.Round} has no verdict file, so it cannot pass (the human gives the verdict: reins review verdict {session} approved|changes_requested, or --arv)"
     | Some(r, Some v) when v.Verdict <> "approved" ->
-        Some $"review gate '{key}': the verdict of round {r.Round} is {v.Verdict}, so approve is refused; make the changes and open a new round (agentic-tool review open {session}), or answer reject"
+        Some $"review gate '{key}': the verdict of round {r.Round} is {v.Verdict}, so approve is refused; make the changes and open a new round (reins review open {session}), or answer reject"
     | Some _ -> None
 
 /// What `step done` asks of a gate answer: a review gate (`verdict_file`) with no recorded answer yet, answered with
@@ -3981,10 +3981,10 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
         if session.Twin.Status <> Some engine.Status then
             Checkpoint.writeWorkflowTwin project opts.Session (defaultArg session.Twin.WorkflowId engine.WorkflowId) runId engine.Status |> ignore
     match session.Twin.RunId with
-    | None -> refused $"session '{opts.Session}' has no engine run (run: agentic-tool step next {opts.Session} --spec TEXT)"
+    | None -> refused $"session '{opts.Session}' has no engine run (run: reins step next {opts.Session} --spec TEXT)"
     | Some runId ->
     match Runs.tryReadRun sdir key, readEngineState project runId with
-    | None, _ -> refused $"no run record for key '{key}' in session '{opts.Session}' (see: agentic-tool runs {opts.Session})"
+    | None, _ -> refused $"no run record for key '{key}' in session '{opts.Session}' (see: reins runs {opts.Session})"
     | Some(Error e), _
     | _, Error e -> refused e
     | Some(Ok run), Ok engine ->
@@ -4044,7 +4044,7 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
         | _, Some v, _ when not (List.contains v g.Options) -> refused $"verdict '{v}' is not an option of gate '{key}' ({options})"
         | _, _, None -> refused $"gate '{key}' has no verdict_input in the persisted workflow.yml"
         | _, Some _, Some _ when lock.IsSome && not atGate ->
-            refused $"gate '{key}': the engine is not paused at gate '{gateId}' (run: agentic-tool step next {opts.Session})"
+            refused $"gate '{key}': the engine is not paused at gate '{gateId}' (run: reins step next {opts.Session})"
         | _, Some _, Some _ when (ledgerRefusal gateId).IsSome -> refused (ledgerRefusal gateId).Value
         // Spec 017 FR-008, SC-003: a review gate passes (any option but reject) only on an approved verdict file.
         | _, Some v, Some _ when (reviewGateVerdictRefusal g recorded v project opts.Session key).IsSome ->
@@ -4251,7 +4251,7 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
                    && (HandoffRules.protectedAreaOf (r.Substring("file_outside_declared_set: ".Length))).IsNone then
                     let p = r.Substring("file_outside_declared_set: ".Length)
                     let sub = if isSubmodule project p then $"; {p} is a git submodule: declare its path ({p}/) to change files in it" else ""
-                    $"{r} (not in the card's declared files{sub}; a file a tool generates belongs in orchestration.generated_files of pipeline.manifest.json; if the human changed this file, a retry is theirs to run in a terminal: agentic-tool step next {opts.Session} --retry {key})"
+                    $"{r} (not in the card's declared files{sub}; a file a tool generates belongs in orchestration.generated_files of pipeline.manifest.json; if the human changed this file, a retry is theirs to run in a terminal: reins step next {opts.Session} --retry {key})"
                 else r
             let isOwner = jstr card "role" = Some Roles.ownerRole
             let ownerHint (r: string) =
@@ -4484,7 +4484,7 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
                     | Some msg -> refused msg
                     | None -> Ok(result r reasons resumed after (lineFor refusal after))
     | other ->
-        refused $"run '{key}' is {stateName other}; only a dispatched or stale run takes a handoff (run: agentic-tool step next {opts.Session})"
+        refused $"run '{key}' is {stateName other}; only a dispatched or stale run takes a handoff (run: reins step next {opts.Session})"
 
 // ---------------------------------------------------------------------------
 // `step override` (T039)
@@ -4504,7 +4504,7 @@ let addOverride (project: string) (session: string) (tool: string) (reason: stri
     else
         let pending = readOverrides sdir |> List.filter (fun (t, _) -> t <> tool)
         writeOverrides sdir now (pending @ [ tool, reason ])
-        Ok $"override: {tool} is accepted for the next run that needs it (reason: {reason})\nnext: run agentic-tool step next {session}"
+        Ok $"override: {tool} is accepted for the next run that needs it (reason: {reason})\nnext: run reins step next {session}"
 
 /// `runs --report` (D1/D2): what the tool's own record says about the session's engine run. Empty = every gate the
 /// engine passed has the human's verdict in the ledger and the run copy matches the lock (or a legacy run). Never throws.
@@ -4521,7 +4521,7 @@ let ledgerFindings (project: string) (sdir: string) : string list =
                 match persistedWorkflow project runId with
                 | Some wf when isLegacy wf ->
                     if RunGuard.legacyAllowed (RunGuard.readMarker project) runId (Some engine.CreatedAt |> Option.filter (fun c -> c <> "")) then []
-                    else [ $"run {runId} has no run lock and was not started by agentic-tool (it is not one of the runs that existed when this project was updated to agent steps): no gate of it is the human's" ]
+                    else [ $"run {runId} has no run lock and was not started by reins (it is not one of the runs that existed when this project was updated to agent steps): no gate of it is the human's" ]
                 | _ -> [ $"run {runId} has agent steps but no run lock in the per-user state: no gate of it is proven to be the human's" ]
             | Ok engine, Ok(Some l) ->
                 let copy = runCopyPath project runId
@@ -4597,11 +4597,11 @@ let promptGates (project: string) (prompt: string) (chat: string option) (now: D
             [ for (t, v) in outcome.Records do
                   match write t v with
                   | Ok() -> ()
-                  | Error e -> yield $"agentic-tool: your answer could not be recorded ({e})"
+                  | Error e -> yield $"reins: your answer could not be recorded ({e})"
               for (t, _) in outcome.Withdrawals do
                   match write t "" with
                   | Ok() -> ()
-                  | Error e -> yield $"agentic-tool: your earlier answer could not be withdrawn ({e}); answer again with just one option" ]
+                  | Error e -> yield $"reins: your earlier answer could not be withdrawn ({e}); answer again with just one option" ]
         if errors.IsEmpty then outcome.Lines else errors
     with _ -> []
 
@@ -4717,12 +4717,12 @@ let closeSession (project: string) (session: string) (now: DateTime) : string =
     let state = if marked then $"{rel project statePath} status: closed" else "no state.json to mark (the session folder is gone or unreadable)"
     let left = RunGuard.openLocks project
     let guard =
-        if left.IsEmpty then "the agentic-tool Bash guard of this project is off"
+        if left.IsEmpty then "the reins Bash guard of this project is off"
         else $"""other sessions still hold open run locks ({String.Join(", ", left |> List.map fst |> List.distinct)}), so the Bash guard stays on"""
     $"OK session {session} closed: {runs}; {state}; {guard}\n"
 
 let private usage =
-    "usage: agentic-tool step next <session> [--spec TEXT] [--retry KEY] [--accept-protected] [--fresh] [--target DIR] [--json] | "
+    "usage: reins step next <session> [--spec TEXT] [--retry KEY] [--accept-protected] [--fresh] [--target DIR] [--json] | "
     + "step done <session> <key> [--verdict V] [--target DIR] [--json] | step override <session> <tool> --reason TEXT [--target DIR] | "
     + "step close <session> [--target DIR]"
 
@@ -4771,7 +4771,7 @@ let private withSession (target: string) (name: string) (body: string -> Result<
                 Console.Out.Write(text)
                 code
 
-/// `agentic-tool step next|done|override …`.
+/// `reins step next|done|override …`.
 let runCli (args: string list) : int =
     try
         let targetOf (p: Parsed) =

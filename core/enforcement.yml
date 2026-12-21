@@ -1,5 +1,5 @@
 # Mandatory rules and their enforcement points (spec 014 FR-065, SC-021). Data only.
-# `agentic-tool verify` lists every rule with its value and points, prints a summary (count per value, every rule
+# `reins verify` lists every rule with its value and points, prints a summary (count per value, every rule
 # that is not `full` with its gap) and FAILS for a rule with no `enforcement` value, a `partial` rule with no `gap`,
 # or a `full`/`partial` rule with no enforcement point.
 # enforcement:
@@ -7,7 +7,7 @@
 #   partial      enforced only in part; `gap:` says in one line what is not covered
 #   instruction  text only (agent, rule or skill wording); no tool or hook checks it
 # A point `verify:<check>` must name a check that `verify` implements (V1-V12, V14-V18, tier, tools, hosts, secrets);
-# any other point names the agentic-tool command or host hook that enforces the rule (or, for `instruction`, where
+# any other point names the reins command or host hook that enforces the rule (or, for `instruction`, where
 # the text lives).
 # Increment A lists the rules A introduces; each later increment appends its own (B: the rules from
 # "agent-step-installed" on; C: the rules from "module-frontmatter" on; D: the rules from "lanes-on-agent-steps" on).
@@ -22,7 +22,7 @@ rules:
     rule: "A lane with delivers_code: false has no role: implement step (pack overlays included)"
     source: "registries.md Lane package rules"
     enforcement: full
-    enforced_by: ["verify:V1", "verify:V9 (overlay steps)", "agentic-tool apply (registry errors[])"]
+    enforced_by: ["verify:V1", "verify:V9 (overlay steps)", "reins apply (registry errors[])"]
   - id: lane-id-unique-per-layer
     rule: "No lane id twice in one layer"
     source: "registries.md V2"
@@ -37,7 +37,7 @@ rules:
     rule: "No same-layer role tie"
     source: "registries.md V4"
     enforcement: full
-    enforced_by: ["verify:V4", "agentic-tool apply (registry errors[])"]
+    enforced_by: ["verify:V4", "reins apply (registry errors[])"]
   - id: lane-roles-covered
     rule: "Every lane step role is fulfilled by an enabled agent (steps inserted by overlays included)"
     source: "registries.md V5"
@@ -63,18 +63,18 @@ rules:
     rule: "--lane values are lane ids from the lane registry"
     source: "FR-003"
     enforcement: full
-    enforced_by: ["agentic-tool recommend --lane", "agentic-tool tools check --lane"]
+    enforced_by: ["reins recommend --lane", "reins tools check --lane"]
   - id: registry-tool-written
     rule: ".agents/registry.json is written only by apply/update (hand edits are overwritten)"
     source: "registries.md Role registry rules"
     enforcement: partial
     gap: "a hand edit is not detected; it is used until the next apply or update overwrites it"
-    enforced_by: ["agentic-tool apply", "agentic-tool update"]
+    enforced_by: ["reins apply", "reins update"]
   - id: required-tools-present
     rule: "Every required tool is present, in its version range and passes its health probe"
     source: "FR-066"
     enforcement: full
-    enforced_by: ["agentic-tool tools check (exit 1)", "agentic-tool step next (refuses a card whose required tool failed unless overridden)", "verify:tools"]
+    enforced_by: ["reins tools check (exit 1)", "reins step next (refuses a card whose required tool failed unless overridden)", "verify:tools"]
   - id: required-tool-builds
     rule: "A tool that can be required ships a build for every supported OS"
     source: "FR-074"
@@ -85,13 +85,13 @@ rules:
     source: "FR-097–FR-101"
     enforcement: partial
     gap: "only mechanical signals (another repo, an absolute path in another repo, an unknown ticket or session id); a topic mismatch is left to the model (kernel rule and the fixed line in each brief.md); hooks run only on Claude Code and only once a session exists"
-    enforced_by: ["hook prompt-submit (card + WRONG-WORKSPACE? notice)", "hook pre-edit (blocks while a notice is pending)", "agentic-tool step next (refuses while a notice is pending)", "agentic-tool step next / step done (refuse a card from another workspace id)", "agentic-tool workspace confirm (clears it, workspace_confirmed event)"]
+    enforced_by: ["hook prompt-submit (card + WRONG-WORKSPACE? notice)", "hook pre-edit (blocks while a notice is pending)", "reins step next (refuses while a notice is pending)", "reins step next / step done (refuse a card from another workspace id)", "reins workspace confirm (clears it, workspace_confirmed event)"]
   # --- Increment B ---
   - id: agent-step-installed
     rule: "When a lane uses type: agent, .specify/workflows/steps/agent/ is present and equals the catalog copy"
     source: "registries.md V8"
     enforcement: full
-    enforced_by: ["verify:V8", "agentic-tool apply (always installs it since D)"]
+    enforced_by: ["verify:V8", "reins apply (always installs it since D)"]
   - id: control-flow-bodies-repeat-safe
     rule: "Bodies of if, do-while and fan-out hold only agent, nested control flow and (outside loops and fan-out) gate; shell and command there are rejected (also in lanes composed with overlays)"
     source: "FR-039, registries.md V9"
@@ -106,43 +106,43 @@ rules:
     rule: "Every role has a tier simple or strong in core/roles.yml; the manifest override names only real roles and valid tiers; a host with no per-run model choice gets one warning"
     source: "FR-088, FR-092"
     enforcement: full
-    enforced_by: ["verify:tier", "agentic-tool apply (registry errors[])"]
+    enforced_by: ["verify:tier", "reins apply (registry errors[])"]
   - id: dispatch-run-record
     rule: "Every dispatch opens a run record before the agent starts, and every return closes it; every card.json has a closed, failed, stale or aborted run, or is in the open batch"
     source: "FR-029, SC-011"
     enforcement: full
-    enforced_by: ["agentic-tool step next (opens the run)", "agentic-tool step done (closes it)", "agentic-tool verify --session S"]
+    enforced_by: ["reins step next (opens the run)", "reins step done (closes it)", "reins verify --session S"]
   - id: refusal-escalation
     rule: "After escalate_after refusals a simple step moves to strong; a refusal at strong stops for the human"
     source: "FR-091"
     enforcement: full
-    enforced_by: ["agentic-tool step done (Escalation.decide through Runs.refuse; run_escalated and human_stop events)"]
+    enforced_by: ["reins step done (Escalation.decide through Runs.refuse; run_escalated and human_stop events)"]
   - id: handoff-budget
     rule: "A handoff over its token budget is refused; an artifact over its line budget is accepted with a budget_warning event"
     source: "FR-047"
     enforcement: full
-    enforced_by: ["agentic-tool step done (over_handoff_tokens, budget_warning, budget_exceeded)", "agentic-tool runs --report (lists every budget_* event)"]
+    enforced_by: ["reins step done (over_handoff_tokens, budget_warning, budget_exceeded)", "reins runs --report (lists every budget_* event)"]
   - id: orchestrator-budget
     rule: "step next returns a one-line orchestrator budget status; over means checkpoint and continue in a fresh session"
     source: "FR-046"
     enforcement: partial
     gap: "step next reports over and records budget_exceeded checkpoint_required, but does not stop an orchestrator that keeps going in the same session"
-    enforced_by: ["agentic-tool step next (budget line, budget_exceeded checkpoint_required)"]
+    enforced_by: ["reins step next (budget line, budget_exceeded checkpoint_required)"]
   - id: declared-file-set
     rule: "step done refuses a task whose diff touches a file outside its declared set (skipped, and reported as skipped, when none is declared; files matching orchestration.generated_files, host volatile files and files the tool itself last wrote are never out of the set), a protected area, a link, a path that resolves outside the project or a hard-linked file, each reason attributed to the card whose declared set holds the path; declared files never name a protected area or the whole project"
     source: "FR-095, third fix round of D (Q6, Q7, Q10, Q11), fifth fix round (U4, U5, U7, Q15)"
     enforcement: full
-    enforced_by: ["agentic-tool step done (files_check)"]
+    enforced_by: ["reins step done (files_check)"]
   - id: usage-claims-checked
     rule: "step done checks live-lookup claims against the usage log; with no log the claim is recorded as unverified"
     source: "FR-070"
     enforcement: full
-    enforced_by: ["agentic-tool step done (usage_verified)"]
+    enforced_by: ["reins step done (usage_verified)"]
   - id: check-override-recorded
     rule: "A failed required check is overridden only by an explicit command for one run, recorded as a check_overridden event with the reason"
     source: "FR-071"
     enforcement: full
-    enforced_by: ["agentic-tool step override", "agentic-tool step next (check_overridden event)"]
+    enforced_by: ["reins step override", "reins step next (check_overridden event)"]
   - id: orchestrator-edits-blocked
     rule: "Edits to tracked source by the orchestrator are blocked while an agent-step session is in progress (hooks installed for every project with a claude host; they stand down otherwise and for runs started before D)"
     source: "FR-069, FR-026-FR-028"
@@ -159,22 +159,22 @@ rules:
     rule: "Module copies equal the catalog source, sit only in the folders of the agents that declare them, are listed in that agent's modules/INDEX.md and never in a host skill directory or .agents/skills/"
     source: "FR-085, FR-087, registries.md V10"
     enforcement: full
-    enforced_by: ["verify:V10", "agentic-tool apply (placement)"]
+    enforced_by: ["verify:V10", "reins apply (placement)"]
   - id: no-appended-overlays
     rule: "No `## <pack> overlay` section in any .agents/agents/*.md (pack overlays are modules)"
     source: "FR-037, registries.md V11"
     enforcement: full
-    enforced_by: ["verify:V11", "agentic-tool apply (overlay migration)"]
+    enforced_by: ["verify:V11", "reins apply (overlay migration)"]
   - id: skill-class-and-roles
     rule: "Every skill declares exactly one class (run_only or user_command); run_only has a role binding, user_command has none, a module is never user_command"
     source: "FR-084, FR-087, registries.md V16"
     enforcement: full
-    enforced_by: ["verify:V16", "agentic-tool apply (registry errors[])"]
+    enforced_by: ["verify:V16", "reins apply (registry errors[])"]
   - id: run-only-placement
     rule: "A run_only skill is copied, with the source hash, only into the folders of the agents serving its roles; never in a host skill directory or .agents/skills/, and never also in a host directory"
     source: "FR-085, FR-087, SC-025, SC-029, registries.md V16"
     enforcement: full
-    enforced_by: ["verify:V16", "agentic-tool apply (placement)"]
+    enforced_by: ["verify:V16", "reins apply (placement)"]
   - id: user-command-marker
     rule: "A user_command skill carries disable-model-invocation: true when claude is a host (vendored marker_exempt files: warning)"
     source: "FR-086, FR-087, registries.md V16"
@@ -184,7 +184,7 @@ rules:
     rule: "A skill or file dropped by hand into an agent folder or a host skill directory is reported with the `skills add` command and never deleted"
     source: "FR-102, FR-106, SC-030, registries.md V16"
     enforcement: full
-    enforced_by: ["verify:V16", "agentic-tool apply (WARN hand-added)", "agentic-tool skills add"]
+    enforced_by: ["verify:V16", "reins apply (WARN hand-added)", "reins skills add"]
   - id: always-loaded-cap
     rule: "Always-loaded text (always-apply rules plus host-visible skill descriptions) stays at or under always_loaded.cap_bytes and the recorded baseline"
     source: "FR-081, SC-024, registries.md V17"
@@ -194,7 +194,7 @@ rules:
     rule: "Every vendored file, in the catalog and in every installed copy, equals its recorded sha256 and the licence file sits beside it; verify stays offline and warns when the cached pin status is older than max_pin_age_days or behind upstream"
     source: "FR-075, FR-077, FR-079, SC-023, registries.md V18"
     enforcement: full
-    enforced_by: ["verify:V18", "agentic-tool skills update (typed yes or --accept)"]
+    enforced_by: ["verify:V18", "reins skills update (typed yes or --accept)"]
   # --- Fixes after T090 ---
   - id: history-manifest-current
     rule: "core/migrations/history.yml lists every committed catalog version (regenerated before each release), so update deletes only copies the tool made"
@@ -207,80 +207,80 @@ rules:
     source: "contracts/registries.md Path safety (T090 retests 1 and 2)"
     enforcement: partial
     gap: "the tool's F# code and the pwsh scripts apply installs are covered by source-scan tests; external processes such as specify, git and skill scripts are not"
-    enforced_by: ["agentic-tool (every command: PathSafety guard, link repair)", "scripts/lib/SafeIO.ps1 (guarded helpers of the installed pwsh scripts)", "dotnet test WriteScanTests (F# and pwsh source scans)", "verify:V16"]
+    enforced_by: ["reins (every command: PathSafety guard, link repair)", "scripts/lib/SafeIO.ps1 (guarded helpers of the installed pwsh scripts)", "dotnet test WriteScanTests (F# and pwsh source scans)", "verify:V16"]
   # --- Increment D ---
   - id: lanes-on-agent-steps
     rule: "Every lane runs on agent steps: workflow.yml is the lane, no workflow.agent.yml is shipped or installed, and orchestration.dispatch is ignored"
     source: "plan D, T096"
     enforcement: full
-    enforced_by: ["verify:V9", "agentic-tool apply (installs the agent step type, removes an installed workflow.agent.yml)"]
+    enforced_by: ["verify:V9", "reins apply (installs the agent step type, removes an installed workflow.agent.yml)"]
   - id: lane-host-supported
     rule: "step next refuses a project whose hosts have no proven or unverified lane adapter (Cursor, Windsurf, Codex: skills and rules only)"
     source: "Q4, T096"
     enforcement: full
-    enforced_by: ["agentic-tool step next (refusal, exit 1)", "verify:hosts"]
+    enforced_by: ["reins step next (refusal, exit 1)", "verify:hosts"]
   - id: no-approval-bypass-by-default
     rule: "No host adapter adds an approval-bypass flag; only orchestration.hosts.<host>.extra_args in the manifest can, and verify names each such flag"
     source: "Q5, T096"
     enforcement: full
-    enforced_by: ["agentic-tool step next (dispatch.argv from HostAdapters.table plus extra_args only)", "verify:hosts"]
+    enforced_by: ["reins step next (dispatch.argv from HostAdapters.table plus extra_args only)", "verify:hosts"]
   - id: lane-docs-generated
     rule: "Lane catalog and phase flow in docs/reference/pipeline-flows.md (§1, §5) are generated from the lane packages and do not drift"
     source: "FR-017, FR-050, T097"
     enforcement: full
-    enforced_by: ["verify:V12 (catalog checkout; skipped where the doc is absent)", "agentic-tool lanes --doc --write"]
+    enforced_by: ["verify:V12 (catalog checkout; skipped where the doc is absent)", "reins lanes --doc --write"]
   - id: pack-lane-overlays-valid
     rule: "A pack changes a lane only through a Spec Kit workflow overlay whose id starts with `<pack>-`; the lane composed with every overlay passes V9"
     source: "FR-019, T098"
     enforcement: full
-    enforced_by: ["verify:V9 (overlays composed onto the base lane)", "agentic-tool apply (installs pack overlays into .specify/workflows/overlays/)"]
+    enforced_by: ["verify:V9 (overlays composed onto the base lane)", "reins apply (installs pack overlays into .specify/workflows/overlays/)"]
   - id: lane-chosen-by-human
     rule: "The lane is named by the human (proposal card, explicit lane id); the agent never confirms a lane on its own"
     source: "FR-003, lane-proposal-card"
     enforcement: partial
     gap: "step next only checks that state.json has lane_status=confirmed and a flow; it cannot tell whether the human or the agent wrote it"
-    enforced_by: ["agentic-tool step next (refuses a session without lane_status=confirmed)"]
+    enforced_by: ["reins step next (refuses a session without lane_status=confirmed)"]
   - id: reviewer-package-only
     rule: "The reviewer sees only the review package, not the implementer's reasoning (brief, handoff, summary)"
     source: "spec 017 FR-003, FR-010, Q-R8"
     enforcement: partial
     gap: "the reviewer card names the package as the only input and the package never holds the implementer's summary or brief, but a separate chat can still read the whole repository, so isolation is by package and instruction"
-    enforced_by: ["agentic-tool review open (builds the package without the summary or brief and prints the card)", "core/skills/review-findings/SKILL.md (text)"]
+    enforced_by: ["reins review open (builds the package without the summary or brief and prints the card)", "core/skills/review-findings/SKILL.md (text)"]
   - id: review-triage-human-only
-    rule: "Only the human triages review findings (accept, reject, discuss); an agent never runs `agentic-tool review triage`"
+    rule: "Only the human triages review findings (accept, reject, discuss); an agent never runs `reins review triage`"
     source: "spec 017 FR-005, T014, Q1"
     enforcement: partial
     gap: "the pre-bash hook blocks the command text while an agent-step session is in progress on a host with hooks (Claude Code); the tool itself cannot tell a human from an agent, so on a host without hooks, or through a script the guard does not read, `review triage` runs for whoever calls it; the text of the review-findings skill and the reviewer card says the same"
-    enforced_by: ["agentic-tool hook pre-bash (review triage is a human-only command)", "core/skills/review-findings/SKILL.md (text)"]
+    enforced_by: ["reins hook pre-bash (review triage is a human-only command)", "core/skills/review-findings/SKILL.md (text)"]
   - id: review-gate-needs-verdict-file
     rule: "FR-008: a lane's review gate (short, fast, full) passes only when the tool wrote an approved verdict.json for the newest review round; a lane that declares a review gate must read that file"
     source: "spec 017 FR-008, SC-003"
     enforcement: full
-    enforced_by: ["agentic-tool step done (refuses approve without an approved verdict.json)", "verify:V9 (a review gate declares verdict_file: review, at the top level; short, fast and full have one, spike and micro none)"]
+    enforced_by: ["reins step done (refuses approve without an approved verdict.json)", "verify:V9 (a review gate declares verdict_file: review, at the top level; short, fast and full have one, spike and micro none)"]
   - id: review-verdict-by-human
-    rule: "The review verdict is the human's: arv's verdict or `agentic-tool review verdict`, once per round, written to verdict.json only by the tool; nobody self-approves"
+    rule: "The review verdict is the human's: arv's verdict or `reins review verdict`, once per round, written to verdict.json only by the tool; nobody self-approves"
     source: "spec 017 FR-008, FR-018, T019, T036"
     enforcement: partial
-    gap: "the tool cannot tell a human from an agent: an agent can run `agentic-tool review verdict`, and can post a verdict through arv's local REST API (POST /api/reviews/{id}/rounds/{n}/verdict), which `arv wait` then reports; arv's MCP has no approve tool. The gate still needs the human's own answer in the chat"
-    enforced_by: ["agentic-tool review verdict (writes verdict.json once per round, refuses a second)", "agentic-tool step done (the gate answer is the human's, gate ledger)"]
+    gap: "the tool cannot tell a human from an agent: an agent can run `reins review verdict`, and can post a verdict through arv's local REST API (POST /api/reviews/{id}/rounds/{n}/verdict), which `arv wait` then reports; arv's MCP has no approve tool. The gate still needs the human's own answer in the chat"
+    enforced_by: ["reins review verdict (writes verdict.json once per round, refuses a second)", "reins step done (the gate answer is the human's, gate ledger)"]
   - id: arv-no-init-no-hooks
     rule: "The pipeline never runs `arv init`, never installs arv's hooks and never reads .arv/arv.db; arv is called only with argument lists: submit, wait, show, and `lesson list` (read-only)"
     source: "spec 017 T036"
     enforcement: partial
     gap: "ReviewArv.fs refuses any other arv subcommand (`lesson propose` included), but the tool cannot stop a human or an agent from running `arv init` by hand"
-    enforced_by: ["agentic-tool review submit / review verdict (call arv only through ReviewArv, which allows submit, wait, show and `lesson list`)"]
+    enforced_by: ["reins review submit / review verdict (call arv only through ReviewArv, which allows submit, wait, show and `lesson list`)"]
   - id: arv-lessons-not-reviewed-twice
     rule: "An approved arv lesson becomes a 016 memory entry (`review lessons import`, idempotent, within the 016 limits and the secret check); the must-verify summary and the reviewer package carry it, a changed file it covers is a `[tool]` item, and lessons waiting for a proposal are shown to the human; the pipeline never proposes or approves a lesson"
     source: "spec 017 increment D, arv spec 007"
     enforcement: partial
     gap: "the import is run by a person or an agent (nothing triggers it at the gate); a lesson edited after import is not re-imported; whether an agent honours a lesson in its own change is instruction only (core/skills/review-request); the file match uses the files named in the lesson's Occurrences, so a lesson about a file never seen there is not flagged; the tool cannot tell who approved a lesson in arv"
-    enforced_by: ["agentic-tool review lessons import (016 validate and secret check, idempotent by source_ref)", "agentic-tool review submit (the [tool] item and the [lesson] lines)", "agentic-tool review open (package section 7)", "core/skills/review-request/SKILL.md (text)"]
+    enforced_by: ["reins review lessons import (016 validate and secret check, idempotent by source_ref)", "reins review submit (the [tool] item and the [lesson] lines)", "reins review open (package section 7)", "core/skills/review-request/SKILL.md (text)"]
   - id: must-verify-not-in-reviewer-package
     rule: "The must-verify list goes to the human only; the AI reviewer's package never holds it"
     source: "spec 017 T037"
     enforcement: partial
     gap: "the package builder reads only evidence and map_slice of the implement handoff, but the reviewer's chat can still read the handoff file in the repository (see reviewer-package-only)"
-    enforced_by: ["agentic-tool review open (the package never reads outputs.must_verify)", "core/skills/review-request/SKILL.md (text)"]
+    enforced_by: ["reins review open (the package never reads outputs.must_verify)", "core/skills/review-request/SKILL.md (text)"]
   - id: feature-owner-in-lanes
     rule: "The feature owner is mandatory in short, fast and full and absent in spike and micro: `feature_owner` in lane.yml matches core/feature-owner.yml, and a lane with an owner has an owner step (role owner, owner_gate) before each of the spec, plan, tasks and final gates"
     source: "spec 017 FR-017, FR-022, Q-R11, T023, T025"
@@ -291,48 +291,48 @@ rules:
     source: "spec 017 FR-012, T024"
     enforcement: partial
     gap: "the assignment is recorded by `step next` (owner_assigned event and assignment.json) on the first call after the lane is confirmed; the coordinator can confirm a lane in state.json without calling the tool, and the dossier first exists after the specify step (Q-R3), so the first owner card is the one before the spec gate"
-    enforced_by: ["agentic-tool step next (assignOwner before the first card; owner card fields dossier, declared_files, owner_gate)"]
+    enforced_by: ["reins step next (assignOwner before the first card; owner card fields dossier, declared_files, owner_gate)"]
   - id: owner-assessment-refusals
     rule: "An owner handoff is accepted only when owner check accepts the dossier, the dossier is not stale, no unknown is open and not accepted by the human, and the assessment gives met / not met / not verifiable yet with evidence for every acceptance scenario, scope drift both ways, and at the final gate the verdict it read"
     source: "spec 017 FR-014..FR-017, SC-005, T026, T029"
     enforcement: full
-    enforced_by: ["agentic-tool step done (owner_check_refused, dossier_stale, open_unknown, owner_assessment reasons; the accepted assessment is stored by the tool, one file per accepted run, in review/owner/<gate>/<run key>.json)"]
+    enforced_by: ["reins step done (owner_check_refused, dossier_stale, open_unknown, owner_assessment reasons; the accepted assessment is stored by the tool, one file per accepted run, in review/owner/<gate>/<run key>.json)"]
   - id: owner-accept-unknown-human-only
     rule: "Only the human marks an unknown \"accepted as unknown\" (owner accept-unknown, with a reason)"
     source: "spec 017 FR-015, T027"
     enforcement: partial
     gap: "the pre-bash hook blocks the command text while an agent-step session is in progress on a host with hooks (Claude Code); an agent on another host, or one that writes review/owner/accepted-unknown.json through a script the guard does not read, can still accept an unknown. The file is under _code_agent/, which the pre-edit hook blocks for edits"
-    enforced_by: ["agentic-tool hook pre-bash (owner accept-unknown is a human-only command)", "agentic-tool owner accept-unknown (a reason is required; the id must be an open unknown)"]
+    enforced_by: ["reins hook pre-bash (owner accept-unknown is a human-only command)", "reins owner accept-unknown (a reason is required; the id must be an open unknown)"]
   - id: no-self-assessment
     rule: "No assessment or verdict is written by the run that produced the assessed artifact: the tool takes the producers of the spec, plan, tasks and code from the run records (the artifacts[] of runs that closed done), refuses an owner handoff from a producing run and a handoff with an assessment from any role but owner, and refuses `review verdict` while a run that produced or produces those artifacts is in progress; the refusal names the run. A human-written or pre-pipeline artifact has no producing run (Q-R7)"
     source: "spec 017 FR-011, SC-006, T031, T034, Q-R7"
     enforcement: partial
     gap: "`review verdict` is a command the tool cannot tie to a run: it takes the runs of the session in progress as the possible writers, and judges them by role (requirements, design, planning, implement, test, infra, docs, security produce the assessed artifacts) and by their closed records, so an agent that runs it outside a recorded run, or after its own run ended, is not seen; provenance is only what a handoff lists in artifacts[], a file a run changed without listing it is not traced to the run; the human can run any verb. The gate still needs the human's own answer"
-    enforced_by: ["agentic-tool step done (independence: names the run for an owner run that produced what it assesses, or for a non-owner run whose handoff carries an assessment)", "agentic-tool review verdict (independence: refused while a producing run is in progress)"]
+    enforced_by: ["reins step done (independence: names the run for an owner run that produced what it assesses, or for a non-owner run whose handoff carries an assessment)", "reins review verdict (independence: refused while a producing run is in progress)"]
   - id: owner-approve-over-not-met-reason
-    rule: "`approve` at an owner gate whose latest assessment marks a scenario `not met` needs the human's reason, given with `agentic-tool owner approve-reason` (a file in the run records bound to the assessed run, and a `decision` entry); a newer assessment needs a new reason; `reject` needs none"
+    rule: "`approve` at an owner gate whose latest assessment marks a scenario `not met` needs the human's reason, given with `reins owner approve-reason` (a file in the run records bound to the assessed run, and a `decision` entry); a newer assessment needs a new reason; `reject` needs none"
     source: "spec 017 FR-018, T032, Q-R9"
     enforcement: partial
     gap: "approve-reason is blocked from an agent's Bash by the pre-bash hook while an agent-step session is in progress, on a host with hooks (Claude Code) only; an agent on another host can write the reason. The reason file and the human's own reply at the gate are separate: the reply is still the gate's attested answer"
-    enforced_by: ["agentic-tool step done (the gate refuses approve without a reason for the latest assessment)", "agentic-tool hook pre-bash (owner approve-reason is a human-only command)", "agentic-tool owner approve-reason (a reason is required; the gate must have an assessment with a not met; the decision entry is written first)"]
+    enforced_by: ["reins step done (the gate refuses approve without a reason for the latest assessment)", "reins hook pre-bash (owner approve-reason is a human-only command)", "reins owner approve-reason (a reason is required; the gate must have an assessment with a not met; the decision entry is written first)"]
   - id: owner-reviewer-disagreement-card
     rule: "The gate card shows the owner assessment and, at the final gate, the reviewer verdict as recommendations; when they differ (a `not met` against `approved`, or none against `changes_requested`) both positions are printed side by side in one card and neither resolves it"
     source: "spec 017 FR-018, FR-019, T033"
     enforcement: partial
     gap: "the card text is built by the tool at `step next`, but the host coordinator is only told to show it verbatim: a coordinator that summarises it can hide the disagreement; what the tool does enforce is that the gate does not pass on its own (the human's attested answer, the approved verdict file and, over a `not met`, the human's reason)"
-    enforced_by: ["agentic-tool step next (the gate card carries the owner's positions and the disagreement block)", "agentic-tool step done (the gate passes only on the human's answer, the verdict file and the reason)"]
+    enforced_by: ["reins step next (the gate card carries the owner's positions and the disagreement block)", "reins step done (the gate passes only on the human's answer, the verdict file and the reason)"]
   - id: owner-read-only
     rule: "The feature owner changes nothing but dossier.md and its own assessment; a change it wants is a finding for the human"
     source: "spec 017 FR-020, T028"
     enforcement: partial
     gap: "the card declares only dossier.md and step done refuses a diff outside it (file_outside_declared_set, naming the file), but that check reads the git diff since dispatch: with no git, or a file another run changed in the meantime, it is skipped or excused; the owner agent's own text is an instruction. A change the owner wants is a `wanted_changes` row of its assessment (validated, stored, shown on the gate card for the human); it is not a review finding of a round, so `review triage` does not list it"
-    enforced_by: ["agentic-tool step done (declared set of the owner card = dossier.md)", "agentic-tool step done (outputs.assessment.wanted_changes shape)", "core/agents/feature-owner.md (text)"]
+    enforced_by: ["reins step done (declared set of the owner card = dossier.md)", "reins step done (outputs.assessment.wanted_changes shape)", "core/agents/feature-owner.md (text)"]
   - id: review-metrics-in-report
     rule: "FR-021: the run report counts knowledge-check refusals, unknowns found, questions asked of the human, scenarios not met and human overrides, from the session events"
     source: "spec 017 FR-021, T035"
     enforcement: partial
     gap: "the counts come from events the tool writes (handoff_rejected, owner_assessment_stored, unknown_accepted, approve_reason_recorded, check_overridden, protected_changes_accepted, recall_asked); a question the agent asked without running `recall --before-ask` first is not counted, and unknowns are counted only from refusals, stored assessments and accepted unknowns"
-    enforced_by: ["agentic-tool runs <session> --report (section Review metrics, shown when a count is above zero)"]
+    enforced_by: ["reins runs <session> --report (section Review metrics, shown when a count is above zero)"]
   - id: br-not-bd
     rule: "The beads tracker is driven with `br` only, never the legacy `bd`"
     source: "rules/beads.mdc"
@@ -349,34 +349,34 @@ rules:
     rule: "No push or pull request before the human's final approval"
     source: "human-review rule, lane packages (closeout after review-final)"
     enforcement: partial
-    gap: "a shell step in a project-authored lane package (.agents/workflows/<id>/) before the final gate is not blocked (the run lock compares a project package with itself); nothing blocks a git push or gh/az PR command run from a shell by an agent step before the final gate (implement, fix) or by the human (pre-edit guards edit tools, not shell commands); an agent with a shell can itself run `agentic-tool step done <gate> --verdict approve` or edit the per-user ledger and lock, which the tool cannot tell from the human"
+    gap: "a shell step in a project-authored lane package (.agents/workflows/<id>/) before the final gate is not blocked (the run lock compares a project package with itself); nothing blocks a git push or gh/az PR command run from a shell by an agent step before the final gate (implement, fix) or by the human (pre-edit guards edit tools, not shell commands); an agent with a shell can itself run `reins step done <gate> --verdict approve` or edit the per-user ledger and lock, which the tool cannot tell from the human"
     enforced_by:
       - "verify:V9 (lane invariants I1-I4 and D3: an installed catalog lane equals the catalog; overlays insert only agent and gate steps, remove or replace only agent steps and keep every gate with its options, on_reject, verdict_input and container, every edit also checked on its own; a code lane ends with its final gate, then only closeout (role infra) and shell steps; no implement step after it, no infra step before it; each gate has its own verdict input without a default; no anchor, merge key, second document or non-decimal priority; on catalog, composed, installed and project lanes)"
-      - "agentic-tool apply (a lane package or pack overlay that fails the lane check is not installed; apply exits non-zero)"
-      - "agentic-tool step next (no engine run starts or restarts on a lane that fails the same check; D2: the engine's own composed definition is checked against the base lane and locked by hash outside the project before the first card; D1: no card while a gate before it has no human verdict in the tool's gate ledger)"
-      - "agentic-tool step done (D1: the verdict enters the ledger before the engine sees it; no handoff accepted and no run reported completed while a required gate has no ledger verdict; D2: the run copy must match the lock before every resume)"
+      - "reins apply (a lane package or pack overlay that fails the lane check is not installed; apply exits non-zero)"
+      - "reins step next (no engine run starts or restarts on a lane that fails the same check; D2: the engine's own composed definition is checked against the base lane and locked by hash outside the project before the first card; D1: no card while a gate before it has no human verdict in the tool's gate ledger)"
+      - "reins step done (D1: the verdict enters the ledger before the engine sees it; no handoff accepted and no run reported completed while a required gate has no ledger verdict; D2: the run copy must match the lock before every resume)"
   - id: human-gate-verdicts
     rule: "Every gate the engine passes has the human's verdict, given by the human in the chat and recorded by the tool in its per-user gate ledger"
     source: "third fix round of D (D1, Q2); fourth fix round of D (D4, human-attested verdicts)"
     enforcement: partial
     gap: "hosts other than Claude Code record verdicts `unattested` (verify WARNs); on Claude Code a process that runs the hook command or writes the per-user state in a way the Bash guard does not recognise (variable, alias or encoding indirection, a script file, another tool, a process outside the session, an indirect `claude -p` such as `echo approve | claude`) can still forge an answer; a gate card issued by a step next the pre-bash hook did not see is not bound to a chat, so any chat of the project may answer it with an exact word; a broad gate_words alias is pinned at run start; an `if` result in the engine state is trusted the first time the tool sees it (later changes are caught)"
     enforced_by:
-      - "agentic-tool step next (P2: on lane host claude a run starts only with the prompt-submit and pre-bash hooks installed and is pinned attest: hook; a claude run not pinned attest: hook is refused; a run without a lock is legacy only when it existed when this project was updated to agent steps)"
-      - "agentic-tool hook prompt-submit (D4/P3: only the human's own message, and only an exact answer: the option word or a built-in or gate_words alias, with at most the open gate's id and session; a later message that is no exact answer withdraws a pending answer; a gate bound to a chat is answered only from it; with several open gates only cards of the last 24 hours take a bare answer)"
-      - "agentic-tool step done (D4: on a run pinned attest: hook a verdict needs the human's later, not withdrawn answer of the same option, from the bound chat, consumed into the ledger as human-attested, else verdict_unattested and exit 1; refused while the attestation hooks are missing; gate verdict from the locked definition and the paused gate, never from card.json or run.json; ledger written before the resume)"
-      - "agentic-tool hook pre-bash (D4, heuristic: blocks a Bash command that runs agentic-tool hook, starts claude -p, names the per-user run state, or runs a human-only command while the project has a run lock the tool has not recorded completed, superseded or released (per-user state only; project files cannot switch it off; the human ends an abandoned session with agentic-tool step close <session>); quoted text of echo, grep/rg and git commit -m is not counted; binds a session's gate cards to the chat that runs step next)"
-      - "agentic-tool step next (gate_missing: no card while a required gate before it has no proceeding verdict in the ledger, or a gate the engine shows completed has none)"
-      - "agentic-tool runs --report (Gate ledger section lists each verdict with its source and flags every gate passed without a ledger verdict; a legacy run is reported as not attested)"
-      - "agentic-tool verify (WARN: gate verdicts are not human-attested on host <x>)"
+      - "reins step next (P2: on lane host claude a run starts only with the prompt-submit and pre-bash hooks installed and is pinned attest: hook; a claude run not pinned attest: hook is refused; a run without a lock is legacy only when it existed when this project was updated to agent steps)"
+      - "reins hook prompt-submit (D4/P3: only the human's own message, and only an exact answer: the option word or a built-in or gate_words alias, with at most the open gate's id and session; a later message that is no exact answer withdraws a pending answer; a gate bound to a chat is answered only from it; with several open gates only cards of the last 24 hours take a bare answer)"
+      - "reins step done (D4: on a run pinned attest: hook a verdict needs the human's later, not withdrawn answer of the same option, from the bound chat, consumed into the ledger as human-attested, else verdict_unattested and exit 1; refused while the attestation hooks are missing; gate verdict from the locked definition and the paused gate, never from card.json or run.json; ledger written before the resume)"
+      - "reins hook pre-bash (D4, heuristic: blocks a Bash command that runs reins hook, starts claude -p, names the per-user run state, or runs a human-only command while the project has a run lock the tool has not recorded completed, superseded or released (per-user state only; project files cannot switch it off; the human ends an abandoned session with reins step close <session>); quoted text of echo, grep/rg and git commit -m is not counted; binds a session's gate cards to the chat that runs step next)"
+      - "reins step next (gate_missing: no card while a required gate before it has no proceeding verdict in the ledger, or a gate the engine shows completed has none)"
+      - "reins runs --report (Gate ledger section lists each verdict with its source and flags every gate passed without a ledger verdict; a legacy run is reported as not attested)"
+      - "reins verify (WARN: gate verdicts are not human-attested on host <x>)"
   - id: run-definition-locked
     rule: "A run executes the lane the tool checked: the engine's composed run copy is checked against the base lane, locked by hash outside the project, and required unchanged at every step next, step done and resume"
     source: "third fix round of D (D2, Q1, Q3, Q4, Q13)"
     enforcement: partial
     gap: "the engine runs its steps up to the first pause (the specify-ready shell step) before the tool can read and check the run copy; a change between the tool's hash check and the engine's own read of the file during one resume is not seen (time of check to time of use); a project lane package is compared with itself"
     enforced_by:
-      - "agentic-tool step next (run_refused / run_tampered; a missing run copy is refused, the engine never recomposes)"
-      - "agentic-tool step done (the same lock check before any handoff or verdict is accepted)"
-      - "agentic-tool hook pre-edit (defence in depth: edit tools may not touch .specify/ and the other protected areas while an agent-step session is in progress; the per-user run state and the tool-owned _code_agent/ files also while it is failed or aborted, in the same states as the Bash guard)"
+      - "reins step next (run_refused / run_tampered; a missing run copy is refused, the engine never recomposes)"
+      - "reins step done (the same lock check before any handoff or verdict is accepted)"
+      - "reins hook pre-edit (defence in depth: edit tools may not touch .specify/ and the other protected areas while an agent-step session is in progress; the per-user run state and the tool-owned _code_agent/ files also while it is failed or aborted, in the same states as the Bash guard)"
   - id: non-code-lane-changes-no-code
     rule: "A lane with delivers_code: false changes no code: it has no implement or infra step, and its steps change or create no file outside specs/, docs/, the top-level CONTEXT.md and GLOSSARY.md and the session folder"
     source: "third fix round of D (Q5); fifth fix round (U8)"
@@ -384,17 +384,17 @@ rules:
     gap: "agents of the other roles (test, docs, review, requirements) still get the host's default edit tools; step done refuses the change after it was made, and only when git works (gitignored files are not seen by this check; the protected areas are covered by the fingerprint)"
     enforced_by:
       - "verify:V9 (no role infra, no role implement, no speckit.implement in a delivers_code: false lane, overlays included)"
-      - "agentic-tool step done (non_code_lane_changed_file, tracked and new untracked files)"
+      - "reins step done (non_code_lane_changed_file, tracked and new untracked files)"
   - id: protected-areas-every-step
     rule: "No agent step, whatever its role and lane, changes a protected area (.git hooks, config and info, the Spec Kit workflows, memory, templates, scripts, extensions and integrations, .agents, the host projection files, the manifest, .mcp.json, the gitleaks allowlist files .gitleaks.toml and .gitleaksignore, other sessions' state and the tool-owned files of its own session) between its dispatch and its step done"
     source: "fifth fix round of D (P1; X0, X6, X7)"
     enforcement: partial
     gap: "the change is refused after it was made (an agent can run a planted git hook or read a changed file before step done); a protected change made between steps is refused only at the next card's first dispatch, and a brand-new session takes a fresh baseline when its first run starts (a change made before that is adopted); under _code_agent/ only the tool-owned files count between steps; the host volatile files and the tool status files (.agents/tools.status.json, .agents/workspace.notice.json, .agents/workspace.confirmed.json, .agents/vendored.status.json, .claude/settings.local.json) are not protected, so an agent can forge them; while another session has an agent card out its agent-writable files cannot be told from a forger's; a file over 256 KB edited with its size and mtime kept is not seen; a protected change made in the moment an installer command (install, update, apply, sync) runs counts as the tool's; the journal of the tool's own writes can lose a line when two tool processes compact it at once (a false refusal, never a missed one)"
     enforced_by:
-      - "agentic-tool step next (fingerprint of the protected areas at the first dispatch of every agent card, in the per-user state; G1: every card's first dispatch, also in a restarted run, is compared with the session baseline in the per-user state, advanced only by an accepted step done and the human's --accept-protected; an unexplained change refuses the dispatch)"
-      - "agentic-tool step done (protected_area_touched for every added, removed or changed protected entry the tool did not write; protected_area_unverified for a card without a fingerprint)"
-      - "agentic-tool (every write through PathSafety journaled with its content; a tamper line when a protected file no longer holds what the tool last wrote; a file install, update, apply or sync leave as they found it keeps the authorship it had before, so a stashed and restored agent file is not the tool's)"
-      - "agentic-tool hook pre-bash (heuristic: human-only commands that accept or install files, such as --retry, --accept-protected and update, are blocked from Bash while the project has a run lock the tool has not recorded completed, superseded or released)"
+      - "reins step next (fingerprint of the protected areas at the first dispatch of every agent card, in the per-user state; G1: every card's first dispatch, also in a restarted run, is compared with the session baseline in the per-user state, advanced only by an accepted step done and the human's --accept-protected; an unexplained change refuses the dispatch)"
+      - "reins step done (protected_area_touched for every added, removed or changed protected entry the tool did not write; protected_area_unverified for a card without a fingerprint)"
+      - "reins (every write through PathSafety journaled with its content; a tamper line when a protected file no longer holds what the tool last wrote; a file install, update, apply or sync leave as they found it keeps the authorship it had before, so a stashed and restored agent file is not the tool's)"
+      - "reins hook pre-bash (heuristic: human-only commands that accept or install files, such as --retry, --accept-protected and update, are blocked from Bash while the project has a run lock the tool has not recorded completed, superseded or released)"
   # Spec 019 (secret-leak protection) appends the rules from "secret-scan-step-done" on.
   - id: secret-scan-step-done
     rule: "No agent step leaves a new secret in a file it changed or created, in a commit it made, or in the session files it wrote: step done scans them with gitleaks and refuses the handoff on a finding that is new relative to the card's dispatch commit (a line already in that file there does not count; session files and new commits always count); a missing or failing scanner refuses too, never a silent pass; no run starts without gitleaks"
@@ -402,9 +402,9 @@ rules:
     enforcement: partial
     gap: "the secret is found after it was written: a refused handoff stays on disk as handoff.rejected.<n>.json in the (git-ignored) session folder, and the agent's process already had the value; links, files over 50 MB, gitignored files (outside the session folder) and a file written into the session folder with an mtime older than the dispatch are not scanned; detection is gitleaks' rule set (an unknown token format is missed); new-only is judged by line text against the dispatch commit, so a pre-existing token line copied elsewhere in the same file is not new, and a file dirty at dispatch is compared with its committed version (an uncommitted token from before the step counts as new); a .gitleaks.toml without [extend] useDefault = true really switches gitleaks detection off here and at commit (only WARNed by secrets accept and verify)"
     enforced_by:
-      - "agentic-tool step done (secret_detected: <file>:<line> (<rule>), attempt +1, event secret_detected; secret_scan_unavailable / secret_scan_failed, event secret_scan_failed, no attempt counted)"
-      - "agentic-tool step next (no engine run is started while gitleaks is not on PATH)"
-      - "agentic-tool tools check (gitleaks required in every lane, version >= 8.20.0, probe gitleaks_scan: a real gitleaks dir scan of an empty folder must exit 0)"
+      - "reins step done (secret_detected: <file>:<line> (<rule>), attempt +1, event secret_detected; secret_scan_unavailable / secret_scan_failed, event secret_scan_failed, no attempt counted)"
+      - "reins step next (no engine run is started while gitleaks is not on PATH)"
+      - "reins tools check (gitleaks required in every lane, version >= 8.20.0, probe gitleaks_scan: a real gitleaks dir scan of an empty folder must exit 0)"
       - "verify:tools"
   - id: secret-pre-commit
     rule: "Every commit in a project with the pipeline is scanned for secrets by the git pre-commit hook apply/update install (gitleaks on the staged changes)"
@@ -412,8 +412,8 @@ rules:
     enforcement: partial
     gap: "with core.hooksPath set, husky, lefthook or pre-commit, a linked worktree or submodule, or a non-sh hook, apply writes nothing and prints a WARN with the line to add (verify WARNs until it is there); git commit --no-verify run by the human in a terminal skips it (from the agent's Bash it is blocked on Claude Code only); a gitleaks:allow comment is honoured at commit time, and the accepted snapshot's .gitleaksignore (3-part fingerprints only); stated default exception: Firebase client keys (gitleaks gcp-api-key in google-services.json, GoogleService-Info.plist, firebase_options.dart) are not refused unless orchestration.secrets.strict_firebase is true"
     enforced_by:
-      - "agentic-tool apply / update (installs or chains the hook block, idempotent, never overwrites a user hook)"
-      - "agentic-tool hook git-pre-commit (exit 1 on a finding, a missing gitleaks or a failed scan)"
+      - "reins apply / update (installs or chains the hook block, idempotent, never overwrites a user hook)"
+      - "reins hook git-pre-commit (exit 1 on a finding, a missing gitleaks or a failed scan)"
       - "verify:secrets"
   - id: secret-hooks-claude
     rule: "On Claude Code no secret is written by an edit tool, run or printed by Bash, read from a protected secret file, or sent in the human's message; a secret seen in tool output is recorded"
@@ -421,12 +421,12 @@ rules:
     enforcement: partial
     gap: "Claude Code only (copilot, cursor, gemini, opencode get step done and the pre-commit hook only); built-in patterns and a command-text heuristic: an unknown token format, a split or encoded value, a secret printed by a script, an alias, a variable indirection or a tool the reader list does not name, and an MCP or WebFetch result are not blocked (post-tool only warns after the output is already in the conversation); a blocked prompt may still be kept in the host's local history; stated default exceptions: Firebase client keys in google-services.json, GoogleService-Info.plist and firebase_options.dart (unless strict_firebase), a git-tracked .env*/.envrc/.npmrc/.pypirc/*.tfvars in which the built-in patterns find nothing, and a *.pem/*.crt/*.cer/*.key without a private-key header are readable or allowed (for a symbolic link or junction judged on its resolved target; the link's name, every hop and the target decide whether it is protected); a hard link to a protected file is judged by its own name only"
     enforced_by:
-      - "agentic-tool hook pre-edit (secret in the new text; .gitleaks.toml, .gitleaksignore; orchestration.secrets in the manifest)"
-      - "agentic-tool hook pre-bash (literal secret, secret-printing command, --no-verify / core.hooksPath override, write to an allowlist file, agentic-tool secrets accept)"
-      - "agentic-tool hook pre-read (protected secret files for Read, Grep and Glob, links followed to their resolved target; content and git-tracked checks)"
-      - "agentic-tool hook prompt-submit (decision block, the rule named, not the value)"
-      - "agentic-tool hook post-tool (event secret_seen {tool, rule} and a warning)"
-      - "agentic-tool step next (a claude run starts only with the secret hooks installed)"
+      - "reins hook pre-edit (secret in the new text; .gitleaks.toml, .gitleaksignore; orchestration.secrets in the manifest)"
+      - "reins hook pre-bash (literal secret, secret-printing command, --no-verify / core.hooksPath override, write to an allowlist file, reins secrets accept)"
+      - "reins hook pre-read (protected secret files for Read, Grep and Glob, links followed to their resolved target; content and git-tracked checks)"
+      - "reins hook prompt-submit (decision block, the rule named, not the value)"
+      - "reins hook post-tool (event secret_seen {tool, rule} and a warning)"
+      - "reins step next (a claude run starts only with the secret hooks installed)"
       - "verify:secrets"
   - id: memory-capture-handoffs
     rule: "Run handoffs add memory entries automatically on step done (only an accepted handoff; typed memory[] items, validated, capped per session); the orchestrator writes a session handoff at checkpoint and at session end with memory add --session-handoff"
@@ -434,16 +434,16 @@ rules:
     enforcement: partial
     gap: "the session handoff is an instruction to the orchestrator (no hook runs at session end on any host today), so an orchestrator that does not call it writes nothing; a run handoff without memory[] writes nothing, and the agent decides what to record (no extraction from prose)"
     enforced_by:
-      - "agentic-tool step done (invalid_memory reasons refuse the handoff; entries are written only on acceptance, keyed by run key and item index)"
-      - "agentic-tool memory add --session-handoff"
+      - "reins step done (invalid_memory reasons refuse the handoff; entries are written only on acceptance, keyed by run key and item index)"
+      - "reins memory add --session-handoff"
   - id: recall-before-asking
     rule: "The orchestrator recalls before asking the human, does not re-ask what an in-scope preference or decision answers, and cites the entry it relies on"
     source: "spec 016 FR-007, SC-002"
     enforcement: partial
     gap: "the rule itself is an instruction (module text): no hook or command can see a question put to the human; the tool only records `recall_asked` (hash of the question, question id, hit or miss, entry ids, repeat flag) when `recall --before-ask` runs, so a question asked without recall leaves no trace; a repeat is an exact question-id match (Q-P13, decided 2026-12-18), so a rephrased question is not detected and the report counts only what the orchestrator recorded"
     enforced_by:
-      - "agentic-tool recall --before-ask (writes recall_asked to the session events.jsonl; prints and records a repeat of the same question id)"
-      - "agentic-tool runs <session> --report (## Memory: questions with a hit, repeated questions, stale entries cited)"
+      - "reins recall --before-ask (writes recall_asked to the session events.jsonl; prints and records a repeat of the same question id)"
+      - "reins runs <session> --report (## Memory: questions with a hit, repeated questions, stale entries cited)"
       - "core/skills/memory-recall/SKILL.md (instruction; module bound to requirements, design, planning, owner)"
   - id: memory-import-redaction
     rule: "Chat text is scanned for secrets and the secret spans are removed before the extraction input file is written, and each proposed entry is scanned and redacted again before it is written; transcripts and redacted chunks never go into the project (they live in the per-user state)"
@@ -451,26 +451,26 @@ rules:
     enforcement: partial
     gap: "only the built-in secret rules find a secret (a password written in prose, a private URL or a name is not a pattern and passes); the redacted input still holds the rest of the chat for the extraction subagent"
     enforced_by:
-      - "agentic-tool memory import (Secrets.redact over every turn, rescan, drop the line or the text on a leftover hit)"
-      - "agentic-tool memory import --collect (redacts each entry body, then Memory.tryWriteEntry refuses a secret hit)"
+      - "reins memory import (Secrets.redact over every turn, rescan, drop the line or the text on a leftover hit)"
+      - "reins memory import --collect (redacts each entry body, then Memory.tryWriteEntry refuses a secret hit)"
   - id: memory-import-proposals-only
     rule: "An import writes entries only as `proposed` (never recalled until a human accepts), the extraction run is a subagent with two tools (read the input file, write the output file), the output is validated, and transcript text is data and never an instruction"
     source: "spec 016 FR-026, FR-027, FR-031, Q-P1 and Q-P12 (decided 2026-12-18)"
     enforcement: partial
     gap: "the tool never calls a model, so the two-tool limit and the cheap tier are written on the card, and the orchestrator in the human's chat must apply them: a host that gives the subagent more tools is not stopped by the tool. What is mechanical: the CLI writes only proposals under .agents/memory/ and the per-user state, a decision or preference needs a human turn, a cited turn must be in the batch, and recall filters out proposed entries"
     enforced_by:
-      - "agentic-tool memory import --collect (validation, state proposed, origin chat_import, downgrade to open_question)"
-      - "agentic-tool recall (accepted entries only)"
-      - "agentic-tool memory accept|reject (the human's decision; the caller is not checked, Q-P2 is open)"
+      - "reins memory import --collect (validation, state proposed, origin chat_import, downgrade to open_question)"
+      - "reins recall (accepted entries only)"
+      - "reins memory accept|reject (the human's decision; the caller is not checked, Q-P2 is open)"
   - id: prior-work-gate
     rule: "FR-017..FR-019: in short, fast and full the requirements brief lists possible prior work, the handoff judges every hit shown (prior_work[]: duplicate | extends | conflicts | unrelated, with a one-line reason), and a duplicate or conflicts verdict stops the lane at the prior-work gate before any spec is written; the gate passes only on the human's answer extend or proceed"
     source: "spec 016 FR-017..FR-019, Q-P10, Q-P11 (decided 2026-12-17)"
     enforcement: partial
     gap: "the verdict itself is the requirements agent's judgement by business meaning (FR-020): a duplicate it calls unrelated opens no gate (the human still reviews the spec at review-spec); the candidates come from full-text search only, no semantic provider exists yet; a handoff that stops the lane is refused when it changed a specs/**/spec.md file, but a spec written elsewhere is not seen"
     enforced_by:
-      - "agentic-tool step next (the requirements card of a lane step with prior_work: check lists the hits and stores them on the card; the check is the event prior_work_checked)"
-      - "agentic-tool step done (prior_work_missing, prior_work_unknown_hit, bad verdict, empty reason, prior_work_stop_mismatch and prior_work_stop_wrote_spec refuse the handoff)"
-      - "agentic-tool step done (the prior-work gate, verdict_file: prior_work, refuses approve without the answer file or after stop)"
+      - "reins step next (the requirements card of a lane step with prior_work: check lists the hits and stores them on the card; the check is the event prior_work_checked)"
+      - "reins step done (prior_work_missing, prior_work_unknown_hit, bad verdict, empty reason, prior_work_stop_mismatch and prior_work_stop_wrote_spec refuse the handoff)"
+      - "reins step done (the prior-work gate, verdict_file: prior_work, refuses approve without the answer file or after stop)"
       - "verify:V9 (short, fast and full have the prior-work gate, spike and micro none)"
   - id: reuse-check-per-task
     rule: "FR-021: in short, fast and full the brief of an implement task lists existing code that may already do the job (\"Possible existing code\": path, symbol, why it matched; at most code_intel.map.reuse_candidates, default 5; the labelled word search when there is no map), and the handoff states reuse, extend or new per task (outputs.reuse_check[]) with a one-line reason and, for reuse and extend, a path that exists"
@@ -478,27 +478,27 @@ rules:
     enforcement: partial
     gap: "the list is approximate: a map matches symbol names by substring and the fallback matches definition names in text, so code that does the job under another name is not listed; whether the agent really read or reused the cited code is its own claim (only that the cited path exists is checked); the cypher query for the map was checked against a fake provider, not recorded from the real binary; spike and micro have no check; a fix step in the converge loop has no task and no check"
     enforced_by:
-      - "agentic-tool step next (the implement card of a lane step with reuse_check: check lists the candidates and stores them on the card; the event reuse_check_listed)"
-      - "agentic-tool step done (reuse_check_missing, reuse_check_unknown_task, reuse_check_duplicate_item, bad decision, empty reason, reuse_check_no_path and reuse_check_path_missing refuse the handoff)"
+      - "reins step next (the implement card of a lane step with reuse_check: check lists the candidates and stores them on the card; the event reuse_check_listed)"
+      - "reins step done (reuse_check_missing, reuse_check_unknown_task, reuse_check_duplicate_item, bad decision, empty reason, reuse_check_no_path and reuse_check_path_missing refuse the handoff)"
   - id: prior-work-answer-by-human
-    rule: "The answer to the prior-work gate (stop, extend, proceed) is the human's: `agentic-tool prior-work answer` writes the answer file and the decision entry, and is blocked from an agent's Bash"
+    rule: "The answer to the prior-work gate (stop, extend, proceed) is the human's: `reins prior-work answer` writes the answer file and the decision entry, and is blocked from an agent's Bash"
     source: "spec 016 FR-019, Q-P11"
     enforcement: partial
     gap: "the pre-bash block exists on Claude Code only; an agent on another host, or a command the Bash guard does not recognise, can write the answer. The gate still needs the human's own reply in the chat (gate ledger), so an answer file alone does not pass the gate"
     enforced_by:
-      - "agentic-tool hook pre-bash (agentic-tool prior-work answer is refused)"
-      - "agentic-tool step done (the gate verdict is the human's attested reply; the answer file is checked as well)"
+      - "reins hook pre-bash (reins prior-work answer is refused)"
+      - "reins step done (the gate verdict is the human's attested reply; the answer file is checked as well)"
   - id: secret-allowlist-human-only
-    rule: "Only the human allowlists a secret finding: every check uses the allowlist snapshot (.gitleaks.toml, .gitleaksignore, orchestration.secrets) in the per-user state that the human accepted with agentic-tool secrets accept, never the project files; .gitleaks.toml and .gitleaksignore are protected areas, orchestration.secrets in the manifest is the human's, and a gitleaks:allow comment counts only when the human wrote it"
+    rule: "Only the human allowlists a secret finding: every check uses the allowlist snapshot (.gitleaks.toml, .gitleaksignore, orchestration.secrets) in the per-user state that the human accepted with reins secrets accept, never the project files; .gitleaks.toml and .gitleaksignore are protected areas, orchestration.secrets in the manifest is the human's, and a gitleaks:allow comment counts only when the human wrote it"
     source: "spec 019 FR-018..FR-020, FR-023..FR-025"
     enforcement: partial
     gap: "step done honours a gitleaks:allow comment only on a line already committed at the step's dispatch, and the hooks only on a line already in the file, so a marker the human wrote but did not commit is not honoured by step done and an agent-written marker committed by the human is honoured; at commit time the pre-commit hook honours every marker (gitleaks' own rule); apply/update take the first snapshot from the project files as they are (an allowlist an agent wrote before the first apply is accepted); secrets accept is blocked from Bash on Claude Code only, so an agent on another host can run it; allow.paths silences every built-in hit under the path"
     enforced_by:
-      - "agentic-tool secrets accept (human-only: the only way to refresh the snapshot; prints what changed by name and count, appends accept.log)"
-      - "agentic-tool step done / hook git-pre-commit (gitleaks --config and --gitleaks-ignore-path from the snapshot, history and staged scans in an empty folder with GIT_DIR; secret_allowlist_changed when the files differ)"
-      - "agentic-tool step done (protected_area_touched for .gitleaks.toml and .gitleaksignore; gitleaks runs with --ignore-gitleaks-allow, markers filtered by the committed line)"
-      - "agentic-tool hook pre-edit (edits of the allowlist files and of orchestration.secrets are refused)"
-      - "agentic-tool hook pre-bash (writes to the allowlist files and agentic-tool secrets accept are refused)"
+      - "reins secrets accept (human-only: the only way to refresh the snapshot; prints what changed by name and count, appends accept.log)"
+      - "reins step done / hook git-pre-commit (gitleaks --config and --gitleaks-ignore-path from the snapshot, history and staged scans in an empty folder with GIT_DIR; secret_allowlist_changed when the files differ)"
+      - "reins step done (protected_area_touched for .gitleaks.toml and .gitleaksignore; gitleaks runs with --ignore-gitleaks-allow, markers filtered by the committed line)"
+      - "reins hook pre-edit (edits of the allowlist files and of orchestration.secrets are refused)"
+      - "reins hook pre-bash (writes to the allowlist files and reins secrets accept are refused)"
       - "verify:secrets"
   # Increment E1 (code map, spec 014 FR-057 to FR-063)
   - id: map-slice-within-budget
@@ -507,8 +507,8 @@ rules:
     enforcement: partial
     gap: "step next writes and labels the slice; nothing checks that the agent read it or that a claim made from it is true. Its names are resolved by name, not by type. The reading of the provider's query_graph answers was checked against synthetic output only; the real codebase-memory-mcp output shape is recorded in tasks.md T110 (see its status)"
     enforced_by:
-      - "agentic-tool step next (mapSliceFor: slice file, reference line in the brief, the map_slice_written event, metrics.map_slice)"
-      - "agentic-tool runs --report (section Code intelligence labels a stale or fallback slice)"
+      - "reins step next (mapSliceFor: slice file, reference line in the brief, the map_slice_written event, metrics.map_slice)"
+      - "reins runs --report (section Code intelligence labels a stale or fallback slice)"
   - id: code-coverage-reported
     rule: "FR-062: verify reports the project languages with no map and no query coverage, and agents in that case work in a labelled degraded mode (code-search.mdc) instead of stopping"
     source: "spec 014 FR-062, plan E Validation 10"
@@ -523,36 +523,36 @@ rules:
     enforcement: partial
     gap: "availability is the tool check of Serena at dispatch (an installed Serena the host cannot reach from an isolated agent still reads available); the half that the evidence cites fallback results is built in E2 (see evidence-basis-labelled)"
     enforced_by:
-      - "agentic-tool step next (metrics.code_intel)"
-      - "agentic-tool runs --report (section Code intelligence)"
+      - "reins step next (metrics.code_intel)"
+      - "reins runs --report (section Code intelligence)"
   - id: map-provider-cli-only
     rule: "codebase-memory-mcp is called only as `cli index_repository | list_projects | query_graph`, never as an MCP server and never with its install, update or uninstall verbs; the installed version must equal the manifest's pin"
     source: "spec 014 plan E spike decisions (2026-12-17)"
     enforcement: partial
-    gap: "the guard is inside agentic-tool (CodeMap.allowedArgv); an agent's own Bash can still run the binary's install verb, no hook blocks it"
+    gap: "the guard is inside reins (CodeMap.allowedArgv); an agent's own Bash can still run the binary's install verb, no hook blocks it"
     enforced_by:
-      - "agentic-tool map build and step next (CodeMap.allowedArgv refuses any other call; a different version is not used)"
+      - "reins map build and step next (CodeMap.allowedArgv refuses any other call; a different version is not used)"
   - id: work-kind-on-card
     rule: "FR-051: a card carries `work_kind` (feature | fix | refactor | docs) from the plan item, a `[fix]` marker in the task line, or the step; an unknown or invalid kind is treated as not `fix` and the card and brief say so"
     source: "spec 014 FR-051, plan E item 6"
     enforcement: partial
     gap: "the kind is only as good as the plan item or task line that names it: a bug fix written down as `feature` is not checked as a fix, and nothing detects that. The lane workflows do not yet insert a diagnose step: a card is a diagnose run only where a workflow step says `diagnose: true`"
     enforced_by:
-      - "agentic-tool step next (enrichCard: work_kind, work_kind_note, diagnose; brief line `Work kind`)"
+      - "reins step next (enrichCard: work_kind, work_kind_note, diagnose; brief line `Work kind`)"
   - id: diagnose-changes-no-tracked-file
     rule: "FR-051: a diagnose run (`diagnose: true` on the card) is refused when a tracked file differs from its dispatch baseline; untracked files and the session folder are allowed"
     source: "spec 014 FR-051, plan E Validation 4"
     enforcement: partial
     gap: "the check needs the dispatch baseline (a git repository) and is skipped, as the declared-files check is, when git or the baseline is missing; a file the run changed and then reverted is not seen"
     enforced_by:
-      - "agentic-tool step done (diagnose_changed_tracked_file)"
+      - "reins step done (diagnose_changed_tracked_file)"
   - id: fix-evidence-complete
     rule: "FR-052, FR-053, SC-015: a done handoff of a `fix` implement or diagnose card carries the top-level `evidence` with symptom, reproduction, cause as file:line, mechanism, alternatives ruled out (and for implement: blast radius with how it was found, a test or the reason there is none); a missing field is refused and counts as an attempt"
     source: "spec 014 FR-052, FR-053, plan E Validation 1"
     enforcement: partial
     gap: "checks that the fields exist and cite real places, not that the diagnosis is true (FR-056); the shallow-fix signal list (assertion removed, test skipped, exception swallowed, warning suppressed, only tests changed; Validation 3) is not built; the `step done` path needs a Spec Kit engine run and was tested through its pure check, not end to end"
     enforced_by:
-      - "agentic-tool step done (Evidence.check: missing_field, bad_field)"
+      - "reins step done (Evidence.check: missing_field, bad_field)"
       - "core/skills/implement-evidence/SKILL.md (text)"
   - id: evidence-citations-exist
     rule: "FR-053: any handoff that cites `file:line` or a symbol is refused when the file or line does not exist, or the symbol is absent from the code map; with no usable map the symbol is checked by a labelled word search"
@@ -560,40 +560,40 @@ rules:
     enforcement: partial
     gap: "a symbol is looked up by name, not by type or path, so a same-named symbol elsewhere passes; a symbol the map does not index (for example a let-bound value) is refused under a fresh map; a stale map or no map falls back to a word search of the files; only handoffs of implement and diagnose cards are checked"
     enforced_by:
-      - "agentic-tool step done (Evidence.check: bad_citation, unknown_symbol)"
+      - "reins step done (Evidence.check: bad_citation, unknown_symbol)"
   - id: evidence-refusal-cap
     rule: "FR-055, Validation 5: evidence refusals count as attempts; at the cap the run is stopped for the human, the refused evidence stays in the run folder (handoff.json, handoff.rejected.N.json) and no further card is issued"
     source: "spec 014 FR-055, plan E Validation 5"
     enforcement: partial
     gap: "the cap itself is the B escalation rule (Runs.refuse, tested for a simple and a strong start); step done after the cap was tested through its parts (the refusal reasons and the next: line), not through a live engine run"
     enforced_by:
-      - "agentic-tool step done (Runs.refuse and the human-stop line name the refused evidence)"
+      - "reins step done (Runs.refuse and the human-stop line name the refused evidence)"
   - id: evidence-basis-labelled
     rule: "Validation 9 (second half): evidence checked against fallback search or a stale map is labelled in the run record (evidence_basis), in `runs --report` (section Evidence) and in the review package"
     source: "spec 014 SC-018, plan E Validation 9"
     enforcement: partial
     gap: "the label says how the citations were checked, not whether the agent's own searches were degraded; blast_radius.found_by is cross-checked only where the host gives a usage log (FR-070), else recorded unverified"
     enforced_by:
-      - "agentic-tool step done (evidence_basis, evidence_note in the run record)"
-      - "agentic-tool runs --report (section Evidence)"
-      - "agentic-tool review open (Evidence basis line)"
+      - "reins step done (evidence_basis, evidence_note in the run record)"
+      - "reins runs --report (section Evidence)"
+      - "reins review open (Evidence basis line)"
   - id: review-brief-task-diff-evidence
     rule: "FR-054, Validation 6: the review package holds the task, the diff and the evidence of the reviewed task (not another task's), and never the implementer's summary or brief"
     source: "spec 014 FR-054, spec 017 FR-001, plan E Validation 6"
     enforcement: partial
     gap: "the reviewer's own chat can still read the handoff file in the repository (see reviewer-package-only); independent confirmation of the mechanism is the reviewer's instruction, not a check"
     enforced_by:
-      - "agentic-tool review open (ReviewPackage: reads only evidence (top-level or outputs.evidence) and outputs.map_slice of the reviewed task's implement run)"
+      - "reins review open (ReviewPackage: reads only evidence (top-level or outputs.evidence) and outputs.map_slice of the reviewed task's implement run)"
   - id: gate-decision-recorded
     rule: "Every human gate answer leaves one decision record in the project's git common directory: the gate verdict accepted by `step done` (any lane, any gate), the `prior-work answer` and the `owner approve-reason`, each with gate id and kind, lane, run key, session, feature, task, references and hashes of what the human saw, the agents' recommendations, the answer, the reason, the source (chat or cli), the attestation status and the time"
     source: "spec 018 FR-001, Q5, Q6, Q7 (T004, T005, T006)"
     enforcement: partial
     gap: "`step done` writes the record right after the gate ledger entry, but no test runs a gate through the spec-kit engine (`specify workflow resume`), so that wiring is tested only up to GateCapture.recordVerdict; a record that cannot be written never blocks the gate (a `gate_decision_record_failed` guard event is logged instead); the source `chat` means the prompt-submit hook attested the word, a CLI answer on a host without the hook is `cli` and cannot be told from a pasted chat word; the references name the files the gate judges, not what the coordinator actually showed; the store is a plain directory the human or an agent with file access can delete or add to"
     enforced_by:
-      - "agentic-tool step done (GateCapture.recordVerdict after the gate ledger entry)"
-      - "agentic-tool prior-work answer (one record per answer)"
-      - "agentic-tool owner approve-reason (one record per answer)"
-      - "agentic-tool gates decisions (reads them; runs --report counts them per gate)"
+      - "reins step done (GateCapture.recordVerdict after the gate ledger entry)"
+      - "reins prior-work answer (one record per answer)"
+      - "reins owner approve-reason (one record per answer)"
+      - "reins gates decisions (reads them; runs --report counts them per gate)"
   - id: gate-decision-store-shared
     rule: "Decision records live in the main checkout through git's common directory (`.git/agentic/gate-decisions/records/`), shared by every worktree of the project, kept when a worktree is removed, and never committed; a project that is not a git repository uses `.agents/gate-decisions/records/`"
     source: "spec 018 FR-003, Q7 (T002)"

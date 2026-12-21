@@ -44,21 +44,21 @@ flowchart LR
 - **FR-007**: The predictor is independent in the sense of 017 FR-011: it is not a run that produced any artifact the gate judges. Its brief holds the gate's inputs and a recall of the owner's past decisions at the same gate kind (FR-004), never the implementer's summary.
 - **FR-008**: The prediction is sealed: the tool stores it and its hash, and the gate card does not show it. It is revealed next to the human's answer only after the decision record exists, so it cannot anchor the human.
 - **FR-009**: After each decision the tool compares prediction and answer and stores the result in the decision record (`agree` \| `disagree` \| `no_prediction`).
-- **FR-010**: `agentic-tool gates agreement [--lane L] [--gate G] [--last N]` (proposed) prints agreement per gate kind and lane: decisions, agreement rate, disagreements by direction (agent approve and human reject is reported apart from the reverse), and the most recent disagreements with the human's reason. The 016 G and 017 G metrics include these counts.
+- **FR-010**: `reins gates agreement [--lane L] [--gate G] [--last N]` (proposed) prints agreement per gate kind and lane: decisions, agreement rate, disagreements by direction (agent approve and human reject is reported apart from the reverse), and the most recent disagreements with the human's reason. The 016 G and 017 G metrics include these counts.
 - **FR-011**: A gate kind runs in shadow when its lane data says so (`gates.<kind>.mode: shadow`); `human` (no prediction) stays the default until the owner changes it. No lane ids in code.
 
 ## Stage 3: Automation gate by gate
 
-- **FR-012**: A gate kind may be set to `auto` for a lane only by a human-only verb (`agentic-tool gates automate <lane> <gate>`, proposed), refused for an agent run the same way `review verdict` is. The tool refuses it unless the evidence thresholds are met (FR-013).
+- **FR-012**: A gate kind may be set to `auto` for a lane only by a human-only verb (`reins gates automate <lane> <gate>`, proposed), refused for an agent run the same way `review verdict` is. The tool refuses it unless the evidence thresholds are met (FR-013).
 - **FR-013**: Thresholds are catalog data, not code: a minimum number of shadow decisions for that gate kind and lane, a minimum agreement rate over the last N, and no `agent approve, human reject` disagreement among the last K. The values are owner decisions (open question).
 - **FR-014**: In `auto` mode the tool passes the gate by itself only on a `high` confidence `approve` prediction and only when no recommendation is against it (no `not met` scenario, no open `blocker` or `major` finding, no `duplicate` or `conflicts` prior work). Every other case goes to the human as before. An auto pass writes a decision record with source `auto`.
 - **FR-015**: Some gates never become `auto` regardless of evidence (the list is an owner decision; proposed: the final review gate of 017 FR-008 and any gate touching protected files or secrets).
 - **FR-016**: Auto decisions are audited: a share of them (catalog data) is queued for the human to confirm after the fact. A human overrule of an auto decision writes a disagreement record and sets that gate kind of that lane back to `shadow` at once.
-- **FR-017**: `agentic-tool gates manual <lane> <gate>` (human-only) sets a gate back to `shadow` or `human` at any time.
+- **FR-017**: `reins gates manual <lane> <gate>` (human-only) sets a gate back to `shadow` or `human` at any time.
 
 ## Later: dashboard for all projects
 
-Planned as its own session, with no spec yet (owner, 2026-12-17): a new interface for the 007 dashboard (`agentic-tool dashboard`) built with React, Vite and Tailwind, the same stack as `arv`'s web UI, across all registered projects. Its requirements, including what it shows from this spec, are written when that work starts.
+Planned as its own session, with no spec yet (owner, 2026-12-17): a new interface for the 007 dashboard (`reins dashboard`) built with React, Vite and Tailwind, the same stack as `arv`'s web UI, across all registered projects. Its requirements, including what it shows from this spec, are written when that work starts.
 
 ## Success criteria
 

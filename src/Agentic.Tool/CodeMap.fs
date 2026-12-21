@@ -410,7 +410,7 @@ let build (project: string) (cfg: Config) (p: Provider) : Result<Stamp, string> 
             if Directory.Exists store then
                 if underStateMaps store then Registry.deleteUserStateTree store else PathSafety.SafeDir.Delete(store, true)
             // the folder exists before the provider starts (it is created by this marker, through the guarded writer)
-            writeStoreFile store (Path.Combine(store, "map-store.txt")) "map store of agentic-tool (spec 014 E1); `agentic-tool map build` rewrites it\n"
+            writeStoreFile store (Path.Combine(store, "map-store.txt")) "map store of reins (spec 014 E1); `reins map build` rewrites it\n"
             let head = headCommit project |> Option.defaultValue "unknown"
             let dirty = isDirty project
             match p.Run [ "cli"; "--quiet"; "index_repository"; "--repo-path"; project ] 600_000 with
@@ -454,11 +454,11 @@ let statusLines (project: string) (cfg: Config) : string list =
     match status project cfg with
     | NoProvider why ->
         [ $"map: no provider ({why}); implement cards get the labelled fallback slice (provider: fallback)"
-          "install: see `agentic-tool tools check` (codebase-memory-mcp: download the pinned release, check its checksum; never its install verb)" ]
+          "install: see `reins tools check` (codebase-memory-mcp: download the pinned release, check its checksum; never its install verb)" ]
     | NotBuilt ->
         [ $"map provider: {providerName} {cfg.Version}"
           $"map store: {shown (storeDir project cfg)}"
-          "map: not built (run `agentic-tool map build`)" ]
+          "map: not built (run `reins map build`)" ]
     | Built(s, head, stale) ->
         let dirtyNote = if s.Dirty then " (working tree had uncommitted changes)" else ""
         let headText = defaultArg head "unknown"
@@ -466,9 +466,9 @@ let statusLines (project: string) (cfg: Config) : string list =
           $"map store: {shown (storeDir project cfg)}"
           $"map commit: {s.Commit}{dirtyNote}"
           $"head commit: {headText}"
-          (if stale then "stale: the map was built at another commit; `agentic-tool map build` or rebuild: on_head_change" else "fresh: map commit equals HEAD") ]
+          (if stale then "stale: the map was built at another commit; `reins map build` or rebuild: on_head_change" else "fresh: map commit equals HEAD") ]
 
-/// `agentic-tool map build|status [--target DIR]` (the caller resolves the project). Exit 0 with no provider.
+/// `reins map build|status [--target DIR]` (the caller resolves the project). Exit 0 with no provider.
 let runCli (project: string) (out: TextWriter) (err: TextWriter) (args: string list) : int =
     let cfg, problems = readConfigChecked project
     for pr in problems do err.WriteLine $"WARN {pr}"
@@ -490,7 +490,7 @@ let runCli (project: string) (out: TextWriter) (err: TextWriter) (args: string l
                 err.WriteLine $"ERROR map build: {e}"
                 1
     | _ ->
-        err.WriteLine "usage: agentic-tool map build | status [--target DIR]"
+        err.WriteLine "usage: reins map build | status [--target DIR]"
         2
 
 // ---------------------------------------------------------------------------
@@ -816,7 +816,7 @@ let sliceFor (project: string) (title: string) (declared: string list) (named: s
                 | Some s -> Some s // manual: labelled stale below
                 | None -> None
             match stamp with
-            | None -> fallback (defaultArg failure "no map built (run `agentic-tool map build`)")
+            | None -> fallback (defaultArg failure "no map built (run `reins map build`)")
             | Some s ->
                 let stale = not (fresh s)
                 let seedFiles = declared |> List.filter queryable
@@ -976,7 +976,7 @@ let reuseCandidates (project: string) (task: string) (max: int) : CandidateSet =
             | Error why -> ofFallback (Some why)
             | Ok p ->
                 match readStamp (storeDir project cfg) with
-                | None -> ofFallback (Some "no map built (run `agentic-tool map build`)")
+                | None -> ofFallback (Some "no map built (run `reins map build`)")
                 | Some s ->
                     match symbolsNamed p s.ProjectName terms with
                     | Error e -> ofFallback (Some e)
@@ -1068,7 +1068,7 @@ let lookupSymbol (project: string) (cfg: Config) (cited: string) : SymbolLookup 
     else
         match status project cfg with
         | NoProvider why -> NoMap why
-        | NotBuilt -> NoMap "the map is not built (run: agentic-tool map build)"
+        | NotBuilt -> NoMap "the map is not built (run: reins map build)"
         | Built(stamp, _, stale) ->
             match resolveProvider project cfg with
             | Error why -> NoMap why

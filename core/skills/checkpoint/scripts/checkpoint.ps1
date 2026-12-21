@@ -1,4 +1,4 @@
-# Checkpoint helper — delegates to agentic-tool (pwsh).
+# Checkpoint helper — delegates to reins (pwsh).
 # No automatic variable ($home, $host, $args, $input, ...) is assigned or used as a parameter name: $HOME is
 # read-only and assigning it fails every call.
 param([Parameter(ValueFromRemainingArguments = $true)][string[]]$CheckpointArgs)
@@ -24,8 +24,8 @@ if (Test-Path $lib) {
     exit $code
 }
 
-if (Get-Command agentic-tool -ErrorAction SilentlyContinue) {
-    & agentic-tool checkpoint @CheckpointArgs
+if (Get-Command reins -ErrorAction SilentlyContinue) {
+    & reins checkpoint @CheckpointArgs
     exit $LASTEXITCODE
 }
 
@@ -36,5 +36,5 @@ if (Test-Path $proj) {
     exit $LASTEXITCODE
 }
 
-Write-Error 'agentic-tool not found (PATH, AI_PIPELINE_HOME, or .agents/pipeline.home).'
+Write-Error 'reins not found (PATH, AI_PIPELINE_HOME, or .agents/pipeline.home).'
 exit 1

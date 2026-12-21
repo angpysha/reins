@@ -401,7 +401,7 @@ let countsBetweenSteps (rel: string) : bool =
 /// The refusal of a card's first dispatch after an unexplained protected change between steps.
 let betweenStepsText (session: string) (changes: (string * string) list) : string =
     let shown = changes |> List.map (fun (p, what) -> $"{HandoffRules.oneLine p} ({what})")
-    $"""protected_area_touched: {String.Join(", ", shown)}: changed between steps (after the session's last accepted step or the human's last acceptance, and before this card's dispatch; no step accepted it, and a restart does not); no card is issued. No step may change a protected file: undo the change (git checkout, or delete what was added; a file the tool installs is restored when the human runs agentic-tool update in a terminal); if the human made it on purpose, the human runs in a terminal: agentic-tool step next {session} --accept-protected"""
+    $"""protected_area_touched: {String.Join(", ", shown)}: changed between steps (after the session's last accepted step or the human's last acceptance, and before this card's dispatch; no step accepted it, and a restart does not); no card is issued. No step may change a protected file: undo the change (git checkout, or delete what was added; a file the tool installs is restored when the human runs reins update in a terminal); if the human made it on purpose, the human runs in a terminal: reins step next {session} --accept-protected"""
 
 // ---------------------------------------------------------------------------
 // The journal of the tool's own writes
@@ -645,11 +645,11 @@ let reasonText (path: string) (what: string) (siblings: string list) : string =
     let shared =
         if siblings.IsEmpty then ""
         else $"""; cards {String.Join(", ", siblings)} were out at the same time and no card declares it, so each of them is refused until it is undone"""
-    $"protected_area_touched: {HandoffRules.oneLine path} ({what} after this card was dispatched; no step may change a protected file: undo the change (git checkout, or delete what was added; a file the tool installs is restored when the human runs agentic-tool update in a terminal){shared})"
+    $"protected_area_touched: {HandoffRules.oneLine path} ({what} after this card was dispatched; no step may change a protected file: undo the change (git checkout, or delete what was added; a file the tool installs is restored when the human runs reins update in a terminal){shared})"
 
 /// The reason when a card has no print (dispatched by an older build): the card is issued again with one.
 let unverifiedText =
-    "protected_area_unverified: this card has no protected-area fingerprint (it was dispatched by an older agentic-tool); it is issued again with one: run agentic-tool step next and dispatch it again"
+    "protected_area_unverified: this card has no protected-area fingerprint (it was dispatched by an older reins); it is issued again with one: run reins step next and dispatch it again"
 
 /// G1 (pure over the baseline, the walk now, the contexts and the journal): the unexplained protected changes since
 /// the session baseline (`violations` with the between-steps scope of `_code_agent/`).

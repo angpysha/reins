@@ -348,7 +348,7 @@ let ``D3 Q14 remedies name the file that fixes the problem`` () =
     let fast = laneOf "fast"
     Assert.Contains("is your overlay: edit or delete it", Verify.installedRemedy fast [ ".specify/workflows/overlays/pipeline-fast/x.yml" ] ".specify/workflows/overlays/pipeline-fast/x.yml: priority")
     Assert.Contains("caused by the lane's overlay(s)", Verify.installedRemedy fast [ ".specify/workflows/overlays/pipeline-fast/x.yml" ] "step 'x' runs after the final gate")
-    Assert.Equal("run agentic-tool update to reinstall the lane", Verify.installedRemedy fast [] "installed lane fast differs")
+    Assert.Equal("run reins update to reinstall the lane", Verify.installedRemedy fast [] "installed lane fast differs")
     let proj = { fast with Layer = Lanes.Project; SourceDir = "/p/.agents/workflows/pipeline-fast" }
     Assert.Equal(".agents/workflows/pipeline-fast/workflow.yml", Verify.laneSourceShown proj)
     Assert.Contains("edit or delete .agents/workflows/pipeline-fast/workflow.yml", Verify.laneSourceRemedy proj)

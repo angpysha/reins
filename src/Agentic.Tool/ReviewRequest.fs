@@ -142,7 +142,7 @@ let summary (project: string) (session: string) (lane: string) (r: ReviewStore.R
         let settled = ReviewLessons.approved project r.Feature
         if not settled.IsEmpty then
             line ""
-            line "Approved lessons already settle these points; they are not asked again (agentic-tool recall shows them):"
+            line "Approved lessons already settle these points; they are not asked again (reins recall shows them):"
             for l in settled do
                 line $"[lesson] {ReviewLessons.titleOf l} (entry:{Memory.id l})"
         Ok(sb.ToString().TrimEnd('\n'))
@@ -162,16 +162,16 @@ let gateTextWith (arv: ReviewArv.Arv option) (project: string) (session: string)
     let lane = laneOfWorkflow workflowId
     let how =
         if arvInstalled then
-            $"arv is installed: agentic-tool review submit {session} opens the review in arv (the summary below is its message); when you are done there, agentic-tool review verdict {session} --arv records your verdict. Without arv: agentic-tool review verdict {session} approved|changes_requested."
+            $"arv is installed: reins review submit {session} opens the review in arv (the summary below is its message); when you are done there, reins review verdict {session} --arv records your verdict. Without arv: reins review verdict {session} approved|changes_requested."
         else
-            $"arv is not installed: read the summary below, then agentic-tool review verdict {session} approved|changes_requested."
+            $"arv is not installed: read the summary below, then reins review verdict {session} approved|changes_requested."
     let lessons () =
         match arv with
         | Some a when arvInstalled -> (match ReviewArv.show a with Some sh -> lessonsBlock sh.Lessons | None -> "")
         | _ -> ""
     match ReviewStore.latestVerdict project session with
     | None ->
-        $"REVIEW GATE: no review round for session {session} yet and no verdict file, so approve is refused. Run: agentic-tool review open {session} (in lane short this only records the round; no AI reviewer is started). Then {how}"
+        $"REVIEW GATE: no review round for session {session} yet and no verdict file, so approve is refused. Run: reins review open {session} (in lane short this only records the round; no AI reviewer is started). Then {how}"
     | Some(r, None) ->
         let head =
             $"REVIEW GATE: round {r.Round} has no verdict file, so approve is refused. {how}"
@@ -180,7 +180,7 @@ let gateTextWith (arv: ReviewArv.Arv option) (project: string) (session: string)
     | Some(r, Some v) when v.Verdict = "approved" ->
         $"REVIEW GATE: round {r.Round} verdict approved (source {v.Source}, {v.At}). Reply approve to pass the gate, or reject to abort the run." + lessons ()
     | Some(r, Some v) ->
-        $"REVIEW GATE: round {r.Round} verdict changes_requested (source {v.Source}, {v.At}); approve is refused. Have the changes made and commit them, run agentic-tool review open {session} (the package then holds only the later commits), and record a new verdict; or reply reject to abort the run."
+        $"REVIEW GATE: round {r.Round} verdict changes_requested (source {v.Source}, {v.At}); approve is refused. Have the changes made and commit them, run reins review open {session} (the package then holds only the later commits), and record a new verdict; or reply reject to abort the run."
 
 /// The gate card text with the real arv (when installed) asked for the lessons to propose. Same signature as before.
 let gateText (project: string) (session: string) (workflowId: string) (arvInstalled: bool) : string =

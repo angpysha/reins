@@ -49,9 +49,9 @@ let ``hooks are planned for every project with a claude host, never for copilot 
         "Edit|Write"
     let specs = Apply.hookSpecsFor [ "cursor"; "claude" ] matcher
     Assert.Equal(6, specs.Length)
-    Assert.Contains(specs, fun (e, m, c) -> e = "PreToolUse" && m = Some "Bash" && c = "agentic-tool hook pre-bash")
-    Assert.Contains(specs, fun (e, m, c) -> e = "PreToolUse" && m = Some "Read|Grep|Glob" && c = "agentic-tool hook pre-read")
-    Assert.Contains(specs, fun (e, m, c) -> e = "PostToolUse" && m = Some "Edit|Write" && c = "agentic-tool hook post-tool")
+    Assert.Contains(specs, fun (e, m, c) -> e = "PreToolUse" && m = Some "Bash" && c = "reins hook pre-bash")
+    Assert.Contains(specs, fun (e, m, c) -> e = "PreToolUse" && m = Some "Read|Grep|Glob" && c = "reins hook pre-read")
+    Assert.Contains(specs, fun (e, m, c) -> e = "PostToolUse" && m = Some "Edit|Write" && c = "reins hook post-tool")
     Assert.Empty(Apply.hookSpecsFor [ "copilot" ] matcher)
     Assert.Empty(Apply.hookSpecsFor [ "cursor" ] matcher)
     Assert.Equal(1, calls.Value) // tools.yml is read only when hooks are installed
@@ -383,6 +383,6 @@ let ``the next line of a headless host says to run the argv without a shell`` ()
     let line = nextLineOn "copilot" "s1" one
     Assert.Contains("run its dispatch.argv as an argument list (no shell)", line)
     Assert.Contains("adapter unverified", line)
-    Assert.Contains("agentic-tool step done s1 test", line)
+    Assert.Contains("reins step done s1 test", line)
     Assert.Equal(nextLine "s1" one, nextLineOn "claude" "s1" one)
     Assert.Contains("to subagent tester", nextLine "s1" one)

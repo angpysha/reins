@@ -1,8 +1,8 @@
 module Agentic.Tool.Hooks
 
-// Host hook entry points (spec 014 FR-069, FR-073; T046): `agentic-tool hook <event>`.
+// Host hook entry points (spec 014 FR-069, FR-073; T046): `reins hook <event>`.
 //
-// Claude Code runs `agentic-tool hook <event>` with the hook JSON on stdin (fields checked against
+// Claude Code runs `reins hook <event>` with the hook JSON on stdin (fields checked against
 // https://code.claude.com/docs/en/hooks, 2026-11-23): common `session_id`, `cwd`, `hook_event_name`;
 // PreToolUse/PostToolUse `tool_name`, `tool_input` (`file_path` is absolute for Write/Edit), PostToolUse
 // `tool_response` (the error text as a string for a failed call); UserPromptSubmit `prompt`; SessionStart
@@ -212,16 +212,16 @@ let private commonPreEdit (i: PreEditInput) : Decision option =
     | Some rel when (guardedArea rel).IsSome ->
         Some(
             Block(
-                $"agentic-tool: edit of {rel} blocked: it is in the protected area {(guardedArea rel).Value} (tool, engine, git and host state) "
-                + "and an agent-step session is in progress; no agent edits it. A gate is answered only with agentic-tool step done <session> <gate> --verdict V."
+                $"reins: edit of {rel} blocked: it is in the protected area {(guardedArea rel).Value} (tool, engine, git and host state) "
+                + "and an agent-step session is in progress; no agent edits it. A gate is answered only with reins step done <session> <gate> --verdict V."
             )
         )
     | Some _ when not i.Tracked -> Some Allow
     | Some rel when i.NoticePending && not (rel.StartsWith("_code_agent/", StringComparison.OrdinalIgnoreCase) || rel.StartsWith(".agents/", StringComparison.OrdinalIgnoreCase)) ->
         Some(
             Block(
-                $"agentic-tool: edit of {rel} blocked: a wrong-workspace notice is pending. Ask the human whether this message "
-                + "is meant for this project; the human clears it with: agentic-tool workspace confirm --reason TEXT"
+                $"reins: edit of {rel} blocked: a wrong-workspace notice is pending. Ask the human whether this message "
+                + "is meant for this project; the human clears it with: reins workspace confirm --reason TEXT"
             )
         )
     | Some rel when exempt rel -> Some Allow
@@ -229,8 +229,8 @@ let private commonPreEdit (i: PreEditInput) : Decision option =
 
 let private orchestratorBlock (rel: string) =
     Block(
-        $"agentic-tool: edit of tracked source {rel} blocked: an agent-step session is in progress and the orchestrator "
-        + "does not edit code. Run `agentic-tool step next <session>` and dispatch the card to its subagent (FR-026–FR-028)."
+        $"reins: edit of tracked source {rel} blocked: an agent-step session is in progress and the orchestrator "
+        + "does not edit code. Run `reins step next <session>` and dispatch the card to its subagent (FR-026–FR-028)."
     )
 
 /// Claude Code (`agent_id` confirmed in the payload, decision 2): a subagent may edit; the main session may
@@ -255,23 +255,23 @@ let preEditDecisionWithoutAgentField (i: PreEditInput) (anyDispatched: bool) : D
 
 let private rx (p: string) = Text.RegularExpressions.Regex(p, Text.RegularExpressions.RegexOptions.IgnoreCase ||| Text.RegularExpressions.RegexOptions.CultureInvariant)
 
-/// `agentic-tool hook …`, a path ending in `/agentic-tool` or `\agentic-tool.exe`, quoted or not, anywhere in the command.
-/// Also `"hook"` / `'hook'`, and `$(command -v agentic-tool) hook` / the backtick form.
-let private hookCallRx = rx """(^|[\s;&|()`'"=])([^\s;&|()`'"]*[/\\])?agentic-tool(\.exe)?['"`)]*\s+['"]?hook['"]?(\s|$|[;&|)`])"""
+/// `reins hook …`, a path ending in `/reins` or `\reins.exe`, quoted or not, anywhere in the command.
+/// Also `"hook"` / `'hook'`, and `$(command -v reins) hook` / the backtick form.
+let private hookCallRx = rx """(^|[\s;&|()`'"=])([^\s;&|()`'"]*[/\\])?(?:agentic-tool|reins)(\.exe)?['"`)]*\s+['"]?hook['"]?(\s|$|[;&|)`])"""
 /// `dotnet … Agentic.Tool.dll hook` and `dotnet run --project …Agentic.Tool -- hook`.
 let private dllHookRx = rx """agentic\.tool(\.dll)?['"`)]*\s+(--\s+)?['"]?hook['"]?(\s|$|[;&|)`])"""
 /// A nested headless Claude Code session (`claude -p` / `--print`, also `npx @anthropic-ai/claude-code -p`): its prompt
 /// would reach our prompt-submit hook as if the human had typed it.
 let private claudePrintRx = rx """(^|[\s;&|()`'"=])([^\s;&|()`'"]*[/\\])?claude(-code)?(\.exe|\.cmd)?['"]?\s+([^;&|]*\s)?(-p|--print)(\s|=|$)"""
-/// X8: the argument-list form of a script (`['agentic-tool', 'hook', …]`).
-let private listHookRx = rx """agentic-tool(\.exe)?['"]\s*,\s*['"]hook['"]"""
+/// X8: the argument-list form of a script (`['reins', 'hook', …]`).
+let private listHookRx = rx """(?:agentic-tool|reins)(\.exe)?['"]\s*,\s*['"]hook['"]"""
 /// X8: the state directory through its variable or a glob over its name.
 let private stateVarRx = rx """([$%]\{?(env:)?AGENTIC_PIPELINE_HOME)|(\.agentic[-_a-z]*[*?\[])"""
 
 /// P1/P4: commands only the human runs while an agent-step session is in progress: they accept files agents wrote
 /// (`--retry` takes the baselines again) or write the installation (the tool's own writes count as the tool's).
 let private humanOnlyRx =
-    rx """(^|[\s;&|()`'"=])([^\s;&|()`'"]*[/\\])?agentic-tool(\.exe)?['"]?\s+((apply|update|install|sync)(\s|$|[;&|)])|step\s+override\b|step\s+close\b|workspace\s+confirm\b|owner\s+(accept-unknown|approve-reason)\b|review\s+triage\b|skills\s+(add|bind|remove|update)\b|step\s+next\b[^;&|]*\s--(retry|accept-protected)\b)"""
+    rx """(^|[\s;&|()`'"=])([^\s;&|()`'"]*[/\\])?(?:agentic-tool|reins)(\.exe)?['"]?\s+((apply|update|install|sync)(\s|$|[;&|)])|step\s+override\b|step\s+close\b|workspace\s+confirm\b|owner\s+(accept-unknown|approve-reason)\b|review\s+triage\b|skills\s+(add|bind|remove|update)\b|step\s+next\b[^;&|]*\s--(retry|accept-protected)\b)"""
 
 /// U10: commands whose quoted arguments are text, not commands.
 let private grepLike = set [ "grep"; "egrep"; "fgrep"; "rg"; "ag"; "pgrep" ]
@@ -343,8 +343,8 @@ let textBlanked (command: string) : string =
                 (if blank then quotedRx.Replace(s.Text, "''") else s.Text) + s.Next)
         String.Join("", parts)
 
-/// P3 (X5): `agentic-tool step next <session>` in a Bash command: the session it drives (and `--target`, when given).
-let private stepNextRx = rx """(^|[\s;&|()'"=])([^\s;&|()'"]*[/\\])?agentic-tool(\.exe)?\s+step\s+next\s+([A-Za-z0-9_][A-Za-z0-9_.-]*)"""
+/// P3 (X5): `reins step next <session>` in a Bash command: the session it drives (and `--target`, when given).
+let private stepNextRx = rx """(^|[\s;&|()'"=])([^\s;&|()'"]*[/\\])?(?:agentic-tool|reins)(\.exe)?\s+step\s+next\s+([A-Za-z0-9_][A-Za-z0-9_.-]*)"""
 let private targetRx = rx """--target\s+("([^"]+)"|'([^']+)'|(\S+))"""
 
 let stepNextOf (command: string) : (string * string option) option =
@@ -380,7 +380,7 @@ let bashGuardHit (stateSpellings: string list) (command: string) : string option
     let c = textBlanked (command.Trim())
     if c.Trim() = "" then None
     elif hookCallRx.IsMatch c || dllHookRx.IsMatch c || listHookRx.IsMatch c then
-        Some "it runs an agentic-tool hook; only the host runs hooks (the prompt-submit hook records the human's gate answers)"
+        Some "it runs an reins hook; only the host runs hooks (the prompt-submit hook records the human's gate answers)"
     elif claudePrintRx.IsMatch c then
         Some "it starts a headless Claude Code session (claude -p), whose prompt would reach the prompt-submit hook as the human's"
     elif humanOnlyRx.IsMatch c then
@@ -395,11 +395,11 @@ let bashGuardHit (stateSpellings: string list) (command: string) : string option
 /// G3: how the human ends the sessions that keep the guard on (an abandoned one too), for the block messages.
 let closeHint (sessions: string list) =
     match sessions with
-    | [] -> "to end an abandoned session the human runs agentic-tool step close <session> in a terminal"
-    | ss -> $"""guarded session(s): {String.Join(", ", ss)}; to end an abandoned one the human runs in a terminal: {String.Join(" ; ", ss |> List.map (fun s -> $"agentic-tool step close {s}"))}"""
+    | [] -> "to end an abandoned session the human runs reins step close <session> in a terminal"
+    | ss -> $"""guarded session(s): {String.Join(", ", ss)}; to end an abandoned one the human runs in a terminal: {String.Join(" ; ", ss |> List.map (fun s -> $"reins step close {s}"))}"""
 
 let bashBlockMessageFor (sessions: string list) (why: string) =
-    $"agentic-tool: Bash command blocked: {why} (a check on the command text; quoted text of echo, grep/rg and git commit -m is not counted). An agent-step session is in progress; a gate is answered only by the human in the chat, then agentic-tool step done <session> <gate> --verdict V. {closeHint sessions}."
+    $"reins: Bash command blocked: {why} (a check on the command text; quoted text of echo, grep/rg and git commit -m is not counted). An agent-step session is in progress; a gate is answered only by the human in the chat, then reins step done <session> <gate> --verdict V. {closeHint sessions}."
 
 let bashBlockMessage (why: string) = bashBlockMessageFor [] why
 
@@ -409,7 +409,7 @@ let bashBlockMessage (why: string) = bashBlockMessageFor [] why
 // ---------------------------------------------------------------------------
 
 let private falsePositiveHint =
-    "If it is a false positive, the human allowlists it: a gitleaks:allow comment on that line (one the agent adds itself does not count), or orchestration.secrets.allow in pipeline.manifest.json followed by agentic-tool secrets accept in a terminal."
+    "If it is a false positive, the human allowlists it: a gitleaks:allow comment on that line (one the agent adds itself does not count), or orchestration.secrets.allow in pipeline.manifest.json followed by reins secrets accept in a terminal."
 
 /// A block message with the allowlist note (when the project's allowlist differs from the accepted snapshot) as one
 /// more line.
@@ -422,17 +422,17 @@ let withAllowlistNote (note: string option) (d: Decision) : Decision =
 let secretEditDecision (display: string) (allowlistFile: bool) (manifestSecretsChanged: bool) (hits: Secrets.Hit list) : Decision =
     if allowlistFile then
         Block(
-            $"agentic-tool: edit of {display} blocked: the gitleaks allowlist files (.gitleaksignore, .gitleaks.toml) are the human's; "
+            $"reins: edit of {display} blocked: the gitleaks allowlist files (.gitleaksignore, .gitleaks.toml) are the human's; "
             + "only the human edits them, in an editor or a terminal. If a finding is a false positive, tell the human which file, line and rule."
         )
     elif manifestSecretsChanged then
         Block(
-            $"agentic-tool: edit of {display} blocked: it changes orchestration.secrets (protected files, readable files, allow list), "
+            $"reins: edit of {display} blocked: it changes orchestration.secrets (protected files, readable files, allow list), "
             + "which only the human changes, in an editor or a terminal."
         )
     elif not hits.IsEmpty then
         Block(
-            $"agentic-tool: edit of {display} blocked: the new text contains what looks like a secret ({Secrets.describeHits hits} of the new text). "
+            $"reins: edit of {display} blocked: the new text contains what looks like a secret ({Secrets.describeHits hits} of the new text). "
             + "Never write a secret into a file: the program reads it at run time from an environment variable or a secret store, and the file names the variable. "
             + falsePositiveHint
         )
@@ -443,9 +443,9 @@ let secretEditDecision (display: string) (allowlistFile: bool) (manifestSecretsC
 let preReadDecisionWith (cfg: Secrets.Config) (isProtected: string -> string option) (tool: string option) (filePath: string option) (searchPath: string option) (glob: string option) : Decision =
     let msg (what: string) (g: string) =
         Block(
-            $"agentic-tool: {what} blocked: it is a protected secret file ({g}); its values must not enter the conversation. "
+            $"reins: {what} blocked: it is a protected secret file ({g}); its values must not enter the conversation. "
             + "To learn which settings exist, read the example file (such as .env.example) or ask the human; the program reads the values at run time. "
-            + "The human can make a file readable with orchestration.secrets.readable_files in pipeline.manifest.json, then agentic-tool secrets accept in a terminal."
+            + "The human can make a file readable with orchestration.secrets.readable_files in pipeline.manifest.json, then reins secrets accept in a terminal."
         )
     match tool with
     | Some "Read" ->
@@ -465,43 +465,43 @@ let preReadDecisionWith (cfg: Secrets.Config) (isProtected: string -> string opt
 let preReadDecision (cfg: Secrets.Config) (tool: string option) (filePath: string option) (searchPath: string option) (glob: string option) : Decision =
     preReadDecisionWith cfg (Secrets.protectedFileOf cfg) tool filePath searchPath glob
 
-/// pre-bash: `agentic-tool secrets accept` (human-only, always), a literal secret in the command text, a command that
+/// pre-bash: `reins secrets accept` (human-only, always), a literal secret in the command text, a command that
 /// prints secret material, a commit that skips the pre-commit scan, or a write to the gitleaks allowlist files.
 /// `isProtected`: the path check for files read now (IO-aware in the hook).
 let bashSecretDecisionWith (cfg: Secrets.Config) (isProtected: string -> string option) (command: string) : Decision =
     let hits = Secrets.scanWith cfg None (fun _ -> false) command
     if Secrets.runsSecretsAccept command then
         Block(
-            "agentic-tool: Bash command blocked: agentic-tool secrets accept is a human-only command (it puts the edited .gitleaks.toml, .gitleaksignore and orchestration.secrets into effect); "
+            "reins: Bash command blocked: reins secrets accept is a human-only command (it puts the edited .gitleaks.toml, .gitleaksignore and orchestration.secrets into effect); "
             + "the human runs it in a terminal. If a finding is a false positive, tell the human which file, line and rule."
         )
     elif Secrets.runsPriorWorkAnswer command then
         Block(
-            "agentic-tool: Bash command blocked: agentic-tool prior-work answer is a human-only command (the human decides what happens to a request that repeats or contradicts earlier work: stop, extend or proceed); "
+            "reins: Bash command blocked: reins prior-work answer is a human-only command (the human decides what happens to a request that repeats or contradicts earlier work: stop, extend or proceed); "
             + "show the human the earlier work the gate lists and let them run it in a terminal."
         )
     elif not hits.IsEmpty then
         Block(
-            $"agentic-tool: Bash command blocked: the command text contains what looks like a secret ({Secrets.describeHits hits}). "
+            $"reins: Bash command blocked: the command text contains what looks like a secret ({Secrets.describeHits hits}). "
             + "Never put a secret in a command: it is kept in the transcript and in shell history. Let the program read it from an environment variable or a secret store, or ask the human to run the command in a terminal."
         )
     else
         match Secrets.printsSecretWith isProtected (Secrets.protectedFileOf cfg) command with
         | Some why ->
             Block(
-                $"agentic-tool: Bash command blocked: it would print secret material into the conversation ({why}). "
+                $"reins: Bash command blocked: it would print secret material into the conversation ({why}). "
                 + "Use the secret without printing it (the program reads it from the environment or the file itself), or ask the human to run the command in a terminal."
             )
         | None ->
             match Secrets.skipsPreCommit command with
             | Some why ->
                 Block(
-                    $"agentic-tool: Bash command blocked: it skips the git pre-commit secret scan ({why}). "
+                    $"reins: Bash command blocked: it skips the git pre-commit secret scan ({why}). "
                     + "Commit without it; if the scan reports a false positive, the human allowlists it (.gitleaksignore or .gitleaks.toml)."
                 )
             | None ->
                 match Secrets.writesAllowlist command with
-                | Some f -> Block($"agentic-tool: Bash command blocked: it writes {f}, a gitleaks allowlist file that only the human edits.")
+                | Some f -> Block($"reins: Bash command blocked: it writes {f}, a gitleaks allowlist file that only the human edits.")
                 | None -> Allow
 
 /// `bashSecretDecisionWith` by the name rules only.
@@ -515,9 +515,9 @@ let promptBlockJsonWith (note: string option) (hits: Secrets.Hit list) : string 
     o["decision"] <- JsonValue.Create("block")
     o["reason"] <-
         JsonValue.Create(
-            $"agentic-tool: your message was not sent: it contains what looks like a secret ({Secrets.describeHits hits}). "
+            $"reins: your message was not sent: it contains what looks like a secret ({Secrets.describeHits hits}). "
             + "A secret in the chat is stored in the transcript and sent to the model. Remove it and send the message again; to point at a value, name the environment variable or the secret store entry instead. "
-            + "If it is a false positive, add gitleaks:allow on that line, or an entry under orchestration.secrets.allow in pipeline.manifest.json and then run agentic-tool secrets accept in a terminal. "
+            + "If it is a false positive, add gitleaks:allow on that line, or an entry under orchestration.secrets.allow in pipeline.manifest.json and then run reins secrets accept in a terminal. "
             + "If it was a real secret, rotate it: the text may already be in your local prompt history."
             + (match note with Some n -> "\nNote: " + n + "." | None -> "")
         )
@@ -537,7 +537,7 @@ let postToolWarningJson (tool: string) (hits: Secrets.Hit list) : string =
     h["hookEventName"] <- JsonValue.Create("PostToolUse")
     h["additionalContext"] <-
         JsonValue.Create(
-            $"agentic-tool: the output of {tool} contains what looks like a secret ({rulesText}). Do not repeat it, do not write it into any file, handoff, summary, commit or message, "
+            $"reins: the output of {tool} contains what looks like a secret ({rulesText}). Do not repeat it, do not write it into any file, handoff, summary, commit or message, "
             + "and do not send it anywhere; refer to it only by its name or location. Tell the human that it was seen, so they can rotate it if it is real."
         )
     o["hookSpecificOutput"] <- h
@@ -629,18 +629,18 @@ let usageLine (at: string) (tool: string) (layer: string option) (ok: bool) (amb
 // ---------------------------------------------------------------------------
 
 /// One line from `.agents/tools.status.json`: (id, need, status) per tool plus `checked_at`. The hook never
-/// runs probes (a probe may take 15 s); a missing status file asks for `agentic-tool tools check`.
+/// runs probes (a probe may take 15 s); a missing status file asks for `reins tools check`.
 let toolSummary (checkedAt: string option) (tools: (string * string * string) list) : string =
     match checkedAt with
-    | None -> "agentic-tool: no tool status yet; run: agentic-tool tools check"
+    | None -> "reins: no tool status yet; run: reins tools check"
     | Some at ->
         let failed need = tools |> List.filter (fun (_, n, s) -> n = need && s <> "ok") |> List.map (fun (id, _, s) -> $"{id} ({s})")
         let req = failed "required"
         let opt = failed "optional"
         let okCount = tools |> List.filter (fun (_, _, s) -> s = "ok") |> List.length
         let list xs = if List.isEmpty xs then "none" else String.Join(", ", xs)
-        let head = if req.IsEmpty then "agentic-tool: tools" else "agentic-tool: REQUIRED TOOL FAILED —"
-        $"{head} ok {okCount}/{tools.Length}; required failed: {list req}; optional failed: {list opt} (checked {at}; refresh: agentic-tool tools check)"
+        let head = if req.IsEmpty then "reins: tools" else "reins: REQUIRED TOOL FAILED —"
+        $"{head} ok {okCount}/{tools.Length}; required failed: {list req}; optional failed: {list opt} (checked {at}; refresh: reins tools check)"
 
 // ---------------------------------------------------------------------------
 // IO
@@ -770,7 +770,7 @@ let underStateDir (stateDir: string) (file: string) : bool =
     with _ -> false
 
 let stateEditBlockFor (sessions: string list) (file: string) =
-    $"agentic-tool: edit of {file} blocked: it is in the per-user run state (run locks, gate ledgers, recorded human answers, fingerprints), which only the tool writes, and an agent-step session is in progress, failed or aborted. A gate is answered only by the human in the chat; {closeHint sessions}."
+    $"reins: edit of {file} blocked: it is in the per-user run state (run locks, gate ledgers, recorded human answers, fingerprints), which only the tool writes, and an agent-step session is in progress, failed or aborted. A gate is answered only by the human in the chat; {closeHint sessions}."
 
 let stateEditBlock (file: string) = stateEditBlockFor [] file
 
@@ -781,7 +781,7 @@ let toolOwnedEditBlock (rel: string option) (guardSessions: string list) : Decis
     | Some r when not guardSessions.IsEmpty && guardedArea r = Some "_code_agent/" ->
         Some(
             Block(
-                $"agentic-tool: edit of {r} blocked: it is a file only agentic-tool writes (_code_agent/ run records, cards, briefs, events, archived runs) "
+                $"reins: edit of {r} blocked: it is a file only reins writes (_code_agent/ run records, cards, briefs, events, archived runs) "
                 + $"and an agent-step session is in progress, failed or aborted; no agent edits it. {closeHint guardSessions}."
             )
         )
@@ -869,7 +869,7 @@ let preEdit (p: Payload) : HookResult =
 let preBash (p: Payload) (now: DateTime) : HookResult =
     match p.ToolName, p.Command with
     | Some "Bash", Some command ->
-        // P3 (X5): the chat that runs `agentic-tool step next <session>` drives that session; the gate card the
+        // P3 (X5): the chat that runs `reins step next <session>` drives that session; the gate card the
         // command issues is bound to this chat (`session_id`). No session_id in the payload: nothing is bound.
         match stepNextOf command, p.SessionId with
         | Some(session, target), Some chat ->
@@ -986,7 +986,7 @@ let sessionStart (p: Payload) (now: DateTime) : HookResult =
             else sessionKinds project |> List.filter (fun (_, k) -> k = Steps.AgentStepsInProgress) |> List.map fst
         for s in started do Steps.startOrchestratorSession s now
         let names = started |> List.map Path.GetFileName
-        let tail = if names.IsEmpty then "" else "\n" + $"""agentic-tool: orchestrator session started for: {String.Join(", ", names)}"""
+        let tail = if names.IsEmpty then "" else "\n" + $"""reins: orchestrator session started for: {String.Join(", ", names)}"""
         { ok0 with Out = toolStatusLine project + tail + "\n" }
     | _ -> ok0
 
@@ -1020,7 +1020,7 @@ let private dispatch (event: string) (p: Payload) (now: DateTime) : HookResult =
     | "pre-read" -> preRead p
     | "post-tool" -> postTool p now
     | "prompt-submit" -> promptSubmit p now
-    | other -> { ok0 with Err = $"""agentic-tool hook: unknown event '{other}' (events: {String.Join(", ", events)})""" }
+    | other -> { ok0 with Err = $"""reins hook: unknown event '{other}' (events: {String.Join(", ", events)})""" }
 
 /// Internal error or time-out: one line, exit 0; `pre-edit` fails closed (exit 2) only when a `required`
 /// tool check failed in `.agents/tools.status.json`.
@@ -1030,10 +1030,10 @@ let private onFailure (event: string) (p: Payload) (what: string) : HookResult =
             try findProject p.Cwd |> Option.map requiredFailed |> Option.defaultValue [] with _ -> []
         else []
     if failed.IsEmpty then
-        { ok0 with Err = $"agentic-tool hook {event}: {what} (ignored)" }
+        { ok0 with Err = $"reins hook {event}: {what} (ignored)" }
     else
         { Out = ""
-          Err = $"""agentic-tool hook pre-edit: {what}, and required tool(s) failed: {String.Join(", ", failed)}; blocked (fix them, then: agentic-tool tools check)"""
+          Err = $"""reins hook pre-edit: {what}, and required tool(s) failed: {String.Join(", ", failed)}; blocked (fix them, then: reins tools check)"""
           Code = 2 }
 
 /// True when the hook text is a JSON object (anything else is an unparsable payload).
@@ -1045,7 +1045,7 @@ let payloadParses (text: string) : bool =
 let unparsablePreEdit (agentSessionInProgress: bool) (requiredFailed: string list) : HookResult =
     if agentSessionInProgress && not requiredFailed.IsEmpty then
         { Out = ""
-          Err = $"""agentic-tool hook pre-edit: payload unreadable and required tool(s) failed: {String.Join(", ", requiredFailed)}; blocked (fix them, then: agentic-tool tools check)"""
+          Err = $"""reins hook pre-edit: payload unreadable and required tool(s) failed: {String.Join(", ", requiredFailed)}; blocked (fix them, then: reins tools check)"""
           Code = 2 }
     else
         ok0
@@ -1082,11 +1082,11 @@ let handle (event: string) (stdinText: string) (now: DateTime) : HookResult =
             | _ -> false
         if refused && event = "pre-edit" then
             // A state write was refused: fail closed (block the edit) and say why; other hooks never break the host.
-            { Out = ""; Err = $"agentic-tool hook pre-edit: blocked: {inner}"; Code = 2 }
+            { Out = ""; Err = $"reins hook pre-edit: blocked: {inner}"; Code = 2 }
         else
             onFailure event p $"internal error: {inner}"
 
-/// `agentic-tool hook <event>`: payload on stdin, context on stdout, block reason on stderr.
+/// `reins hook <event>`: payload on stdin, context on stdout, block reason on stderr.
 let runCli (args: string list) : int =
     let r =
         try
@@ -1094,15 +1094,15 @@ let runCli (args: string list) : int =
             // Spec 019: run by the git pre-commit hook. Not time-boxed and no stdin payload: a missing or failing gitleaks
             // blocks the commit (exit 1); it never turns into a pass.
             | [ "git-pre-commit" ] ->
-                let code, err = try Secrets.gitPreCommit (Directory.GetCurrentDirectory()) with ex -> 1, $"agentic-tool: commit blocked: the secret scan failed ({ex.Message})."
+                let code, err = try Secrets.gitPreCommit (Directory.GetCurrentDirectory()) with ex -> 1, $"reins: commit blocked: the secret scan failed ({ex.Message})."
                 { Out = ""; Err = err; Code = code }
             | [ event ] when List.contains event events ->
                 let read = Task.Run(fun () -> Console.In.ReadToEnd())
                 let text = if read.Wait(timeBoxMs / 2) then read.Result else ""
                 handle event text DateTime.UtcNow
-            | _ -> { ok0 with Err = $"""usage: agentic-tool hook <{String.Join("|", events)}> (hook JSON on stdin) | agentic-tool hook git-pre-commit"""; Code = 1 }
+            | _ -> { ok0 with Err = $"""usage: reins hook <{String.Join("|", events)}> (hook JSON on stdin) | reins hook git-pre-commit"""; Code = 1 }
         with ex ->
-            { ok0 with Err = $"agentic-tool hook: {ex.Message} (ignored)" }
+            { ok0 with Err = $"reins hook: {ex.Message} (ignored)" }
     if r.Out <> "" then Console.Out.Write(r.Out)
     if r.Err <> "" then Console.Error.WriteLine(r.Err)
     r.Code

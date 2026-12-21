@@ -297,8 +297,8 @@ let private cardText (batch: string) (cfg: Config) (input: string) (output: stri
       yield "3. Give it this prompt, verbatim:"
       for l in extractionPrompt batch cfg.PerChatCap do
           yield "   | " + l
-      yield $"4. When it is done run: agentic-tool memory import --collect {batch}"
-      yield $"   (or: agentic-tool memory import --collect {batch} --file <path of the saved JSON>)"
+      yield $"4. When it is done run: reins memory import --collect {batch}"
+      yield $"   (or: reins memory import --collect {batch} --file <path of the saved JSON>)"
       yield "   Collect validates the output and writes proposals. Nothing is recalled until the human accepts them (memory proposals, memory accept|reject)." ]
 
 // ---------------------------------------------------------------------------
@@ -561,7 +561,7 @@ let private runCollect (root: string) (now: DateTime) (out: TextWriter) (err: Te
                     appendJournal (Memory.memoryOwner root) { At = Runs.utcStamp now; Type = "memory_import_collected"; Agent = None; Payload = p }
                     for m in r.Refused do err.WriteLine $"WARN refused {m}"
                     out.WriteLine $"collected {batch}: {r.Proposed} proposed, {r.Duplicates} duplicate(s) skipped, {r.Refused.Length} refused, {r.Downgraded} downgraded to open_question, {r.Capped} over the per-chat cap, {r.Superseding} superseding, {r.Spans} secret span(s) removed"
-                    out.WriteLine "next: agentic-tool memory proposals, then memory accept <id>... | --all or memory reject <id>... | --all"
+                    out.WriteLine "next: reins memory proposals, then memory accept <id>... | --all or memory reject <id>... | --all"
                     0
                 | :? JsonObject -> bad "the output must be an object with this batch id and an entries array"
                 | _ -> bad "the output is not a JSON object"
@@ -571,7 +571,7 @@ let private runCollect (root: string) (now: DateTime) (out: TextWriter) (err: Te
 // CLI
 // ---------------------------------------------------------------------------
 
-let usage = "usage: agentic-tool memory import [--dry-run] [--host claude|copilot] [--limit N] [--target DIR] | --collect BATCH [--file PATH]"
+let usage = "usage: reins memory import [--dry-run] [--host claude|copilot] [--limit N] [--target DIR] | --collect BATCH [--file PATH]"
 
 /// `memory import ...`. The dry run is `ChatTranscripts.runWith`; a real run prints the card; `--collect` writes proposals.
 let run (adapters: Adapter list) (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: TextWriter) (args: string list) : int =
@@ -635,5 +635,5 @@ let offerLine (adapters: Adapter list) (root: string) : string option =
             else
                 let parts = found |> List.map (fun (h, n) -> h + " " + string n) |> String.concat ", "
                 let total = found |> List.sumBy snd
-                Some $"memory: {total} chat transcript(s) of this project found ({parts}). To turn them into memory proposals: agentic-tool memory import --dry-run, then agentic-tool memory import (nothing is read until you run it)."
+                Some $"memory: {total} chat transcript(s) of this project found ({parts}). To turn them into memory proposals: reins memory import --dry-run, then reins memory import (nothing is read until you run it)."
     with _ -> None

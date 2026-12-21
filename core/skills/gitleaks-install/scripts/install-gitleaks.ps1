@@ -64,14 +64,14 @@ elseif ($IsWindows) {
 
 if ($null -eq $code) {
     [Console]::Error.WriteLine("No supported package manager found (brew on macOS, winget or scoop on Windows).")
-    [Console]::Error.WriteLine("Install gitleaks >= $MinVersion from $Releases and put 'gitleaks' on PATH, then run: agentic-tool tools check")
+    [Console]::Error.WriteLine("Install gitleaks >= $MinVersion from $Releases and put 'gitleaks' on PATH, then run: reins tools check")
     exit 1
 }
 if ($DryRun) { exit 0 }
 if ($code -ne 0) { [Console]::Error.WriteLine("ERROR the package manager exited $code; install gitleaks >= $MinVersion from $Releases"); exit 2 }
 
 $after = Get-GitleaksVersion
-if (-not $after) { [Console]::Error.WriteLine("ERROR 'gitleaks' is not on PATH after the install: restart the shell, then run agentic-tool tools check"); exit 2 }
+if (-not $after) { [Console]::Error.WriteLine("ERROR 'gitleaks' is not on PATH after the install: restart the shell, then run reins tools check"); exit 2 }
 if ($after -lt $MinVersion) { [Console]::Error.WriteLine("ERROR gitleaks $after is older than $MinVersion; install a newer release from $Releases"); exit 2 }
 Write-Host "OK gitleaks $after ready"
 exit 0

@@ -1,4 +1,4 @@
-# install-local.ps1 — install Agentic.Tool globally from ./artifacts (local NuGet feed).
+# install-local.ps1 — install Reins globally from ./artifacts (local NuGet feed).
 # Usage (from repo root):
 #   pwsh ./scripts/install-local.ps1
 #   pwsh ./scripts/install-local.ps1 -SkipBuild
@@ -32,34 +32,34 @@ if (-not $SkipBuild) {
 }
 
 $ArtifactsPath = [IO.Path]::GetFullPath($ArtifactsDir, $RepoRoot)
-$nupkg = Join-Path $ArtifactsPath "Agentic.Tool.$Version.nupkg"
+$nupkg = Join-Path $ArtifactsPath "Reins.$Version.nupkg"
 if (-not (Test-Path $nupkg)) {
     Write-Error "Package not found: $nupkg (run without -SkipBuild or pwsh ./scripts/build.ps1 first)"
     exit 1
 }
 
-Write-Host "=== Install global tool (Agentic.Tool $Version) ==="
+Write-Host "=== Install global tool (Reins $Version) ==="
 
-$installed = dotnet tool list -g 2>$null | Select-String 'Agentic.Tool'
+$installed = dotnet tool list -g 2>$null | Select-String 'Reins'
 if ($installed) {
-    Write-Host '>> dotnet tool uninstall -g Agentic.Tool'
-    & dotnet tool uninstall -g Agentic.Tool
+    Write-Host '>> dotnet tool uninstall -g Reins'
+    & dotnet tool uninstall -g Reins
     if ($LASTEXITCODE -ne 0) {
         throw 'dotnet tool uninstall failed'
     }
 }
 
-Write-Host ">> dotnet tool install -g Agentic.Tool --add-source $ArtifactsPath --version $Version"
-& dotnet tool install -g Agentic.Tool --add-source $ArtifactsPath --version $Version
+Write-Host ">> dotnet tool install -g Reins --add-source $ArtifactsPath --version $Version"
+& dotnet tool install -g Reins --add-source $ArtifactsPath --version $Version
 if ($LASTEXITCODE -ne 0) {
     throw 'dotnet tool install failed'
 }
 
-Write-Host '>> agentic-tool version'
-& agentic-tool version
+Write-Host '>> reins version'
+& reins version
 if ($LASTEXITCODE -ne 0) {
-    throw 'agentic-tool not on PATH after install'
+    throw 'reins not on PATH after install'
 }
 
-Write-Host "OK installed Agentic.Tool $Version from $nupkg"
+Write-Host "OK installed Reins $Version from $nupkg"
 exit 0

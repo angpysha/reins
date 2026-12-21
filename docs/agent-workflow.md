@@ -2,7 +2,7 @@
 
 How to run features and changes through the **Spec-Driven, coordinator-led** agent pipeline.
 Lanes run in **Claude Code** (proven); Copilot CLI, Gemini CLI and OpenCode have unverified
-adapters. Cursor, Windsurf and Codex get the skills and rules only: `agentic-tool step next`
+adapters. Cursor, Windsurf and Codex get the skills and rules only: `reins step next`
 refuses to run a lane there.
 
 **Spec-Driven backbone:** [GitHub Spec Kit](https://github.github.com/spec-kit/) — every phase
@@ -17,7 +17,7 @@ Install the tool once (from this repo: `pwsh ./scripts/install-local.ps1`), then
 
 ```bash
 cd /path/to/target-repo
-agentic-tool install --host claude     # first time only (add cursor for its skills and rules)
+reins install --host claude     # first time only (add cursor for its skills and rules)
 ```
 
 Then in Claude Code:
@@ -28,19 +28,19 @@ Then in Claude Code:
 
 Adapt runs **project-intake** (greenfield `PROJECT.md`), **code-search** (Serena MCP →
 codesearch / mcp-codebase-search → Grep/Glob), stack scoring, your confirmation, then
-`agentic-tool recommend` + `agentic-tool update`, and seeds `/speckit.constitution` from
+`reins recommend` + `reins update`, and seeds `/speckit.constitution` from
 `PROJECT.md`.
 
-Day-to-day commands (all print examples with `agentic-tool help <command>`):
+Day-to-day commands (all print examples with `reins help <command>`):
 
 | When | Command |
 |------|---------|
-| `agentic-tool` was upgraded | `agentic-tool update` |
-| Add / change IDEs | `agentic-tool update --host cursor,claude` |
+| `reins` was upgraded | `reins update` |
+| Add / change IDEs | `reins update --host cursor,claude` |
 | Stack or PROJECT.md changed | `/pipeline-adapt mode=update` |
-| Something looks off | `agentic-tool verify` |
-| Resume a session in a new chat | `agentic-tool checkpoint resume <session>` |
-| All repos at a glance | `agentic-tool dashboard` |
+| Something looks off | `reins verify` |
+| Resume a session in a new chat | `reins checkpoint resume <session>` |
+| All repos at a glance | `reins dashboard` |
 
 Full reference with examples: [reference/cli.md](reference/cli.md).
 
@@ -61,11 +61,11 @@ these pass, in order: **ready manifest → session bound → lane confirmed**.
 
 | Failure | What you see / next action |
 |---------|----------------------------|
-| Manifest missing or `status` ≠ `ready` (e.g. `needs_adapt`) | Stop. Run `agentic-tool install` if needed, then **`/pipeline-adapt mode=init`**. Re-check `pipeline.manifest.json`. |
-| `catalog_version` ≠ `agentic-tool version` | Stop. Run `agentic-tool update` (keeps your settings, re-links IDEs, verifies). |
-| `spec_kit.enabled` but `.specify/` missing | Stop. Run `agentic-tool update` (initializes Spec Kit + one integration per IDE). |
+| Manifest missing or `status` ≠ `ready` (e.g. `needs_adapt`) | Stop. Run `reins install` if needed, then **`/pipeline-adapt mode=init`**. Re-check `pipeline.manifest.json`. |
+| `catalog_version` ≠ `reins version` | Stop. Run `reins update` (keeps your settings, re-links IDEs, verifies). |
+| `spec_kit.enabled` but `.specify/` missing | Stop. Run `reins update` (initializes Spec Kit + one integration per IDE). |
 | No `_code_agent/{session}/` or incomplete `state.json` | Stop. Coordinator **creates/resumes** the session and binds Spec Kit twin ids (`feature_directory` + `.specify/feature.json`) before specialists. |
-| `lane_status=pending_human_decision` / no `flow` | Stop. Reply with an explicit lane id from `agentic-tool lanes`. Vague “just do it” is not enough — coordinator re-asks; `step next` refuses a session without a confirmed lane. |
+| `lane_status=pending_human_decision` / no `flow` | Stop. Reply with an explicit lane id from `reins lanes`. Vague “just do it” is not enough — coordinator re-asks; `step next` refuses a session without a confirmed lane. |
 | Verify named MISS (pack skill, beads rule, host projection) | Fix the named gap, re-run verify, then restart SDLC. |
 
 Entry skill: `core/skills/sdlc-orchestrator/SKILL.md` · Agent (preflight):
@@ -89,13 +89,13 @@ The coordinator will:
    a lane (see table above).
 2. **Create or resume** `_code_agent/{YYYYMMDD-slug}/` and bind `state.json` to the Spec Kit
    `feature_directory` (and `.specify/feature.json`) **before** any specialist runs.
-3. Propose the **cheapest safe lane** (from `agentic-tool lanes`) and wait for your
+3. Propose the **cheapest safe lane** (from `reins lanes`) and wait for your
    explicit lane id — never silent `flow`.
 4. After confirm: create/switch the **git branch** with the always-on **branch-format**
    skill (`{type}/{ISO-week}-{slug}` when the Spec Kit branch-format preset is installed;
    Spec Kit feature dirs stay `specs/NNN-slug`) and drive the matching **`/speckit.*`**
    commands.
-5. Run the lane's step loop: `agentic-tool step next` hands one card per step to an isolated
+5. Run the lane's step loop: `reins step next` hands one card per step to an isolated
    run of the role's agent; you approve at each gate.
 6. In lanes with a converge step: review (`/speckit.converge`), then fix + re-review while
    findings remain (cap 3 rounds); an escalation gate appears only when findings remain at the cap.
@@ -113,7 +113,7 @@ SPEC-KIT DEGRADED mode. See [lanes-and-checkpoints.md](lanes-and-checkpoints.md)
 
 The lane catalog (when to use, cost rank, steps, human gates, roles, budgets) and each lane's
 flowchart and step table are **generated from the lane packages** in
-[reference/pipeline-flows.md](reference/pipeline-flows.md) §1 and §5; `agentic-tool lanes`
+[reference/pipeline-flows.md](reference/pipeline-flows.md) §1 and §5; `reins lanes`
 lists the lanes of your install (packs and project lanes included).
 
 The coordinator **proposes** the **cheapest safe lane** and waits for your explicit lane id.
@@ -219,7 +219,7 @@ flowchart TB
 
 The coordinator gives each agent a **small brief** (file paths, not full chat history) to keep context small.
 
-**Driver:** the `coordinator` agent runs the step loop (`agentic-tool step next` / `step done`); entry skill: [core/skills/sdlc-orchestrator/SKILL.md](../core/skills/sdlc-orchestrator/SKILL.md)
+**Driver:** the `coordinator` agent runs the step loop (`reins step next` / `step done`); entry skill: [core/skills/sdlc-orchestrator/SKILL.md](../core/skills/sdlc-orchestrator/SKILL.md)
 
 ---
 
@@ -246,7 +246,7 @@ Tasks whose files overlap get sequential cards.
 | 7.6 | Integration tests *(if API/DB/blob touched)* |
 | 7.7 | Polish — warnings, analyzers, format |
 | 7.8 | Dev gate + tests |
-| 7.9 | Handoff (`agentic-tool step done`) → the lane's next step (`test` for the batch, then converge review) |
+| 7.9 | Handoff (`reins step done`) → the lane's next step (`test` for the batch, then converge review) |
 
 Code must follow [dotnet-code-style.mdc](dotnet-code-style.mdc).
 
@@ -292,7 +292,7 @@ _code_agent/{YYYYMMDD-slug}/
 **Resume:**
 
 ```powershell
-agentic-tool checkpoint resume 20260609-your-slug
+reins checkpoint resume 20260609-your-slug
 ```
 
 Then tell the coordinator: *"Resume session `20260609-your-slug`"* — it reads `state.json`, shows context, re-runs the last gate, continues from `next_action`.
@@ -461,7 +461,7 @@ Resume SDLC session 20260609-rate-limiting
 ## Rules of thumb
 
 1. **Approve explicitly** before the coordinator advances a phase or closes issues.
-2. **Prefer the lightest lane** when safe — lowest cost rank first (`agentic-tool lanes`).
+2. **Prefer the lightest lane** when safe — lowest cost rank first (`reins lanes`).
 3. **One developer = one task** — parallel = one card per task, disjoint files.
 4. **Code plan in session** before 7.4 — mermaid mandatory (`templates/code-plan.md`).
 5. **Never commit secrets** — keys, tokens, real connection strings.

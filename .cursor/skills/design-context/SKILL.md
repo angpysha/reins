@@ -101,5 +101,5 @@ invoke this skill; this skill must not become a second coordinator for the whole
 
 ## Lanes
 
-Always-on after `agentic-tool apply` (spike through full). Optional hooks still skippable
+Always-on after `reins apply` (spike through full). Optional hooks still skippable
 on micro/spike; recommend scan when a plan exists but coverage is thin.

@@ -28,10 +28,10 @@ Anything a test, the compiler or a linter already proves does not belong. One li
 
 ## Before you write the list
 
-1. Run `agentic-tool recall` over the rejected review points of this feature. The human already rejected those;
+1. Run `reins recall` over the rejected review points of this feature. The human already rejected those;
    never raise them again, in your list or in your change.
-2. Recall the approved lessons: `agentic-tool recall "<the area you changed>" --type decision` (a lesson is a `decision` or
-   `preference` entry whose `source_ref` is `arv-lesson:<id>`; the human imports them with `agentic-tool review lessons import`).
+2. Recall the approved lessons: `reins recall "<the area you changed>" --type decision` (a lesson is a `decision` or
+   `preference` entry whose `source_ref` is `arv-lesson:<id>`; the human imports them with `reins review lessons import`).
    A point an approved lesson already settles is not raised again, in your list or in your change. Cite it as `entry:<id>`.
    The summary also flags a changed file a lesson covers as a `[tool]` item and lists the lessons under `[lesson]`.
 3. Keep each item to a decision the human must make or a fact only they can check.

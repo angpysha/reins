@@ -8,9 +8,9 @@
     <AssemblyName>Agentic.Tool</AssemblyName>
     <RootNamespace>Agentic.Tool</RootNamespace>
     <PackAsTool>true</PackAsTool>
-    <ToolCommandName>agentic-tool</ToolCommandName>
-    <PackageId>Agentic.Tool</PackageId>
-    <!-- One version source: the root VERSION file (the catalog version, printed by `agentic-tool version`).
+    <ToolCommandName>reins</ToolCommandName>
+    <PackageId>Reins</PackageId>
+    <!-- One version source: the root VERSION file (the catalog version, printed by `reins version`).
          Local builds are <VERSION>-local; the release workflow passes -p:Version=<tag without v> (e.g. 0.11.1-beta.1),
          which overrides both properties below. -->
     <VersionPrefix>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../VERSION').Trim())</VersionPrefix>

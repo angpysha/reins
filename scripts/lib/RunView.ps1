@@ -1,25 +1,25 @@
 # RunView.ps1 - read-only run data for dashboard.ps1 and session-ui.ps1 (spec 014, agent steps).
 #
-# The data comes from `agentic-tool runs --snapshot --target <project>`: one JSON document with every session's run
+# The data comes from `reins runs --snapshot --target <project>`: one JSON document with every session's run
 # status, open cards, steps, gates and secret events. That command takes no session lock, never persists `stale` and
 # writes nothing (not in the project, not in the per-user state). This file writes nothing either.
 #
 # The dashboard is read-only with respect to runs: it never resumes an engine run and never supplies a gate verdict.
 # A gate is answered by the human in the host chat with the gate word; the run is advanced by
-# `agentic-tool step next <session>`.
+# `reins step next <session>`.
 #
 # Every value taken from a session file is HTML-encoded before it is put in a page. Secret events carry the rule,
 # file and line only (the tool copies no other field); a secret value is never read or shown.
 
 function Get-AgenticToolCommand {
     # The binary that launched the dashboard (AGENTIC_TOOL_EXE, plus AGENTIC_TOOL_DLL under the dotnet host), else
-    # agentic-tool on PATH. $null when there is none.
+    # reins on PATH. $null when there is none.
     if ($env:AGENTIC_TOOL_EXE -and (Test-Path -LiteralPath $env:AGENTIC_TOOL_EXE)) {
         $prefix = @()
         if ($env:AGENTIC_TOOL_DLL -and (Test-Path -LiteralPath $env:AGENTIC_TOOL_DLL)) { $prefix = @($env:AGENTIC_TOOL_DLL) }
         return [pscustomobject]@{ Exe = $env:AGENTIC_TOOL_EXE; Prefix = $prefix }
     }
-    $cmd = Get-Command agentic-tool -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $cmd = Get-Command reins -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($cmd) { return [pscustomobject]@{ Exe = $cmd.Source; Prefix = @() } }
     return $null
 }
@@ -30,7 +30,7 @@ function Get-RunSnapshot {
     $result = @{ ok = $false; error = $null; sessions = @{} }
     $tool = Get-AgenticToolCommand
     if (-not $tool) {
-        $result.error = 'agentic-tool not found (run the dashboard through agentic-tool dashboard, or put agentic-tool on PATH)'
+        $result.error = 'reins not found (run the dashboard through reins dashboard, or put reins on PATH)'
         return $result
     }
     $toolArgs = @($tool.Prefix) + @('runs', '--snapshot')
@@ -40,7 +40,7 @@ function Get-RunSnapshot {
         $out = & $tool.Exe @toolArgs 2>$null
         $code = $LASTEXITCODE
         if ($code -ne 0) {
-            $result.error = "agentic-tool runs --snapshot exited $code (an older agentic-tool without --snapshot?)"
+            $result.error = "reins runs --snapshot exited $code (an older reins without --snapshot?)"
             return $result
         }
         $doc = ($out -join "`n") | ConvertFrom-Json -ErrorAction Stop
@@ -110,7 +110,7 @@ function Format-RunDuration {
 function Get-RunNextHint {
     param([string]$SessionName)
     $s = ConvertTo-RunViewHtml $SessionName
-    return "Read-only view. A gate is answered by the human in the host chat with the gate word (e.g. <code>approve</code> or <code>reject</code>); the run is advanced only by <code>agentic-tool step next $s</code>."
+    return "Read-only view. A gate is answered by the human in the host chat with the gate word (e.g. <code>approve</code> or <code>reject</code>); the run is advanced only by <code>reins step next $s</code>."
 }
 
 function New-RunViewHtml {
@@ -203,7 +203,7 @@ function New-RunViewHtml {
             [void]$sb.Append("<details class=`"run-report`"><summary>report.md$cut — <a href=`"$(& $e $uri)`">open file</a></summary><pre>$(& $e $text)</pre></details>")
         }
     } else {
-        [void]$sb.Append('<p class="meta">report.md: — (write it with <code>agentic-tool runs &lt;session&gt; --report</code>)</p>')
+        [void]$sb.Append('<p class="meta">report.md: — (write it with <code>reins runs &lt;session&gt; --report</code>)</p>')
     }
     [void]$sb.Append("<p class=`"meta`">$(Get-RunNextHint $SessionName)</p>")
     [void]$sb.Append('</div>')

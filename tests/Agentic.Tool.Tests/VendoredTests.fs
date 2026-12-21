@@ -358,7 +358,7 @@ let ``update with the right accept commit rewrites files pin commit and hashes``
     withUpstream (fun u ->
         let code, out, _ = runUpdate u (Some u.NewCommit) noTerminal
         Assert.Equal(0, code)
-        Assert.Contains(out, fun l -> l.Contains "run agentic-tool update")
+        Assert.Contains(out, fun l -> l.Contains "run reins update")
         Assert.Equal(newContent, catalogFile u)
         let mf = File.ReadAllText(Vendored.manifestPath u.Catalog)
         Assert.Contains("version: v1.1.0", mf)

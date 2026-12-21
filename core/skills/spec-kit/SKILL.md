@@ -10,7 +10,7 @@ disable-model-invocation: true
 # spec-kit
 
 **GitHub Spec Kit** is the SDD backbone: every phase produces or consumes `spec.md` → `plan.md`
-→ `tasks.md`. `agentic-tool install/update` installs and initializes it per host; you only run
+→ `tasks.md`. `reins install/update` installs and initializes it per host; you only run
 the commands.
 
 > **Golden rule:** if your card names a `/speckit.*` command, run that command (the brief

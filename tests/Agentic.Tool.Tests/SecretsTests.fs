@@ -219,16 +219,16 @@ let ``pre-bash blocks a literal secret in the command text without echoing it`` 
 [<Fact>]
 let ``pre-bash exact messages`` () =
     let cfg = Secrets.emptyConfig
-    Assert.StartsWith("agentic-tool: Bash command blocked: it would print secret material into the conversation (it reads the protected secret file .env (.env)).", message (Hooks.bashSecretDecision cfg "cat .env"))
-    Assert.StartsWith("agentic-tool: Bash command blocked: it skips the git pre-commit secret scan (git commit --no-verify skips the pre-commit hook).", message (Hooks.bashSecretDecision cfg "git commit --no-verify -m x"))
-    Assert.Equal("agentic-tool: Bash command blocked: it writes .gitleaksignore, a gitleaks allowlist file that only the human edits.", message (Hooks.bashSecretDecision cfg "echo x >> .gitleaksignore"))
+    Assert.StartsWith("reins: Bash command blocked: it would print secret material into the conversation (it reads the protected secret file .env (.env)).", message (Hooks.bashSecretDecision cfg "cat .env"))
+    Assert.StartsWith("reins: Bash command blocked: it skips the git pre-commit secret scan (git commit --no-verify skips the pre-commit hook).", message (Hooks.bashSecretDecision cfg "git commit --no-verify -m x"))
+    Assert.Equal("reins: Bash command blocked: it writes .gitleaksignore, a gitleaks allowlist file that only the human edits.", message (Hooks.bashSecretDecision cfg "echo x >> .gitleaksignore"))
 
 [<Fact>]
 let ``pre-read blocks protected secret files for Read, Grep and Glob`` () =
     let cfg = Secrets.emptyConfig
     let d = Hooks.preReadDecision cfg (Some "Read") (Some "/p/.env") None None
     Assert.True(blocked d)
-    Assert.StartsWith("agentic-tool: read of /p/.env blocked: it is a protected secret file (.env); its values must not enter the conversation.", message d)
+    Assert.StartsWith("reins: read of /p/.env blocked: it is a protected secret file (.env); its values must not enter the conversation.", message d)
     Assert.False(blocked (Hooks.preReadDecision cfg (Some "Read") (Some "/p/.env.example") None None))
     Assert.False(blocked (Hooks.preReadDecision cfg (Some "Read") (Some "/p/src/app.ts") None None))
     Assert.True(blocked (Hooks.preReadDecision cfg (Some "Grep") None (Some "certs/server.pem") None))
@@ -245,9 +245,9 @@ let ``pre-read blocks protected secret files for Read, Grep and Glob`` () =
 let ``pre-edit decisions: content hit, allowlist file, manifest secrets`` () =
     let hit = [ ({ Rule = "github-token"; Line = 2 }: Secrets.Hit) ]
     let d = Hooks.secretEditDecision "src/a.ts" false false hit
-    Assert.StartsWith("agentic-tool: edit of src/a.ts blocked: the new text contains what looks like a secret (github-token on line 2 of the new text).", message d)
-    Assert.StartsWith("agentic-tool: edit of .gitleaksignore blocked: the gitleaks allowlist files (.gitleaksignore, .gitleaks.toml) are the human's;", message (Hooks.secretEditDecision ".gitleaksignore" true false []))
-    Assert.StartsWith("agentic-tool: edit of pipeline.manifest.json blocked: it changes orchestration.secrets", message (Hooks.secretEditDecision "pipeline.manifest.json" false true []))
+    Assert.StartsWith("reins: edit of src/a.ts blocked: the new text contains what looks like a secret (github-token on line 2 of the new text).", message d)
+    Assert.StartsWith("reins: edit of .gitleaksignore blocked: the gitleaks allowlist files (.gitleaksignore, .gitleaks.toml) are the human's;", message (Hooks.secretEditDecision ".gitleaksignore" true false []))
+    Assert.StartsWith("reins: edit of pipeline.manifest.json blocked: it changes orchestration.secrets", message (Hooks.secretEditDecision "pipeline.manifest.json" false true []))
     Assert.False(blocked (Hooks.secretEditDecision "src/a.ts" false false []))
 
 [<Fact>]
@@ -266,7 +266,7 @@ let ``prompt-submit block JSON names the rule, never the value`` () =
     let json = JsonNode.Parse(Hooks.promptBlockJson hits).AsObject()
     Assert.Equal("block", json["decision"].GetValue<string>())
     let reason = json["reason"].GetValue<string>()
-    Assert.StartsWith("agentic-tool: your message was not sent: it contains what looks like a secret (github-token on line 1).", reason)
+    Assert.StartsWith("reins: your message was not sent: it contains what looks like a secret (github-token on line 1).", reason)
     Assert.DoesNotContain(gh.Substring(0, 8), Hooks.promptBlockJson hits)
     Assert.True(json["hookSpecificOutput"].["suppressOriginalPrompt"].GetValue<bool>())
     Assert.Equal("UserPromptSubmit", json["hookSpecificOutput"].["hookEventName"].GetValue<string>())
@@ -564,7 +564,7 @@ let ``installPreCommit: fresh, chained, idempotent, hooksPath WARN, not a reposi
             let project = Path.Combine(root, "p")
             Directory.CreateDirectory project |> ignore
             PathSafety.withRoot project (fun () ->
-                Assert.Equal<string list>([ "INFO git pre-commit hook: not a git repository, nothing installed (run agentic-tool update after git init)" ], Secrets.installPreCommit project))
+                Assert.Equal<string list>([ "INFO git pre-commit hook: not a git repository, nothing installed (run reins update after git init)" ], Secrets.installPreCommit project))
             gitIn project [ "init"; "--quiet" ] |> ignore
             let hookDir = Path.Combine(project, ".git", "hooks")
             Directory.CreateDirectory hookDir |> ignore
@@ -572,7 +572,7 @@ let ``installPreCommit: fresh, chained, idempotent, hooksPath WARN, not a reposi
             if File.Exists hook then File.Delete hook
             PathSafety.withRoot project (fun () ->
                 let first = Secrets.installPreCommit project
-                Assert.Equal<string list>([ "OK git pre-commit hook: installed the agentic-tool secret scan (.git/hooks/pre-commit runs agentic-tool hook git-pre-commit)" ], first)
+                Assert.Equal<string list>([ "OK git pre-commit hook: installed the reins secret scan (.git/hooks/pre-commit runs reins hook git-pre-commit)" ], first)
                 Assert.Contains(Secrets.hookLine, File.ReadAllText hook)
                 if not (OperatingSystem.IsWindows()) then
                     Assert.True(File.GetUnixFileMode(hook).HasFlag(UnixFileMode.UserExecute))
@@ -582,7 +582,7 @@ let ``installPreCommit: fresh, chained, idempotent, hooksPath WARN, not a reposi
                 File.WriteAllText(hook, "#!/bin/sh\necho user-hook-ran\n")
                 Assert.Equal("fail", fst (Secrets.preCommitStatus project))
                 let chained = Secrets.installPreCommit project
-                Assert.Equal<string list>([ "OK git pre-commit hook: added the agentic-tool secret scan block at the top of your existing .git/hooks/pre-commit (your hook is kept and runs after it)" ], chained)
+                Assert.Equal<string list>([ "OK git pre-commit hook: added the reins secret scan block at the top of your existing .git/hooks/pre-commit (your hook is kept and runs after it)" ], chained)
                 let text = File.ReadAllText hook
                 Assert.Contains("echo user-hook-ran", text)
                 Assert.True(text.IndexOf(Secrets.hookLine) < text.IndexOf("echo user-hook-ran"))
@@ -592,13 +592,13 @@ let ``installPreCommit: fresh, chained, idempotent, hooksPath WARN, not a reposi
                 match Secrets.installPreCommit project with
                 | [ w ] ->
                     Assert.StartsWith("WARN git pre-commit hook not installed: core.hooksPath is set (.githooks)", w)
-                    Assert.EndsWith("add this line to your pre-commit hook: agentic-tool hook git-pre-commit", w)
+                    Assert.EndsWith("add this line to your pre-commit hook: reins hook git-pre-commit", w)
                 | other -> failwith $"unexpected {other}"
                 Assert.False(Directory.Exists(Path.Combine(project, ".githooks")))
                 Assert.Equal("warn", fst (Secrets.preCommitStatus project))
                 // the user added the line to their own hook: reported as covered
                 Directory.CreateDirectory(Path.Combine(project, ".githooks")) |> ignore
-                File.WriteAllText(Path.Combine(project, ".githooks", "pre-commit"), "#!/bin/sh\nagentic-tool hook git-pre-commit\n")
+                File.WriteAllText(Path.Combine(project, ".githooks", "pre-commit"), "#!/bin/sh\nreins hook git-pre-commit\n")
                 Assert.Equal("pass", fst (Secrets.preCommitStatus project))
                 gitIn project [ "config"; "--unset"; "core.hooksPath" ] |> ignore
                 // husky: nothing written
@@ -617,17 +617,17 @@ let ``git-pre-commit: blocked, clean, gitleaks missing, scan failed`` () =
             let found = FakeGitleaks((fun _ -> findingJson "src/a.txt" 7), Some 3)
             let code, err = Secrets.gitPreCommitWith found.Runner (Some "gitleaks") project
             Assert.Equal(1, code)
-            Assert.StartsWith("agentic-tool: commit blocked: gitleaks found 1 secret(s) in the staged changes:\n  src/a.txt:7 (github-pat)", err)
+            Assert.StartsWith("reins: commit blocked: gitleaks found 1 secret(s) in the staged changes:\n  src/a.txt:7 (github-pat)", err)
             let args, _, _ = found.Calls[0]
             for a in [ "git"; "--pre-commit"; "--staged"; "--redact" ] do
                 Assert.Contains(a, args)
             Assert.Equal((0, ""), Secrets.gitPreCommitWith (FakeGitleaks((fun _ -> "[]"), Some 0)).Runner (Some "gitleaks") project)
             let mcode, merr = Secrets.gitPreCommitWith found.Runner None project
             Assert.Equal(1, mcode)
-            Assert.StartsWith("agentic-tool: commit blocked: gitleaks is not installed", merr)
+            Assert.StartsWith("reins: commit blocked: gitleaks is not installed", merr)
             let fcode, ferr = Secrets.gitPreCommitWith (FakeGitleaks((fun _ -> ""), Some 1)).Runner (Some "gitleaks") project
             Assert.Equal(1, fcode)
-            Assert.StartsWith("agentic-tool: commit blocked: the secret scan failed (gitleaks exited 1", ferr)))
+            Assert.StartsWith("reins: commit blocked: the secret scan failed (gitleaks exited 1", ferr)))
 
 // ---------------------------------------------------------------------------
 // Install and verify
@@ -637,8 +637,8 @@ let ``git-pre-commit: blocked, clean, gitleaks missing, scan failed`` () =
 let ``the claude hooks include pre-read, and secretHooksMissing sees a missing one`` () =
     withTemp (fun root ->
         let specs = Apply.hookSpecsFor [ "claude" ] (fun () -> "Edit|Write|Bash|Read")
-        Assert.Contains(specs, fun (e, m, c) -> e = "PreToolUse" && m = Some "Read|Grep|Glob" && c = "agentic-tool hook pre-read")
-        Assert.Equal<string list>([ "PreToolUse Edit|Write|MultiEdit|NotebookEdit → agentic-tool hook pre-edit"; "PreToolUse Read|Grep|Glob → agentic-tool hook pre-read"; "PostToolUse → agentic-tool hook post-tool" ], Settings.secretHooksMissing root)
+        Assert.Contains(specs, fun (e, m, c) -> e = "PreToolUse" && m = Some "Read|Grep|Glob" && c = "reins hook pre-read")
+        Assert.Equal<string list>([ "PreToolUse Edit|Write|MultiEdit|NotebookEdit → reins hook pre-edit"; "PreToolUse Read|Grep|Glob → reins hook pre-read"; "PostToolUse → reins hook post-tool" ], Settings.secretHooksMissing root)
         PathSafety.withRoot root (fun () -> Settings.applyClaudeHooks root specs |> ignore)
         Assert.Empty(Settings.secretHooksMissing root)
         Assert.Empty(Settings.attestHooksMissing root))
@@ -660,7 +660,7 @@ let ``the post-tool matcher covers the tools whose output can show a secret`` ()
 let ``verify secrets findings`` () =
     let sev (fs: Verify.Finding list) = fs |> List.map (fun f -> f.Severity)
     Assert.Equal<Verify.Severity list>([ Verify.Pass; Verify.Pass ], sev (Verify.secretFindingsOf true [] ("pass", "ok")))
-    Assert.Equal<Verify.Severity list>([ Verify.Fail; Verify.Warn ], sev (Verify.secretFindingsOf true [ "PreToolUse Read|Grep|Glob → agentic-tool hook pre-read" ] ("warn", "hooksPath")))
+    Assert.Equal<Verify.Severity list>([ Verify.Fail; Verify.Warn ], sev (Verify.secretFindingsOf true [ "PreToolUse Read|Grep|Glob → reins hook pre-read" ] ("warn", "hooksPath")))
     Assert.Equal<Verify.Severity list>([ Verify.Fail ], sev (Verify.secretFindingsOf false [] ("fail", "missing")))
     Assert.Contains("secrets", Verify.implementedChecks)
 
@@ -721,7 +721,7 @@ let ``F2 snapshot: first take, a project change is not in effect, accept puts it
             let t0 = DateTime(2026, 12, 3, 10, 0, 0, DateTimeKind.Utc)
             // no snapshot yet: the defaults, with a note that names secrets accept
             Assert.Equal(Secrets.emptyConfig, Secrets.loadConfig (Some project))
-            Assert.Contains("agentic-tool secrets accept", (Secrets.allowlistNoteOf project).Value)
+            Assert.Contains("reins secrets accept", (Secrets.allowlistNoteOf project).Value)
             // first apply: the snapshot is taken; the template's empty lists count as nothing
             let first = Secrets.ensureSnapshot project "apply" t0
             Assert.StartsWith("OK secret allowlist: took the first snapshot", first.Head)
@@ -737,7 +737,7 @@ let ``F2 snapshot: first take, a project change is not in effect, accept puts it
             let note = (Secrets.allowlistNoteOf project).Value
             Assert.Contains(".gitleaksignore", note)
             Assert.Contains("orchestration.secrets in pipeline.manifest.json", note)
-            Assert.EndsWith("not in effect until the human runs agentic-tool secrets accept in a terminal", note)
+            Assert.EndsWith("not in effect until the human runs reins secrets accept in a terminal", note)
             Assert.Equal<string list>([ "secret_allowlist_changed: " + note ], Secrets.allowlistReason project)
             // apply/update again: the existing snapshot is NOT refreshed (a WARN names the difference)
             let again = Secrets.ensureSnapshot project "update" (t0.AddMinutes 5.0)
@@ -916,7 +916,7 @@ let ``F2 the remedy names the 3-part fingerprint and secrets accept`` () =
     let remedy = Secrets.findingReasons fs |> List.last
     Assert.Contains("src/a.py:github-pat:3", remedy)
     Assert.Contains("b.txt:aws-access-token:1", remedy)
-    Assert.Contains("then run agentic-tool secrets accept in a terminal", remedy)
+    Assert.Contains("then run reins secrets accept in a terminal", remedy)
 
 // ---------------------------------------------------------------------------
 // Fix round: protected-file reads (F6) and the Bash list (F7)
@@ -1106,7 +1106,7 @@ let ``F7 Bash list: corrected passes and new blocks`` () =
           "aws secretsmanager get-secret-value --secret-id db"; "git show HEAD:.env"; "git show main:config/.env.production"; "git diff .env"
           "git log -p -- .env"; "docker compose config"; "docker-compose config"; "aws ssm get-parameter --name x --with-decryption"
           "cp /tmp/x .gitleaksignore"; "mv /tmp/x .gitleaksignore"; "sed -i 's/a/b/' .gitleaksignore"; "cp a sub/.gitleaks.toml"
-          "echo x>.gitleaksignore"; "agentic-tool secrets accept"; "/usr/local/bin/agentic-tool secrets accept --target ."
+          "echo x>.gitleaksignore"; "reins secrets accept"; "/usr/local/bin/reins secrets accept --target ."
           "dotnet src/Agentic.Tool/bin/Agentic.Tool.dll secrets accept"; "dotnet run --project src/Agentic.Tool -- secrets accept"
           "git commit -n -m x"; "git commit -anm x"; "printenv DB_PASSWORD" ]
     for c in blocks do
@@ -1115,12 +1115,12 @@ let ``F7 Bash list: corrected passes and new blocks`` () =
         [ "echo $TOKENIZERS_PARALLELISM"; "echo \"token file: $GITHUB_TOKEN_FILE\""; "echo $GOOGLE_APPLICATION_CREDENTIALS_PATH"; "echo $API_URL"
           "echo $SECRET_NAME"; "git commit -uno -m x"; "git commit -m n"; "git commit -mn"; "echo 'use $TOKEN at runtime' > docs/note.md"
           "echo use \\$TOKEN at runtime"; "kubectl get secrets"; "kubectl describe secret db"; "git show HEAD:src/app.ts"; "git diff src/app.ts"
-          "git log -p src/app.ts"; "docker compose up -d"; "cp .gitleaksignore /tmp/backup"; "agentic-tool secrets"; "echo $PWD"; "echo $PATH" ]
+          "git log -p src/app.ts"; "docker compose up -d"; "cp .gitleaksignore /tmp/backup"; "reins secrets"; "echo $PWD"; "echo $PATH" ]
     for c in passes do
         Assert.False(blocked (Hooks.bashSecretDecision cfg c), $"blocked by mistake: {c} -> {message (Hooks.bashSecretDecision cfg c)}")
     for n in [ "GITHUB_TOKEN"; "DB_PASSWORD"; "API_KEY"; "apiKey"; "AWS_SECRET_ACCESS_KEY"; "NPM_TOKEN"; "GH_PAT" ] do
         Assert.True(Secrets.isSecretVarName n, n)
     for n in [ "TOKENIZERS_PARALLELISM"; "GITHUB_TOKEN_FILE"; "TOKEN_PATH"; "AUTH_URL"; "SECRET_NAME"; "TOKEN_HEADER"; "PATH"; "PWD" ] do
         Assert.False(Secrets.isSecretVarName n, n)
-    Assert.StartsWith("agentic-tool: Bash command blocked: agentic-tool secrets accept is a human-only command", message (Hooks.bashSecretDecision cfg "agentic-tool secrets accept"))
-    Assert.Contains("the human runs it in a terminal", message (Hooks.bashSecretDecision cfg "agentic-tool secrets accept"))
+    Assert.StartsWith("reins: Bash command blocked: reins secrets accept is a human-only command", message (Hooks.bashSecretDecision cfg "reins secrets accept"))
+    Assert.Contains("the human runs it in a terminal", message (Hooks.bashSecretDecision cfg "reins secrets accept"))

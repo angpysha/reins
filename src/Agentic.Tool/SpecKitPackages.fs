@@ -362,12 +362,12 @@ let run (pipelineHome: string) (argv: string list) =
     match argv with
     | []
     | ("-h" | "--help" | "help") :: _ ->
-        printfn "agentic-tool speckit-packages — install/update Spec Kit packages from packages.yml"
+        printfn "reins speckit-packages — install/update Spec Kit packages from packages.yml"
         printfn ""
         printfn "Usage:"
-        printfn "  agentic-tool speckit-packages list    [--target DIR] [--file PATH]"
-        printfn "  agentic-tool speckit-packages install [--target DIR] [--file PATH] [--id ID]"
-        printfn "  agentic-tool speckit-packages update  [--target DIR] [--file PATH] [--id ID]"
+        printfn "  reins speckit-packages list    [--target DIR] [--file PATH]"
+        printfn "  reins speckit-packages install [--target DIR] [--file PATH] [--id ID]"
+        printfn "  reins speckit-packages update  [--target DIR] [--file PATH] [--id ID]"
         printfn ""
         printfn "Default --file: <tool catalog>/speckit-tools/packages.yml"
         printfn "Merge-only: never removes packages absent from the list."

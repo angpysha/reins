@@ -34,7 +34,7 @@ There is **no** Windows-ARM, Linux-ARM, or Intel-macOS build; build from source
 
 | When | Who |
 |------|-----|
-| During **`agentic-tool apply`** / adapt setup, to stand up local semantic search | Coordinator / devops |
+| During **`reins apply`** / adapt setup, to stand up local semantic search | Coordinator / devops |
 | `mcp-codebase-search` is unavailable and you want an offline backend | Any agent hitting DEGRADED mode |
 | Onboarding a new machine to the pipeline | Human |
 

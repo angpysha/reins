@@ -1,5 +1,5 @@
 # session-ui.ps1 — Basic local file-backed session UI over _code_agent/
-# Prefer: agentic-tool dashboard (multi-workspace hub). This script remains for per-repo session detail.
+# Prefer: reins dashboard (multi-workspace hub). This script remains for per-repo session detail.
 # Usage:
 #   pwsh ./scripts/session-ui.ps1
 #   pwsh ./scripts/session-ui.ps1 -Port 8765 -RepoRoot /path/to/repo
@@ -19,7 +19,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib/SafeIO.ps1')   # every write goes through the path-safety helpers
-. (Join-Path $PSScriptRoot 'lib/RunView.ps1')  # read-only run snapshot (agentic-tool runs --snapshot); never resumes a run
+. (Join-Path $PSScriptRoot 'lib/RunView.ps1')  # read-only run snapshot (reins runs --snapshot); never resumes a run
 
 function Find-RepoRoot {
     param([string]$Start)
@@ -905,7 +905,7 @@ function Write-DetailHtml {
   </nav>
 
   <section class="panel" id="run">
-    <div class="panel-head"><h2>Run (agent steps)</h2><span class="meta">agentic-tool runs --snapshot</span></div>
+    <div class="panel-head"><h2>Run (agent steps)</h2><span class="meta">reins runs --snapshot</span></div>
     <div class="panel-body">
       $(New-RunViewHtml -Snap $Detail.run -SessionName $Detail.id -SessionDir $Detail.path -SnapshotError ([string]$Detail.run_error))
     </div>

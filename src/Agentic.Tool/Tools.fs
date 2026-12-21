@@ -1,12 +1,12 @@
 module Agentic.Tool.Tools
 
-// Tool requirements and `agentic-tool tools check` (spec 014 FR-066, FR-067, FR-073, FR-074;
+// Tool requirements and `reins tools check` (spec 014 FR-066, FR-067, FR-073, FR-074;
 // contracts/agent-step-and-cli.md "Tool check and enforcement").
 //
 // Requirements are data: `<catalog>/core/tools.yml`, then `<catalog>/packs/<enabled>/tools.yml`,
 // then `<project>/.agents/tools.yml`; a later layer replaces a tool with the same `id`.
 // Every external call is an argument list started directly (never through sh/bash/cmd/pwsh), with
-// stdin closed and a time box, so a hanging or stdin-reading tool cannot hang agentic-tool.
+// stdin closed and a time box, so a hanging or stdin-reading tool cannot hang reins.
 
 open System
 open System.Diagnostics
@@ -641,7 +641,7 @@ let gitleaksScanProbe () : Result<string, string> =
                 | _, true, _ -> Error $"timed out after {probeTimeoutMs / 1000}s"
                 | _, _, Some 0 when text = "[]" -> Result.Ok "ok (gitleaks dir scanned an empty folder)"
                 | _, _, Some 0 -> Error "gitleaks dir exited 0 but did not write an empty JSON report"
-                | _, _, Some code -> Error $"gitleaks dir of an empty folder exited {code} (expected 0); this gitleaks cannot run the scans agentic-tool needs"
+                | _, _, Some code -> Error $"gitleaks dir of an empty folder exited {code} (expected 0); this gitleaks cannot run the scans reins needs"
                 | _ -> Error "no exit code"
         finally
             Registry.deleteUserStateTree root
@@ -922,7 +922,7 @@ let staticErrors (reqs: Requirements) : string list =
                   yield $"tools: tool '{t.Id}' ({t.Source}) can be required but has no build for supported OS {csv missing}" ]
 
 // ---------------------------------------------------------------------------
-// CLI: agentic-tool tools check [--target DIR] [--lane L] [--json]
+// CLI: reins tools check [--target DIR] [--lane L] [--json]
 // ---------------------------------------------------------------------------
 
 let runCli (args: string list) : int =
@@ -939,7 +939,7 @@ let runCli (args: string list) : int =
             | "--no-cache" :: tail -> mode <- Refresh; parse tail
             | "--target" :: v :: tail -> target <- normalizePath v; parse tail
             | "--lane" :: v :: tail -> lane <- Some v; parse tail
-            | other :: _ -> raise (ArgumentException($"unknown tools check arg: {other} (usage: agentic-tool tools check [--target DIR] [--lane L] [--json] [--no-cache])"))
+            | other :: _ -> raise (ArgumentException($"unknown tools check arg: {other} (usage: reins tools check [--target DIR] [--lane L] [--json] [--no-cache])"))
         parse rest
         let laneIds = Timing.time "tools.laneIds" (fun () -> laneIdsFor target)
         match lane with
@@ -963,5 +963,5 @@ let runCli (args: string list) : int =
                     eprintfn "ERROR required tool '%s' is %s — fix (%s): %s" t.Id (statusName t.Status) report.Os (defaultArg t.Fix "-")
                 1
     | _ ->
-        eprintfn "usage: agentic-tool tools check [--target DIR] [--lane L] [--json] [--no-cache]"
+        eprintfn "usage: reins tools check [--target DIR] [--lane L] [--json] [--no-cache]"
         2

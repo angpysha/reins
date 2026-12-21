@@ -27,7 +27,7 @@ Installs a composed **`.editorconfig`** at the repo root from curated templates 
 
 | When | Who |
 |------|-----|
-| After **`agentic-tool apply`** / before first implementation | Coordinator or developer |
+| After **`reins apply`** / before first implementation | Coordinator or developer |
 | Repo has **no** `.editorconfig` or incomplete sections | Human requests style baseline |
 | **Multi-stack** monorepo (e.g. .NET API + React SPA) | Pick multiple stacks |
 

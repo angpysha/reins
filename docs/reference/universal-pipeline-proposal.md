@@ -211,7 +211,7 @@ second repo (e.g. empty Flutter app).
 
 | Step | Tool | Location |
 |------|------|----------|
-| 1. Install scaffold | `agentic-tool install` | [scripts/agentic-tool](../scripts/agentic-tool) |
+| 1. Install scaffold | `reins install` | [scripts/agentic-tool](../scripts/agentic-tool) |
 | 2. Adapt (code-search first) | `.agents` adapt skill | [.agents/SKILL.md](../.agents/SKILL.md) |
 | 3. Verify | `verify-pipeline.ps1` | [.agents/scripts/verify-pipeline.ps1](../.agents/scripts/verify-pipeline.ps1) |
 | Contract | `pipeline.manifest.json` | repo root |

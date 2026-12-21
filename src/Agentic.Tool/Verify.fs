@@ -1,6 +1,6 @@
 module Agentic.Tool.Verify
 
-// `agentic-tool verify` checks that need YAML parsing (spec 014 increment A, contracts/registries.md
+// `reins verify` checks that need YAML parsing (spec 014 increment A, contracts/registries.md
 // "Verify checks"). They run before `verify-pipeline.ps1`; the script keeps the structural checks.
 //
 // Severity in increment A (contract table):
@@ -657,7 +657,7 @@ let isCatalogLane (l: Lane) =
     | Project -> false
 
 /// I1 message of a hand-edited installed catalog lane.
-let differsFromCatalog (laneId: string) = $"installed lane {laneId} differs from the catalog; run `agentic-tool update`"
+let differsFromCatalog (laneId: string) = $"installed lane {laneId} differs from the catalog; run `reins update`"
 
 /// I1 (IO): the installed copy of a catalog lane differs from its catalog source.
 let installedDiffersFromCatalog (target: string) (l: Lane) : bool =
@@ -683,7 +683,7 @@ let laneSourceShown (l: Lane) : string =
 /// The remedy of a lane package problem (Q14): a project package is the user's file; a catalog one is the tool's.
 let laneSourceRemedy (l: Lane) : string =
     match l.Layer with
-    | Project -> $"edit or delete {laneSourceShown l}, then run agentic-tool apply"
+    | Project -> $"edit or delete {laneSourceShown l}, then run reins apply"
     | _ -> $"the catalog lane {laneSourceShown l} is broken: update the tool or the pack"
 
 /// D3/I4: problems of one lane package's own file (base, no overlay), each prefixed with its shown path: the YAML
@@ -759,12 +759,12 @@ let installedRemedy (l: Lane) (overlaySources: string list) (problem: string) : 
         Regex.Matches(problem, @"\.specify/workflows/overlays/[^\s:;,()]+") |> Seq.map (fun m -> m.Value) |> Seq.distinct |> Seq.toList
     let named = (overlaySources |> List.filter (fun s -> problem.Contains s)) @ inText |> List.distinct
     match named, overlaySources with
-    | n :: _, _ -> $"{n} is your overlay: edit or delete it; agentic-tool update keeps it"
-    | [], (_ :: _ as all) -> $"""caused by the lane's overlay(s) {String.Join(", ", all)}: edit or delete the overlay; agentic-tool update keeps overlays"""
+    | n :: _, _ -> $"{n} is your overlay: edit or delete it; reins update keeps it"
+    | [], (_ :: _ as all) -> $"""caused by the lane's overlay(s) {String.Join(", ", all)}: edit or delete the overlay; reins update keeps overlays"""
     | [], [] ->
         match l.Layer with
-        | Project -> $"edit .agents/workflows/{Path.GetFileName l.SourceDir}/workflow.yml (or delete it), then run agentic-tool apply"
-        | _ -> "run agentic-tool update to reinstall the lane"
+        | Project -> $"edit .agents/workflows/{Path.GetFileName l.SourceDir}/workflow.yml (or delete it), then run reins apply"
+        | _ -> "run reins update to reinstall the lane"
 
 /// The lane file of a package (since D the only one: the agent-step variant `workflow.agent.yml` is gone).
 let private laneWorkflowFiles (l: Lane) : string list =
@@ -840,14 +840,14 @@ let v9InstalledFindings (target: string) (lanes: Lane list) : Finding list =
               let source = Path.Combine(l.SourceDir, "lane.yml")
               if l.SourceDir <> "" && File.Exists installed && File.Exists source && not (sameLaneText (File.ReadAllText installed) (File.ReadAllText source)) then
                   let src = (laneSourceShown l).Replace("workflow.yml", "lane.yml")
-                  yield finding "V9" Warn $".specify/workflows/{l.Workflow}/lane.yml differs from {src}; the installed lane.yml is ignored (the tool reads {src}); agentic-tool update restores it" ]
+                  yield finding "V9" Warn $".specify/workflows/{l.Workflow}/lane.yml differs from {src}; the installed lane.yml is ignored (the tool reads {src}); reins update restores it" ]
     let warns =
         laneYmlWarns @
         [ for l in lanes |> List.filter (fun l -> l.Layer = Project && l.SourceDir <> "") do
               let installed = Path.Combine(target, ".specify", "workflows", l.Workflow, "workflow.yml")
               let source = Path.Combine(l.SourceDir, "workflow.yml")
               if File.Exists installed && File.Exists source && not (sameLaneText (File.ReadAllText installed) (File.ReadAllText source)) then
-                  yield finding "V9" Warn $"installed lane {l.Lane} (.specify/workflows/{l.Workflow}/) differs from its project lane package .agents/workflows/{Path.GetFileName l.SourceDir}/; run agentic-tool apply to install the package"
+                  yield finding "V9" Warn $"installed lane {l.Lane} (.specify/workflows/{l.Workflow}/) differs from its project lane package .agents/workflows/{Path.GetFileName l.SourceDir}/; run reins apply to install the package"
           for w in orphanLaneFolders target lanes do
               yield finding "V9" Warn $".specify/workflows/{w}/ holds a lane copy that is no resolved lane (its project lane package was deleted?); the tool has no record of installing it, so it is kept: delete the folder if you no longer need it" ]
     match fails with
@@ -965,12 +965,12 @@ let v8Findings (catalog: string) (target: string) (lanes: Lane list) : Finding l
     elif not (Directory.Exists(catalogDir)) then
         [ finding "V8" Fail $"lane(s) {csv users} use type: agent but the catalog has no speckit-tools/steps/agent/ ({catalog})" ]
     elif not (Directory.Exists(installedDir)) then
-        [ finding "V8" Fail $".specify/workflows/steps/agent/ is missing; lane(s) {csv users} use type: agent (run agentic-tool update)" ]
+        [ finding "V8" Fail $".specify/workflows/steps/agent/ is missing; lane(s) {csv users} use type: agent (run reins update)" ]
     else
         match dirDifferences catalogDir installedDir with
         | [] -> [ finding "V8" Pass $".specify/workflows/steps/agent/ equals the catalog copy ({(dirFileHashes catalogDir).Length} file(s)); used by lane(s) {csv users}" ]
         | diffs ->
-            [ for d in diffs -> finding "V8" Fail $".specify/workflows/steps/agent/{d} (run agentic-tool apply to reinstall it)" ]
+            [ for d in diffs -> finding "V8" Fail $".specify/workflows/steps/agent/{d} (run reins apply to reinstall it)" ]
 
 // ---------------------------------------------------------------------------
 // Host adapters (T096): lane host, unverified rows, opt-in extra arguments
@@ -1018,7 +1018,7 @@ let attestFinding (laneHost: Result<HostAdapters.Adapter, string>) (promptHookIn
     | Ok a when a.Host <> "claude" ->
         [ finding "gates" Warn $"gate verdicts are not human-attested on host {a.Host}: its gate answers are recorded unattested (only Claude Code's prompt hook records the human's own answer)" ]
     | Ok a when not promptHookInstalled ->
-        [ finding "gates" Warn $"gate verdicts are not human-attested on host {a.Host}: the agentic-tool prompt-submit hook is not in .claude/settings.json (run agentic-tool apply); runs started now record gate answers unattested" ]
+        [ finding "gates" Warn $"gate verdicts are not human-attested on host {a.Host}: the reins prompt-submit hook is not in .claude/settings.json (run reins apply); runs started now record gate answers unattested" ]
     | _ -> []
 
 let attestFindings (target: string) (manifest: Text.Json.Nodes.JsonObject option) (hosts: string list) : Finding list =
@@ -1030,7 +1030,7 @@ let secretFindingsOf (claudeHost: bool) (missingHooks: string list) (preCommit: 
     [ if claudeHost then
           match missingHooks with
           | [] -> yield finding "secrets" Pass "Claude Code secret hooks installed (pre-edit, pre-bash, pre-read, prompt-submit, post-tool)"
-          | ms -> for m in ms -> finding "secrets" Fail $"Claude Code hook missing: {m}; run agentic-tool apply (secret leak protection, spec 019)"
+          | ms -> for m in ms -> finding "secrets" Fail $"Claude Code hook missing: {m}; run reins apply (secret leak protection, spec 019)"
       let sev, msg = preCommit
       yield finding "secrets" (match sev with "pass" -> Pass | "fail" -> Fail | _ -> Warn) msg ]
 
@@ -1039,7 +1039,7 @@ let secretFindingsOf (claudeHost: bool) (missingHooks: string list) (preCommit: 
 let allowlistFindings (target: string) : Finding list =
     match Secrets.readSnapshot target with
     | None ->
-        [ finding "secrets" Warn "no accepted secret allowlist snapshot for this project: the checks use the default rules with no allowlist; run agentic-tool update (it takes the first snapshot) or agentic-tool secrets accept" ]
+        [ finding "secrets" Warn "no accepted secret allowlist snapshot for this project: the checks use the default rules with no allowlist; run reins update (it takes the first snapshot) or reins secrets accept" ]
     | Some s ->
         let state = Secrets.currentAllowlist target
         [ match Secrets.allowlistNoteOf target with
@@ -1127,14 +1127,14 @@ let enrichSkillError (error: string) : string =
     if error.StartsWith("skill_class:") then
         let fix =
             if layer.Success && layer.Groups[1].Value = "project" then
-                "agentic-tool skills bind <skill> --roles a,b | --all-roles (or class user_command)"
+                "reins skills bind <skill> --roles a,b | --all-roles (or class user_command)"
             else
                 "declare exactly one `class: run_only` (with roles) or `class: user_command` for it"
         $"{error} [file: {file}; fix: {fix}]"
     elif error.StartsWith("skill_roles:") then
-        $"{error} [file: {file}; fix: run_only needs `roles: [..]` or \"*\" (roles from core/roles.yml); user_command takes none; project skills: agentic-tool skills bind <skill> --roles a,b | --all-roles]"
+        $"{error} [file: {file}; fix: run_only needs `roles: [..]` or \"*\" (roles from core/roles.yml); user_command takes none; project skills: reins skills bind <skill> --roles a,b | --all-roles]"
     elif error.StartsWith("skill_dup:") then
-        $"{error} [file: {file}; fix: keep one declaration; rename the project skill or remove it with agentic-tool skills remove <skill>]"
+        $"{error} [file: {file}; fix: keep one declaration; rename the project skill or remove it with reins skills remove <skill>]"
     else
         $"{error} [file: {file}; fix: a module (applies_to) is run_only; remove its user_command declaration]"
 
@@ -1206,24 +1206,24 @@ let placementFindings (isModuleName: string -> bool) (actions: Placement.Action 
           let head = items.Head
           match kind with
           | "missing" ->
-              yield finding check Fail $"{dir}: copy is missing {shown} (expected from {head.Detail}); fix: agentic-tool apply"
+              yield finding check Fail $"{dir}: copy is missing {shown} (expected from {head.Detail}); fix: reins apply"
           | "differs" ->
               let more = if files.Length > 1 then " (+" + string (files.Length - 1) + " more file(s))" else ""
               yield
                   finding
                       check
                       Fail
-                      $"{dir}/{files.Head}: copy differs from its source {head.Detail}{more}; fix: agentic-tool apply restores it (own changes belong in a project skill: agentic-tool skills add <path>)"
+                      $"{dir}/{files.Head}: copy differs from its source {head.Detail}{more}; fix: reins apply restores it (own changes belong in a project skill: reins skills add <path>)"
           | "stale" ->
-              yield finding check Fail $"{dir}: tool-placed copy that agent '{head.Detail}' no longer declares (role binding or winner changed); fix: agentic-tool apply removes it"
+              yield finding check Fail $"{dir}: tool-placed copy that agent '{head.Detail}' no longer declares (role binding or winner changed); fix: reins apply removes it"
           | "stray" ->
-              yield finding check Fail $"{dir}: module is in a folder of agent '{head.Detail}', which does not declare it in applies_to; fix: delete {dir} (modules are placed by agentic-tool apply only)"
+              yield finding check Fail $"{dir}: module is in a folder of agent '{head.Detail}', which does not declare it in applies_to; fix: delete {dir} (modules are placed by reins apply only)"
           | _ ->
               yield
                   finding
                       check
                       Fail
-                      $"{dir}: not placed by the tool (not in .agents/placement.lock.json): {shown}; kept, not deleted; to bind it to roles run: agentic-tool skills add {dir} (--roles a,b | --all-roles)" ]
+                      $"{dir}: not placed by the tool (not in .agents/placement.lock.json): {shown}; kept, not deleted; to bind it to roles run: reins skills add {dir} (--roles a,b | --all-roles)" ]
 
 /// Host skill directories: a `run_only` skill (V16) or a module (V10) in one, a skill in both a host directory
 /// and an agent folder (V16), and a skill nobody declared (reported, WARN, names `skills add`; FR-106).
@@ -1248,19 +1248,19 @@ let hostDirFindingsWith (knownCatalog: string -> bool) (entries: SkillMeta.Skill
                   finding
                       "V10"
                       Fail
-                      $"module '{name}' is in a host skill directory ({csv paths}); modules live only in .agents/agents/<agent>/modules/; fix: delete {paths.Head} and run agentic-tool apply"
+                      $"module '{name}' is in a host skill directory ({csv paths}); modules live only in .agents/agents/<agent>/modules/; fix: delete {paths.Head} and run reins apply"
           | Some(e :: _) when e.Support && not (SkillMeta.supportInHost entries e) ->
               yield
                   finding
                       "V16"
                       Fail
-                      $"support folder '{name}' is in a host skill directory ({csv paths}) but no user_command skill uses it (used_by: {csv e.UsedBy}); it belongs only in the agent folders of those skills; fix: delete {paths.Head} and run agentic-tool apply"
+                      $"support folder '{name}' is in a host skill directory ({csv paths}) but no user_command skill uses it (used_by: {csv e.UsedBy}); it belongs only in the agent folders of those skills; fix: delete {paths.Head} and run reins apply"
           | Some(e :: _) when e.Class = SkillMeta.classRunOnly ->
               yield
                   finding
                       "V16"
                       Fail
-                      $"run_only skill '{name}' is in a host skill directory ({csv paths}); it belongs only in the folders of the agents serving its roles (FR-085); fix: delete {paths.Head} and run agentic-tool apply"
+                      $"run_only skill '{name}' is in a host skill directory ({csv paths}); it belongs only in the folders of the agents serving its roles (FR-085); fix: delete {paths.Head} and run reins apply"
           | Some _ -> ()
           | None when hits |> List.exists (fun (_, p) -> PathSafety.isLink (Path.Combine(target, p.Replace('/', Path.DirectorySeparatorChar)))) ->
               let linkPath = hits |> List.map snd |> List.find (fun p -> PathSafety.isLink (Path.Combine(target, p.Replace('/', Path.DirectorySeparatorChar))))
@@ -1271,14 +1271,14 @@ let hostDirFindingsWith (knownCatalog: string -> bool) (entries: SkillMeta.Skill
                   finding
                       "V16"
                       Warn
-                      $"skill '{name}' in {csv paths} is a catalog skill this install does not use (its pack is not enabled, or the catalog retired it); fix: agentic-tool update removes a copy the tool made; a copy you edited is kept: give it a name of your own in its SKILL.md and run agentic-tool skills add {paths.Head}"
+                      $"skill '{name}' in {csv paths} is a catalog skill this install does not use (its pack is not enabled, or the catalog retired it); fix: reins update removes a copy the tool made; a copy you edited is kept: give it a name of your own in its SKILL.md and run reins skills add {paths.Head}"
           | None ->
               if not (name.StartsWith("speckit-", StringComparison.Ordinal)) then
                   yield
                       finding
                           "V16"
                           Warn
-                          $"skill '{name}' in {csv paths} is not declared in any skills.yml (hand-dropped?); the tool does not manage it; to declare and bind it run: agentic-tool skills add {paths.Head}"
+                          $"skill '{name}' in {csv paths} is not declared in any skills.yml (hand-dropped?); the tool does not manage it; to declare and bind it run: reins skills add {paths.Head}"
       // A support folder may sit in both by its declared kind (used by user_command and run_only skills).
       let isSupport (name: string) =
           match Map.tryFind name byName with
@@ -1293,7 +1293,7 @@ let hostDirFindingsWith (knownCatalog: string -> bool) (entries: SkillMeta.Skill
                   finding
                       "V16"
                       Fail
-                      $"skill '{name}' is in both a host skill directory ({csv (hs |> List.map snd)}) and an agent folder ({csv (agentPaths |> List.map snd)}); a skill has one class (FR-084); fix: keep one copy and delete the other, then run agentic-tool apply" ]
+                      $"skill '{name}' is in both a host skill directory ({csv (hs |> List.map snd)}) and an agent folder ({csv (agentPaths |> List.map snd)}); a skill has one class (FR-084); fix: keep one copy and delete the other, then run reins apply" ]
 
 let hostDirFindings (entries: SkillMeta.SkillEntry list) (target: string) : Finding list =
     hostDirFindingsWith (fun _ -> false) entries target
@@ -1318,9 +1318,9 @@ let sharedFolderFindings (entries: SkillMeta.SkillEntry list) (target: string) (
               let owned = shared = ".agents/scripts" && (name = "lib" || scriptFiles.ContainsKey name)
               match classify dir name with
               | Some "module" when not owned ->
-                  yield finding "V10" Fail $"module '{name}' is in a shared folder ({rel}); modules live only in .agents/agents/<agent>/modules/; fix: delete {rel} and run agentic-tool apply"
+                  yield finding "V10" Fail $"module '{name}' is in a shared folder ({rel}); modules live only in .agents/agents/<agent>/modules/; fix: delete {rel} and run reins apply"
               | Some _ when not owned ->
-                  yield finding "V16" Fail $"skill copy '{name}' is in a shared folder ({rel}); a skill lives in .agents/skills/ (user_command) or in agent folders (run_only); fix: delete {rel} and run agentic-tool apply"
+                  yield finding "V16" Fail $"skill copy '{name}' is in a shared folder ({rel}); a skill lives in .agents/skills/ (user_command) or in agent folders (run_only); fix: delete {rel} and run reins apply"
               | _ when not owned ->
                   yield finding "V16" Warn $"{rel} is not placed by the tool (not in .agents/placement.lock.json); kept, not deleted"
               | _ ->
@@ -1359,7 +1359,7 @@ let hostLinkFindings (target: string) : Finding list =
                                   | _ ->
                                       let rel = Path.GetRelativePath(target, e).Replace('\\', '/')
                                       let shown = defaultArg real "(a link loop)"
-                                      yield finding "V16" Fail $"{rel} -> {raw} is a host link the sync manages, and it resolves outside the project ({shown}); fix: replace the link in .agents/{kind}/ with a real file, then run agentic-tool sync (the tool never writes through it)" ]
+                                      yield finding "V16" Fail $"{rel} -> {raw} is a host link the sync manages, and it resolves outside the project ({shown}); fix: replace the link in .agents/{kind}/ with a real file, then run reins sync (the tool never writes through it)" ]
 
 /// D6: agent folders hold real copies only; a link inside one could point into another agent's folder.
 let agentFolderLinkFindings (target: string) : Finding list =
@@ -1377,11 +1377,11 @@ let agentFolderLinkFindings (target: string) : Finding list =
     [ for agent in subDirNames agentsDir do
           let dir = Path.Combine(agentsDir, agent)
           if isLink dir then
-              yield finding "V16" Fail $".agents/agents/{agent} is a link; agent folders hold real copies only; fix: delete it and run agentic-tool apply"
+              yield finding "V16" Fail $".agents/agents/{agent} is a link; agent folders hold real copies only; fix: delete it and run reins apply"
           else
               for p in walk dir do
                   let rel = Path.GetRelativePath(target, p).Replace('\\', '/')
-                  yield finding "V16" Fail $"{rel} is a link inside an agent folder; agent folders hold real copies only (a link can reach another agent's files); fix: delete it and run agentic-tool apply" ]
+                  yield finding "V16" Fail $"{rel} is a link inside an agent folder; agent folders hold real copies only (a link can reach another agent's files); fix: delete it and run reins apply" ]
 
 /// D8 and D12 for project skills: a `user_command` project skill whose SKILL.md has `applies_to` (FR-084), and a
 /// bound project skill whose source folder is missing.
@@ -1395,7 +1395,7 @@ let projectSkillFindings (entries: SkillMeta.SkillEntry list) : Finding list =
                       finding
                           "V16"
                           Fail
-                          $"project skill '{e.Name}' is user_command but .agents/custom/skills/{e.Name}/SKILL.md has applies_to (a module key; FR-084); fix: remove applies_to, or bind it per agent with agentic-tool skills remove {e.Name} and skills add <path> --roles a,b" ]
+                          $"project skill '{e.Name}' is user_command but .agents/custom/skills/{e.Name}/SKILL.md has applies_to (a module key; FR-084); fix: remove applies_to, or bind it per agent with reins skills remove {e.Name} and skills add <path> --roles a,b" ]
 
 /// True when the frontmatter of a SKILL.md carries `disable-model-invocation: true`.
 let hasMarker (text: string) : bool =
@@ -1450,13 +1450,13 @@ let indexFindings (target: string) (expected: Placement.Item list) : Finding lis
                   csv (xs |> List.truncate 4) + (if xs.Length > 4 then $" (+{xs.Length - 4} more)" else "")
               match modules |> List.filter (fun m -> not (List.contains m listed)) with
               | [] -> ()
-              | missing -> yield finding "V10" Fail $"{rel}: module(s) not listed: {shown missing}; fix: agentic-tool apply regenerates the index"
+              | missing -> yield finding "V10" Fail $"{rel}: module(s) not listed: {shown missing}; fix: reins apply regenerates the index"
               match listed |> List.filter (fun m -> not (List.contains m modules)) with
               | [] -> ()
               | extra ->
-                  yield finding "V10" Fail $"{rel}: lists module(s) that agent '{agent}' does not declare: {shown extra}; fix: agentic-tool apply regenerates the index"
+                  yield finding "V10" Fail $"{rel}: lists module(s) that agent '{agent}' does not declare: {shown extra}; fix: reins apply regenerates the index"
           elif not mine.IsEmpty then
-              yield finding "V10" Fail $"{rel} is missing; fix: agentic-tool apply" ]
+              yield finding "V10" Fail $"{rel} is missing; fix: reins apply" ]
 
 /// V11 (increment C): `## <pack> overlay` sections no longer exist in `.agents/agents/*.md` (they are modules).
 /// Agent definition folders V11 reads: `.agents/agents/` and the host agent folders (D2), deduplicated by the
@@ -1497,7 +1497,7 @@ let v11Findings (target: string) (packNames: string list) : Finding list =
     | [] -> [ finding "V11" Pass "no `## <pack> overlay` section in .agents/agents/*.md or the host agent folders (pack overlays are modules since increment C)" ]
     | hits ->
         [ for (f, line, pack) in hits ->
-              finding "V11" Fail $"{f}:{line} has a `## {pack} overlay` section; pack overlays are modules now; fix: agentic-tool apply (or update) migrates it, keeping your own text in .agents/instructions/" ]
+              finding "V11" Fail $"{f}:{line} has a `## {pack} overlay` section; pack overlays are modules now; fix: reins apply (or update) migrates it, keeping your own text in .agents/instructions/" ]
 
 let private catalogPackNames (catalog: string) (enabled: string list) : string list =
     let packsDir = Path.Combine(catalog, "packs")
@@ -1510,7 +1510,7 @@ let skillLayoutFindings (catalog: string) (target: string) (b: Roles.RegistryBui
     let lockFile = Placement.lockPath target
     let placement =
         if not (File.Exists lockFile) then
-            [ finding "V16" Warn "per-agent placement not checked: .agents/placement.lock.json is missing; fix: agentic-tool apply" ]
+            [ finding "V16" Warn "per-agent placement not checked: .agents/placement.lock.json is missing; fix: reins apply" ]
         else
             let expected = Placement.expected catalog entries b.Resolution Placement.hashFiles
             let lock = Placement.readLock lockFile
@@ -1612,9 +1612,9 @@ let v18Findings (catalog: string) (target: string) (now: DateTimeOffset) : Findi
                   for e in Vendored.licenceErrors m catalogDirs ->
                       $"{e}; fix: restore the licence file from the pinned upstream version"
                   for e in Vendored.copyHashErrors m copies ->
-                      $"{relCopy e}; fix: delete the copy and run agentic-tool apply (never edit vendored files)"
+                      $"{relCopy e}; fix: delete the copy and run reins apply (never edit vendored files)"
                   for e in Vendored.licenceErrors m copies ->
-                      $"{relCopy e}; fix: restore the licence file from the catalog copy (core/skills/<skill>/) or delete the copy and run agentic-tool apply" ]
+                      $"{relCopy e}; fix: restore the licence file from the catalog copy (core/skills/<skill>/) or delete the copy and run reins apply" ]
             let warns = Vendored.statusWarnings m (Vendored.readStatus (Vendored.statusPath target)) now
             let fails = errors |> List.map (fun e -> finding "V18" Fail e)
             let warnFindings = warns |> List.map (fun w -> finding "V18" Warn w)
@@ -1642,7 +1642,7 @@ let coverageFindings (project: string) (catalog: string) (available: string -> b
         let gapFindings =
             gaps
             |> List.map (fun r ->
-                finding "coverage" Warn $"language {r.Language} ({r.Files} file(s)) has no map and no query coverage; agents work in labelled degraded mode (fallback search, cited as evidence). Install a provider that covers it: codebase-memory-mcp (map) or serena (query), see `agentic-tool tools check`")
+                finding "coverage" Warn $"language {r.Language} ({r.Files} file(s)) has no map and no query coverage; agents work in labelled degraded mode (fallback search, cited as evidence). Install a provider that covers it: codebase-memory-mcp (map) or serena (query), see `reins tools check`")
         let covered = rows |> List.filter (fun r -> not r.Layers.IsEmpty) |> List.map (fun r -> r.Language + ": " + String.Join("+", r.Layers))
         bad @ gapFindings @ (if covered.IsEmpty then [] else [ finding "coverage" Pass ("covered: " + String.Join("; ", covered)) ])
 
@@ -1666,7 +1666,7 @@ let run (target: string) : int =
     let catalog = resolveTargetHome target
     let packs = manifestPacks target
     let enabled, disabled = enabledAgents target
-    printfn "=== agentic-tool checks (registries, footprint, tools) @ %s ===" target
+    printfn "=== reins checks (registries, footprint, tools) @ %s ===" target
     printfn "INFO  catalog: %s; packs: %s" catalog (if packs.IsEmpty then "none" else csv packs)
     let findings = ResizeArray<Finding>()
     let add f =
@@ -1742,7 +1742,7 @@ let run (target: string) : int =
         add (finding "V1" Fail $"no lane package resolved (catalog {catalog}: core/workflows/*/lane.yml)")
     printfn
         "INFO  .agents/registry.json: %s"
-        (if File.Exists(registryPath target) then "present (written by apply/update)" else "missing — run agentic-tool apply")
+        (if File.Exists(registryPath target) then "present (written by apply/update)" else "missing — run reins apply")
     // V6
     match Roles.speckitVerified catalog with
     | None -> add (finding "V6" Warn "speckit_verified {min,max} not declared in speckit-tools/packages.yml")
@@ -1759,7 +1759,7 @@ let run (target: string) : int =
     | [] -> add (finding "V7" Pass "no literal lane-id list in .agents/ scripts, agents, skills")
     | hits ->
         let files = hits |> List.map (fun (f, _, _) -> f) |> List.distinct
-        add (finding "V7" literalLaneListSeverity $"literal lane-id list in {files.Length} file(s), {hits.Length} line(s); read ids from .agents/registry.json (agentic-tool lanes)")
+        add (finding "V7" literalLaneListSeverity $"literal lane-id list in {files.Length} file(s), {hits.Length} line(s); read ids from .agents/registry.json (reins lanes)")
         for (f, line, _) in hits |> List.truncate 12 do
             printfn "            %s:%d" f line
         if hits.Length > 12 then printfn "            … %d more" (hits.Length - 12)
@@ -1797,7 +1797,7 @@ let run (target: string) : int =
                 finding
                     "tools"
                     Warn
-                    $"{Tools.needName t.Need} tool '{t.Id}' is {Tools.statusName t.Status}{detail} — `agentic-tool tools check` exits 1 for required tools"
+                    $"{Tools.needName t.Need} tool '{t.Id}' is {Tools.statusName t.Status}{detail} — `reins tools check` exits 1 for required tools"
             )
     // FR-062: language coverage of the code-intelligence layers
     if File.Exists(Path.Combine(catalog, "core", "tools.yml")) then

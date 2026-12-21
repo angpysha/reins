@@ -1,6 +1,6 @@
 # Contract: Run Tracking
 
-Fields and state machine: [data-model.md](../data-model.md) (Run record). Writer: `agentic-tool step next|done` only (`Runs.fs`).
+Fields and state machine: [data-model.md](../data-model.md) (Run record). Writer: `reins step next|done` only (`Runs.fs`).
 
 ## Run record
 
@@ -18,7 +18,7 @@ Fields and state machine: [data-model.md](../data-model.md) (Run record). Writer
   "tracker": { "type": "beads", "id": "bd-31", "mirrored": true, "detail": "br status closed" } }
 ```
 
-## Tracking board (`agentic-tool runs <session>`, TOON)
+## Tracking board (`reins runs <session>`, TOON)
 
 ```text
 runs[3]{key,task,role,agent,state,attempt,age}:
@@ -35,11 +35,11 @@ engine: 531ac260 paused pending=2
 - A `dispatched` run with no handoff and age > `stale_after_min` MUST show as `stale` in `runs` and `step next`. It is persisted the first time it is observed, with a `run_stale` event. A run MUST NOT disappear (FR-032).
 - `runs` plus `step next` MUST be enough for a fresh orchestrator to resume. The orchestrator MUST NOT need prior chat or agent context (FR-030, SC-009).
 - SC-011: every `card.json` under `runs/` has a `run.json` whose state is in `closed | failed | stale | aborted`, or which is the currently open batch. `verify --session S` checks this.
-- **Single writer (FR-016)**: `state.json`, `events.jsonl` and `run.json` are written only by agentic-tool, invoked by the orchestrator. `card.json` stubs are written only by the engine step. `handoff.json` is written only by the dispatched agent, except for the `accepted` stamp.
+- **Single writer (FR-016)**: `state.json`, `events.jsonl` and `run.json` are written only by reins, invoked by the orchestrator. `card.json` stubs are written only by the engine step. `handoff.json` is written only by the dispatched agent, except for the `accepted` stamp.
 - Every role resolution MUST emit `role_resolved` with layer provenance (FR-010).
-- **Metrics (FR-044)**: `step next` fills `brief_est_tokens` and `modules[]`; `step done` fills the rest. Sizes are `ceil(bytes / 4)`, computed by `agentic-tool`; `host_tokens` is copied from the host adapter when it reports usage, else `null`. The agent never reports sizes.
+- **Metrics (FR-044)**: `step next` fills `brief_est_tokens` and `modules[]`; `step done` fills the rest. Sizes are `ceil(bytes / 4)`, computed by `reins`; `host_tokens` is copied from the host adapter when it reports usage, else `null`. The agent never reports sizes.
 - **Board and report order (E10).** `runs` and `runs --report` list rows in engine execution order (step position in the persisted workflow, loop iteration, fan-out item index; ties by opened time, then key), not by opened time alone. A gate row shows its verdict in the state cell (`closed (reject)`). The steps table has a `batch` column (task ids of the batch a test step covers) when some run has `batch[]`.
-- **Read-only snapshot and dashboard.** `agentic-tool runs --snapshot [<session>] [--target DIR]` prints one JSON document (`{version, project, generated_at, sessions[]}`; per session `status` = `in_progress` | `waiting_on_gate` | `failed` | `refused` | `completed` | `closed` | `superseded` | `released` | `none`, the open cards, `steps[]` with effective state, attempt, refusals and `duration_s`, `gates[]` with `state` `approved` | `rejected` | `pending` | `not reached`, verdict, ledger source and a recorded but unconsumed answer, `secret_events[]` with at, type, rule, tool, key, file, line, commit and reason only, and whether `report.md` exists). Unlike `runs`, `runs --json` and `runs --report` it takes no session lock, never persists `stale` and writes nothing, also not in the per-user state, which may be missing or read-only. `agentic-tool dashboard` (and `session-ui.ps1`) show this snapshot and are read-only with respect to runs: no route, form or flag resumes an engine run or supplies a gate verdict, and no session file is written. A gate is answered by the human in the host chat with the gate word; the run is advanced by `agentic-tool step next <session>`. The removed `dashboard --resume-run/--resume-input` exit 1 with that pointer. In `report.md` a secret event lists only key, tool, rule, reason and its findings as `file:line (rule)`.
+- **Read-only snapshot and dashboard.** `reins runs --snapshot [<session>] [--target DIR]` prints one JSON document (`{version, project, generated_at, sessions[]}`; per session `status` = `in_progress` | `waiting_on_gate` | `failed` | `refused` | `completed` | `closed` | `superseded` | `released` | `none`, the open cards, `steps[]` with effective state, attempt, refusals and `duration_s`, `gates[]` with `state` `approved` | `rejected` | `pending` | `not reached`, verdict, ledger source and a recorded but unconsumed answer, `secret_events[]` with at, type, rule, tool, key, file, line, commit and reason only, and whether `report.md` exists). Unlike `runs`, `runs --json` and `runs --report` it takes no session lock, never persists `stale` and writes nothing, also not in the per-user state, which may be missing or read-only. `reins dashboard` (and `session-ui.ps1`) show this snapshot and are read-only with respect to runs: no route, form or flag resumes an engine run or supplies a gate verdict, and no session file is written. A gate is answered by the human in the host chat with the gate word; the run is advanced by `reins step next <session>`. The removed `dashboard --resume-run/--resume-input` exit 1 with that pointer. In `report.md` a secret event lists only key, tool, rule, reason and its findings as `file:line (rule)`.
 - **Events (FR-046, FR-047)**: `budget_warning` for status `warn` and for an accepted artifact over its line budget; `budget_exceeded` for a refused handoff (`handoff_refused`) and for orchestrator status `over` (`checkpoint_required`). Both MUST also appear in `report.md` (SC-013).
 
 ### Events added in D

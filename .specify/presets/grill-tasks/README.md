@@ -8,7 +8,7 @@ dependencies introduce false-parallelism / missed-blocker risk.
 
 ```bash
 specify preset add --dev speckit-tools/presets/grill-tasks
-agentic-tool speckit-packages install --id grill-tasks
+reins speckit-packages install --id grill-tasks
 ```
 
 ## Timing

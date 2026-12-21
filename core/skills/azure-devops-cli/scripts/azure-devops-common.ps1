@@ -205,7 +205,7 @@ function Get-AgenticToolInvoker {
             }
         }
     }
-    $cmd = Get-Command agentic-tool -ErrorAction SilentlyContinue
+    $cmd = Get-Command reins -ErrorAction SilentlyContinue
     if ($cmd) {
         return @{ FileName = $cmd.Source; PrefixArgs = @() }
     }
@@ -239,10 +239,10 @@ function ConvertTo-Toon {
             return $stdout.TrimEnd()
         }
         if ($invoker.PrefixArgs.Count -eq 0) {
-            Write-Warning 'agentic-tool toon encode failed; trying Python fallback'
+            Write-Warning 'reins toon encode failed; trying Python fallback'
         }
         else {
-            throw "agentic-tool toon encode failed (exit $($proc.ExitCode))"
+            throw "reins toon encode failed (exit $($proc.ExitCode))"
         }
     }
 
@@ -270,19 +270,19 @@ function ConvertTo-Toon {
         return $stdout.TrimEnd()
     }
 
-    throw 'No TOON encoder found. Install agentic-tool or: pip install toon-format'
+    throw 'No TOON encoder found. Install reins or: pip install toon-format'
 }
 
 function Get-RecipeCatalog {
     # Looks only relative to this file. Skill folder: <skill>/scripts/ + <skill>/catalog/. Stable copy
-    # (.agents/scripts/<skill>/): catalog/ sits beside the scripts (placed by agentic-tool apply).
+    # (.agents/scripts/<skill>/): catalog/ sits beside the scripts (placed by reins apply).
     $candidates = @(
         (Join-Path $PSScriptRoot 'catalog/recipes.json'),
         (Join-Path $PSScriptRoot '../catalog/recipes.json')
     )
     $catalogPath = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $catalogPath) {
-        throw "Recipe catalog not found next to the scripts (looked in: $($candidates -join ', ')). Run: agentic-tool apply"
+        throw "Recipe catalog not found next to the scripts (looked in: $($candidates -join ', ')). Run: reins apply"
     }
     return Get-Content $catalogPath -Raw | ConvertFrom-Json
 }

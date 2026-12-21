@@ -8,4 +8,4 @@ applies_to: [requirements, design, planning, implement, review, test, security, 
 
 When this repo’s tracker is beads: use **`br` only** — **never `bd`** (legacy CLI).
 Correct any `bd` suggestion before running. Triage via `bv`. Full rule: `rules/beads.mdc`
-(installed into the client on `agentic-tool install` / `apply` / `sync`).
+(installed into the client on `reins install` / `apply` / `sync`).

@@ -459,7 +459,7 @@ let ``a module copy that is missing fails V10 and names the folder and apply`` (
     Assert.Equal("V10", f.Check)
     Assert.Equal(Verify.Fail, f.Severity)
     Assert.Contains(".agents/agents/developer/modules/mod-a", f.Message)
-    Assert.Contains("agentic-tool apply", f.Message)
+    Assert.Contains("reins apply", f.Message)
 
 [<Fact>]
 let ``an edited copy fails with the source and the way to keep own changes`` () =
@@ -489,7 +489,7 @@ let ``a hand-dropped skill is a FAIL that names skills add and says the file is 
     let f = Assert.Single(found)
     Assert.Equal("V16", f.Check)
     Assert.Equal(Verify.Fail, f.Severity)
-    Assert.Contains("agentic-tool skills add .agents/agents/developer/skills/mine", f.Message)
+    Assert.Contains("reins skills add .agents/agents/developer/skills/mine", f.Message)
     Assert.Contains("kept, not deleted", f.Message)
     Assert.Contains("SKILL.md", f.Message)
     // a file directly in the agent folder is reported too
@@ -531,7 +531,7 @@ let ``host directories: a run_only skill and a module are failures, a skill in b
         Assert.Equal("V16", runOnly.Check)
         Assert.Equal(Verify.Fail, runOnly.Severity)
         Assert.Contains(".agents/skills/api-local-test", runOnly.Message)
-        Assert.Contains("agentic-tool apply", runOnly.Message)
+        Assert.Contains("reins apply", runOnly.Message)
         let modul = found |> List.find (fun f -> f.Message.StartsWith("module 'mod-a'"))
         Assert.Equal("V10", modul.Check)
         Assert.Contains(".claude/skills/mod-a", modul.Message)
@@ -548,7 +548,7 @@ let ``host directories: an undeclared skill is reported with skills add, Spec Ki
         let f = Assert.Single(found)
         Assert.Equal("V16", f.Check)
         Assert.Equal(Verify.Warn, f.Severity)
-        Assert.Contains("agentic-tool skills add .claude/skills/my-own", f.Message))
+        Assert.Contains("reins skills add .claude/skills/my-own", f.Message))
 
 [<Fact>]
 let ``host directories: a support folder follows its used_by skills (D3)`` () =
@@ -608,7 +608,7 @@ let ``V11 finds a pack overlay section outside code fences and ignores the local
         Assert.Equal("V11", f.Check)
         Assert.Equal(Verify.Fail, f.Severity)
         Assert.Contains(".agents/agents/developer.md:7", f.Message)
-        Assert.Contains("agentic-tool apply", f.Message)
+        Assert.Contains("reins apply", f.Message)
         Assert.Equal<(string * Verify.Severity) list>([ "V11", Verify.Pass ], checksOf (Verify.v11Findings root [ "node-typescript" ])))
 
 [<Fact>]
@@ -730,7 +730,7 @@ let ``V18 fails a hand-edited installed copy and names the file`` () =
         Assert.Equal("V18", f.Check)
         Assert.Contains(".agents/skills/grilling/SKILL.md", f.Message)
         Assert.Contains("sha256 mismatch", f.Message)
-        Assert.Contains("agentic-tool apply", f.Message))
+        Assert.Contains("reins apply", f.Message))
 
 [<Fact>]
 let ``V18 names the line-ending cause of a CRLF copy`` () =

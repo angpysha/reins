@@ -56,9 +56,9 @@ pre-commit hook; see [docs/install.md](docs/install.md#maintainers-after-cloning
 
 ```powershell
 # From ai-dev-pipeline repo root
-pwsh ./scripts/build.ps1              # build + pack → ./artifacts/Agentic.Tool.*.nupkg
+pwsh ./scripts/build.ps1              # build + pack → ./artifacts/Reins.*.nupkg
 pwsh ./scripts/install-local.ps1      # uninstall old global tool, install from ./artifacts
-agentic-tool version                  # expect catalog VERSION (e.g. 0.11.1)
+reins version                  # expect catalog VERSION (e.g. 0.11.1)
 ```
 
 Or combined:
@@ -79,7 +79,7 @@ Without `specify`, the pipeline runs in **SPEC-KIT DEGRADED** mode (`spec_kit.en
 
 ```powershell
 cd /path/to/your-project
-agentic-tool install --host claude,cursor   # one or more hosts (lanes run on claude); or: auto | all | manual
+reins install --host claude,cursor   # one or more hosts (lanes run on claude); or: auto | all | manual
 ```
 
 Creates `.agents/` (single source of truth), relative symlinks from every IDE folder into it
@@ -103,10 +103,10 @@ Strict `key=value` parameters (`mode`, `hosts`, `packs`, `features`, `code_searc
 |------|--------|
 | 0 | **project-intake** — ensure `PROJECT.md` (Vision + Stack) on greenfield |
 | 1 | **code-search** — Serena MCP → codesearch / mcp-codebase-search → Grep/Glob/Read |
-| 2 | stack-selector scoring against `agentic-tool recommend --list` |
+| 2 | stack-selector scoring against `reins recommend --list` |
 | 3 | **Human confirm** packs, agents, features |
-| 4 | `agentic-tool recommend …` — strictly validated recommendation |
-| 5 | `agentic-tool update` — apply, Spec Kit, MCP, links, verify |
+| 4 | `reins recommend …` — strictly validated recommendation |
+| 5 | `reins update` — apply, Spec Kit, MCP, links, verify |
 
 Stack or `PROJECT.md` changed later: `/pipeline-adapt mode=update`.
 
@@ -125,15 +125,28 @@ After pulling a new `ai-dev-pipeline` (or bumping `VERSION` / fsproj):
 
 ```powershell
 cd /path/to/ai-dev-pipeline
-pwsh ./scripts/install-local.ps1   # rebuilds, packs, reinstalls global agentic-tool
-agentic-tool version               # should match VERSION (e.g. 0.11.1)
+pwsh ./scripts/install-local.ps1   # rebuilds, packs, reinstalls global reins
+reins version               # should match VERSION (e.g. 0.11.1)
 ```
+
+### Switching from Agentic.Tool
+
+Up to 0.11.x the package was `Agentic.Tool` and the command `agentic-tool`; now the package is `Reins` and the command
+is `reins` (no `agentic-tool` alias). Old versions stay in the feed. Switch once:
+
+```bash
+dotnet tool uninstall -g Agentic.Tool
+dotnet tool install -g Reins --prerelease
+```
+
+Then run `reins update` in each installed project: it rewrites the old hook entries in `.claude/settings.json`
+(`agentic-tool hook …`) to `reins hook …`. Details: [docs/install.md](docs/install.md#switching-from-agentictool).
 
 ### Update a client / target repo (after tool upgrade)
 
 ```bash
 cd /path/to/your-project
-agentic-tool update
+reins update
 ```
 
 `update` re-runs the installer steps **without losing anything you configured**:
@@ -156,37 +169,37 @@ settings explicitly. Details: [docs/install.md](docs/install.md#update-after-a-t
 Every command prints its own options and examples:
 
 ```bash
-agentic-tool help                 # all commands + quick examples
-agentic-tool help update          # one command (same as: agentic-tool update --help)
-agentic-tool examples             # end-to-end workflows
+reins help                 # all commands + quick examples
+reins help update          # one command (same as: reins update --help)
+reins examples             # end-to-end workflows
 ```
 
 Most common:
 
 ```bash
 # first setup in a repo (Cursor + Claude Code), then /pipeline-adapt mode=init in the IDE
-agentic-tool install --host cursor,claude
+reins install --host cursor,claude
 
-# after upgrading agentic-tool — keeps manifest values, MCP/IDE settings, your skills/agents/hooks
-agentic-tool update
+# after upgrading reins — keeps manifest values, MCP/IDE settings, your skills/agents/hooks
+reins update
 
 # add an IDE / switch code search backend
-agentic-tool update --host cursor,claude,windsurf
-agentic-tool update --code-search codesearch
+reins update --host cursor,claude,windsurf
+reins update --code-search codesearch
 
 # scripted adapt: list valid values, write a validated recommendation, apply it
-agentic-tool recommend --list
-agentic-tool recommend --packs dotnet-minimal,postgres-ef --features dotnet-minimal:native-aot --hosts cursor,claude --confidence high
-agentic-tool update
+reins recommend --list
+reins recommend --packs dotnet-minimal,postgres-ef --features dotnet-minimal:native-aot --hosts cursor,claude --confidence high
+reins update
 
 # health check, re-link IDE folders, multi-repo hub
-agentic-tool verify
-agentic-tool sync --host claude
-agentic-tool dashboard --smoke
+reins verify
+reins sync --host claude
+reins dashboard --smoke
 
 # Spec Kit packages, session resume
-agentic-tool speckit-packages install --id spec-branch
-agentic-tool checkpoint resume rate-limit
+reins speckit-packages install --id spec-branch
+reins checkpoint resume rate-limit
 ```
 
 Full reference (generated from the CLI help): [docs/reference/cli.md](docs/reference/cli.md).
@@ -201,19 +214,19 @@ Full reference (generated from the CLI help): [docs/reference/cli.md](docs/refer
 | Install global tool | `pwsh ./scripts/install-local.ps1` |
 | Build + pack + install | `pwsh ./scripts/build-tool.ps1 -Pack -Install` |
 | Run tool from source (no install) | `pwsh ./bin/agentic-tool.ps1 install --target .` |
-| Initial install in a repo | `agentic-tool install --host cursor,claude` |
+| Initial install in a repo | `reins install --host cursor,claude` |
 | Adapt (in IDE) | `/pipeline-adapt mode=init` |
-| Write recommendation (strict) | `agentic-tool recommend --packs … ` |
-| Refresh after tool upgrade | `agentic-tool update` |
-| Re-link IDE folders | `agentic-tool sync --host cursor,claude` |
-| Command help / examples | `agentic-tool help <command>` · `agentic-tool examples` |
+| Write recommendation (strict) | `reins recommend --packs … ` |
+| Refresh after tool upgrade | `reins update` |
+| Re-link IDE folders | `reins sync --host cursor,claude` |
+| Command help / examples | `reins help <command>` · `reins examples` |
 | Regenerate CLI docs (after editing `Help.fs`) | `pwsh ./scripts/gen-cli-docs.ps1` |
 | Activate the gitleaks pre-commit hook (once per clone) | `pwsh ./scripts/install-git-hooks.ps1` |
 | Cut a beta package | bump `VERSION`, then `git tag vX.Y.Z-beta.N` and push the tag ([details](docs/install.md#maintainers-cutting-a-beta-package)) |
 
 Package version comes from the root `VERSION` file (`<VERSION>-local` for local builds; the
 release workflow uses the tag, e.g. `v0.11.1-beta.1` → `0.11.1-beta.1`).
-Output: `artifacts/Agentic.Tool.{version}.nupkg`.
+Output: `artifacts/Reins.{version}.nupkg`.
 
 ---
 
@@ -252,8 +265,8 @@ coordinator picks the cheapest safe lane and warns if you force a heavier one.
 Every lane is a list of **agent steps** and human **gates**. The orchestrator only runs a loop:
 
 ```text
-agentic-tool step next   →  one card per step (role, agent, brief)  →  isolated agent run  →  handoff.json
-agentic-tool step done   →  checks the handoff (outputs, files, size)  →  next step, or the gate question to you
+reins step next   →  one card per step (role, agent, brief)  →  isolated agent run  →  handoff.json
+reins step done   →  checks the handoff (outputs, files, size)  →  next step, or the gate question to you
 ```
 
 | Lane | Steps |
@@ -265,11 +278,11 @@ agentic-tool step done   →  checks the handoff (outputs, files, size)  →  ne
 
 Every code lane ends with `closeout` (tracker, PR) **after** the last human gate. Budgets per lane are estimates.
 
-At a gate you answer in the chat with **just the word**: `approve` or `reject` (also `Approve.`, `yes`, `ok`, `lgtm`, `так`, `схвалюю`; `no`, `ні`, `відхиляю`), optionally with the gate id or session (`20261126-x review-final approve`). A sentence, a question or a negation records nothing, and a message that is not an answer withdraws an answer you gave before; each message gets one line saying what was recorded. On Claude Code the prompt hook records your answer and `step done --verdict` is refused without it; a run starts only with the agentic-tool hooks in `.claude/settings.json` (`agentic-tool apply` reinstalls them). Extra words per option go into `"orchestration": { "gate_words": { "approve": ["looks good"] } }` in `pipeline.manifest.json` (exact words too, read when the run starts); other hosts record the verdict unattested.
+At a gate you answer in the chat with **just the word**: `approve` or `reject` (also `Approve.`, `yes`, `ok`, `lgtm`, `так`, `схвалюю`; `no`, `ні`, `відхиляю`), optionally with the gate id or session (`20261126-x review-final approve`). A sentence, a question or a negation records nothing, and a message that is not an answer withdraws an answer you gave before; each message gets one line saying what was recorded. On Claude Code the prompt hook records your answer and `step done --verdict` is refused without it; a run starts only with the reins hooks in `.claude/settings.json` (`reins apply` reinstalls them). Extra words per option go into `"orchestration": { "gate_words": { "approve": ["looks good"] } }` in `pipeline.manifest.json` (exact words too, read when the run starts); other hosts record the verdict unattested.
 
-Files a build tool generates while a task runs (lock files, `dist/`) go into `"orchestration": { "generated_files": ["web/package-lock.json"] }`: they are never counted as outside the task's declared files. If a task is refused for a file **you** changed meanwhile, run `agentic-tool step next <session> --retry <key>` in a terminal (add `--accept-protected` when what you changed is protected, such as the manifest). No agent step may change the protected areas (`.git/` hooks and config, `.specify/`, `.agents/`, the `.claude/` projection, the manifest); such a change refuses the step. If you changed a protected file yourself between steps and the next card is refused for it, run `agentic-tool step next <session> --accept-protected` in a terminal. To end an abandoned session, run `agentic-tool step close <session>` in a terminal; the Bash guard of the project stays on until every started run is completed or closed (`step next <session> --spec …` later restarts the session). Do not move or copy the project folder while a run is in progress: the run lock is kept per project path (move it back to continue). `apply`/`update` add `.specify/workflows/runs/` and `.claude/settings.local.json` to `.gitignore`, so `git clean -fd` and `git stash -u` keep the run state.
+Files a build tool generates while a task runs (lock files, `dist/`) go into `"orchestration": { "generated_files": ["web/package-lock.json"] }`: they are never counted as outside the task's declared files. If a task is refused for a file **you** changed meanwhile, run `reins step next <session> --retry <key>` in a terminal (add `--accept-protected` when what you changed is protected, such as the manifest). No agent step may change the protected areas (`.git/` hooks and config, `.specify/`, `.agents/`, the `.claude/` projection, the manifest); such a change refuses the step. If you changed a protected file yourself between steps and the next card is refused for it, run `reins step next <session> --accept-protected` in a terminal. To end an abandoned session, run `reins step close <session>` in a terminal; the Bash guard of the project stays on until every started run is completed or closed (`step next <session> --spec …` later restarts the session). Do not move or copy the project folder while a run is in progress: the run lock is kept per project path (move it back to continue). `apply`/`update` add `.specify/workflows/runs/` and `.claude/settings.local.json` to `.gitignore`, so `git clean -fd` and `git stash -u` keep the run state.
 
-**Secrets.** [gitleaks](https://github.com/gitleaks/gitleaks) >= 8.20.0 is required in every lane (install: skill `gitleaks-install`; `tools check` proves it with a real scan of an empty folder); without it no run starts. `step done` scans what each step changed, committed or wrote into the session and refuses the step on a finding (`secret_detected: <file>:<line> (<rule>)`). `apply`/`update` add a git pre-commit hook that scans staged changes (an existing hook is kept; with `core.hooksPath`, husky, lefthook or pre-commit you get a WARN with the line to add). On Claude Code the hooks also block new secrets written by edits, typed into Bash or into your message, commands that print secrets (`cat .env`, `printenv`, `gh auth token`, `kubectl get secret -o yaml`, …) and reads of secret files (`.env`, `id_rsa`, a `*.pem`/`*.key` holding a private key, …; a git-tracked `.env.development` with no secret in it stays readable). Only you allowlist a false positive: `.gitleaksignore` (3-part `file:rule:line` lines, which the refusal names) / `.gitleaks.toml` (keep `[extend] useDefault = true`), a `gitleaks:allow` comment you write, or `orchestration.secrets.allow` in the manifest; then run `agentic-tool secrets accept` in a terminal. The checks use that accepted copy in your per-user state, so an edit of these files by anyone else has no effect until you accept it (`apply`/`update` take the first copy). Default exception: Firebase client keys in `google-services.json`, `GoogleService-Info.plist` and `firebase_options.dart` are not blocked (they ship in every app build); set `orchestration.secrets.strict_firebase: true` to treat them like any key. Messages never show the value.
+**Secrets.** [gitleaks](https://github.com/gitleaks/gitleaks) >= 8.20.0 is required in every lane (install: skill `gitleaks-install`; `tools check` proves it with a real scan of an empty folder); without it no run starts. `step done` scans what each step changed, committed or wrote into the session and refuses the step on a finding (`secret_detected: <file>:<line> (<rule>)`). `apply`/`update` add a git pre-commit hook that scans staged changes (an existing hook is kept; with `core.hooksPath`, husky, lefthook or pre-commit you get a WARN with the line to add). On Claude Code the hooks also block new secrets written by edits, typed into Bash or into your message, commands that print secrets (`cat .env`, `printenv`, `gh auth token`, `kubectl get secret -o yaml`, …) and reads of secret files (`.env`, `id_rsa`, a `*.pem`/`*.key` holding a private key, …; a git-tracked `.env.development` with no secret in it stays readable). Only you allowlist a false positive: `.gitleaksignore` (3-part `file:rule:line` lines, which the refusal names) / `.gitleaks.toml` (keep `[extend] useDefault = true`), a `gitleaks:allow` comment you write, or `orchestration.secrets.allow` in the manifest; then run `reins secrets accept` in a terminal. The checks use that accepted copy in your per-user state, so an edit of these files by anyone else has no effect until you accept it (`apply`/`update` take the first copy). Default exception: Firebase client keys in `google-services.json`, `GoogleService-Info.plist` and `firebase_options.dart` are not blocked (they ship in every app build); set `orchestration.secrets.strict_firebase: true` to treat them like any key. Messages never show the value.
 
 ### Supported hosts
 
@@ -283,7 +296,7 @@ Details and the host choice rule: [docs/install.md](docs/install.md#hosts-where-
 
 ### Upgrading from an earlier install
 
-`agentic-tool update`, then see [docs/install.md](docs/install.md#upgrading-from-an-earlier-install). In short:
+`reins update`, then see [docs/install.md](docs/install.md#upgrading-from-an-earlier-install). In short:
 
 - A copy of a catalog skill the tool does not recognise is **moved** to `.agents/custom/migrated/`, never deleted.
 - Gate scripts are now at `.agents/scripts/sdlc-gates/`; `spec-kit` lives in the agent folders (`.agents/agents/<agent>/skills/`).
@@ -291,7 +304,7 @@ Details and the host choice rule: [docs/install.md](docs/install.md#hosts-where-
 
 ### Pack lane overlays and lane docs
 
-A pack adds lane steps with `packs/<pack>/workflows/overlays/<workflow>/<pack>-<name>.yml` (id starts with `<pack>-`; `verify` refuses an overlay that removes or replaces a gate). `agentic-tool lanes --doc [--write]` regenerates the lane tables in `docs/reference/pipeline-flows.md`; `verify` fails when they drift.
+A pack adds lane steps with `packs/<pack>/workflows/overlays/<workflow>/<pack>-<name>.yml` (id starts with `<pack>-`; `verify` refuses an overlay that removes or replaces a gate). `reins lanes --doc [--write]` regenerates the lane tables in `docs/reference/pipeline-flows.md`; `verify` fails when they drift.
 
 **Maintainers:** after committing a release, run `pwsh scripts/gen-history.ps1` and commit `core/migrations/history.yml`. Without it, upgrades whose old tool home is gone get copies moved instead of replaced.
 
@@ -302,11 +315,11 @@ A pack adds lane steps with `packs/<pack>/workflows/overlays/<workflow>/<pack>-<
 Add a skill that only some agents (or all of them) should use:
 
 ```bash
-agentic-tool skills add ./my-skill --roles implement,test   # chosen roles
-agentic-tool skills add ./my-skill --all-roles              # every role, also agents added later
-agentic-tool skills bind my-skill --roles review            # change the roles later
-agentic-tool skills list                                    # layer, class, roles, where copies are
-agentic-tool skills remove my-skill [--delete-source]       # unbind; the source stays unless asked
+reins skills add ./my-skill --roles implement,test   # chosen roles
+reins skills add ./my-skill --all-roles              # every role, also agents added later
+reins skills bind my-skill --roles review            # change the roles later
+reins skills list                                    # layer, class, roles, where copies are
+reins skills remove my-skill [--delete-source]       # unbind; the source stays unless asked
 ```
 
 In a terminal, `skills add` without flags lists the roles of your installed lanes and asks. Your skill folder is never edited: it needs a `SKILL.md` with `name` and `description`.
@@ -325,7 +338,7 @@ Where files live: your source is `.agents/custom/skills/<skill>/` and the bindin
 
 - [docs/agent-workflow.md](docs/agent-workflow.md) — how to drive the pipeline day to day
 - [docs/install.md](docs/install.md) — install, adapt, update details
-- [docs/reference/cli.md](docs/reference/cli.md) — every `agentic-tool` command with examples
+- [docs/reference/cli.md](docs/reference/cli.md) — every `reins` command with examples
 - [docs/reference/agentic-tool-spec.md](docs/reference/agentic-tool-spec.md) — installer CLI distribution & bootstrap spec (npm, hooks, agent variants)
 - [docs/reference/pipeline-flows.md](docs/reference/pipeline-flows.md) — lanes, parallel tasks, critics, session artifacts
 - [docs/reference/pipeline-spec.md](docs/reference/pipeline-spec.md) — canonical phase spec

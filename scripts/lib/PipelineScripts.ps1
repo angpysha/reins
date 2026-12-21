@@ -269,8 +269,8 @@ function Invoke-AgenticTool {
 
     # The tool's own output goes to the host (Out-Host), so the function returns the exit code only: a caller's
     # `exit (Invoke-AgenticTool ...)` must not swallow the output or exit with an array.
-    if (Get-Command agentic-tool -ErrorAction SilentlyContinue) {
-        & agentic-tool @ToolArgs | Out-Host
+    if (Get-Command reins -ErrorAction SilentlyContinue) {
+        & reins @ToolArgs | Out-Host
         return $LASTEXITCODE
     }
 
@@ -281,7 +281,7 @@ function Invoke-AgenticTool {
         $pipelineHome = (Get-Content (Join-Path $root '.agents/pipeline.home') -Raw).Trim()
     }
     if ([string]::IsNullOrWhiteSpace($pipelineHome)) {
-        Write-Error 'agentic-tool not found (PATH, AI_PIPELINE_HOME, or .agents/pipeline.home).'
+        Write-Error 'reins not found (PATH, AI_PIPELINE_HOME, or .agents/pipeline.home).'
         return 1
     }
 
@@ -299,6 +299,6 @@ function Invoke-AgenticTool {
         return $LASTEXITCODE
     }
 
-    Write-Error 'agentic-tool not found (PATH, AI_PIPELINE_HOME, or .agents/pipeline.home).'
+    Write-Error 'reins not found (PATH, AI_PIPELINE_HOME, or .agents/pipeline.home).'
     return 1
 }

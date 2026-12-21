@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../../../..')).Path
 $dll = Join-Path $repoRoot 'src/Agentic.Tool/bin/Debug/net10.0/Agentic.Tool.dll'
-if (-not (Test-Path $dll)) { throw "Build agentic-tool first: $dll" }
+if (-not (Test-Path $dll)) { throw "Build reins first: $dll" }
 
 function Bench {
     param([string]$Name, [string]$Json)

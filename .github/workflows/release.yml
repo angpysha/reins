@@ -1,7 +1,7 @@
 name: Release (beta package)
 
 # Push a tag vMAJOR.MINOR.PATCH-<prerelease> (e.g. v0.11.1-beta.1) whose base equals the root VERSION file:
-# this builds, tests, packs Agentic.Tool with that version and pushes it to the GitHub Packages NuGet feed of
+# this builds, tests, packs Reins with that version and pushes it to the GitHub Packages NuGet feed of
 # the repository owner, then publishes a GitHub release for the tag with the .nupkg and SHA256SUMS attached
 # (tags with a hyphen become pre-releases). Rules live in .github/scripts/validate-release-version.ps1.
 on:
@@ -70,7 +70,7 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          package="${RUNNER_TEMP}/nupkg/Agentic.Tool.${PACKAGE_VERSION}.nupkg"
+          package="${RUNNER_TEMP}/nupkg/Reins.${PACKAGE_VERSION}.nupkg"
           test -f "$package"
           dotnet nuget push "$package" \
             --source "https://nuget.pkg.github.com/${OWNER}/index.json" \
@@ -84,10 +84,10 @@ jobs:
           PACKAGE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           dir="${RUNNER_TEMP}/nupkg"
-          package="Agentic.Tool.${PACKAGE_VERSION}.nupkg"
+          package="Reins.${PACKAGE_VERSION}.nupkg"
           (cd "$dir" && sha256sum "$package" > SHA256SUMS)
           prerelease=""
           case "$TAG" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" $prerelease \
-            --title "agentic-tool $TAG" --generate-notes --verify-tag \
+            --title "reins $TAG" --generate-notes --verify-tag \
             "${dir}/${package}" "${dir}/SHA256SUMS"

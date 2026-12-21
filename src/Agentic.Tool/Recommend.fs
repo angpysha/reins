@@ -152,8 +152,8 @@ type private Args =
       mutable DryRun: bool }
 
 let private usage =
-    """Usage: agentic-tool recommend --packs P1[,P2] [options]
-  --packs LIST          required; pack names from the catalog (see: agentic-tool recommend --list)
+    """Usage: reins recommend --packs P1[,P2] [options]
+  --packs LIST          required; pack names from the catalog (see: reins recommend --list)
   --features P:F1+F2    optional pack features (repeatable), e.g. dotnet-minimal:native-aot
   --agents LIST         default: all core agents
   --hosts LIST          cursor,claude,windsurf,codex,copilot,gemini,opencode (default: manifest hosts or detection)
@@ -162,12 +162,12 @@ let private usage =
   --pr manual|github|azure-devops           (default manual)
   --target-branch NAME                      (default main)
   --code-search serena|codesearch|mcp-codebase-search|none
-  --lane ID              lane id from the lane registry (project.default_lane; see: agentic-tool lanes)
+  --lane ID              lane id from the lane registry (project.default_lane; see: reins lanes)
   --confidence high|medium|low              (default medium)
   --signal TEXT          detected signal for the report (repeatable)
   --target DIR | --dry-run | --list"""
 
-/// `agentic-tool recommend` — the only writer of pipeline.recommendation.json. The adapt skill
+/// `reins recommend` — the only writer of pipeline.recommendation.json. The adapt skill
 /// supplies values; this command validates them strictly and writes deterministic JSON.
 let run (pipelineHome: string) (argv: string list) =
     let a =
@@ -224,7 +224,7 @@ let run (pipelineHome: string) (argv: string list) =
         |> Option.iter (fun v ->
             let laneIds = Lanes.laneIdsFor a.Target
             if laneIds.IsEmpty then
-                errors.Add($"lane: '{v}' cannot be checked — no lane packages found (run agentic-tool lanes --target {a.Target})")
+                errors.Add($"lane: '{v}' cannot be checked — no lane packages found (run reins lanes --target {a.Target})")
             elif not (List.contains v laneIds) then
                 errors.Add($"lane: '{v}' is not one of {bars (laneIds)}"))
         for (pack, _) in a.Features do
@@ -242,7 +242,7 @@ let run (pipelineHome: string) (argv: string list) =
 
         let root = JsonObject()
         root["schema_version"] <- JsonValue.Create("2")
-        root["generated_by"] <- JsonValue.Create("agentic-tool recommend")
+        root["generated_by"] <- JsonValue.Create("reins recommend")
         root["project_brief"] <- JsonValue.Create("PROJECT.md")
         root["code_search_source"] <- JsonValue.Create(defaultArg a.CodeSearch "serena")
         root["code_search_primary"] <- JsonValue.Create(defaultArg a.CodeSearch "serena")

@@ -281,14 +281,14 @@ let ``T026 an accepted assessment is stored per gate with the run records, next 
 
 [<Fact>]
 let ``T027 owner accept-unknown is a human-only command: the Bash guard blocks it for an agent run`` () =
-    Assert.True((Hooks.bashGuardHit [] "agentic-tool owner accept-unknown s1 AS-1.1 --reason because").IsSome)
-    Assert.True((Hooks.bashGuardHit [] "agentic-tool owner check").IsNone)
+    Assert.True((Hooks.bashGuardHit [] "reins owner accept-unknown s1 AS-1.1 --reason because").IsSome)
+    Assert.True((Hooks.bashGuardHit [] "reins owner check").IsNone)
 
 [<Fact>]
 let ``T027 the owner-dossier module is bound to the owner role and says recall first`` () =
     let text = File.ReadAllText(Path.Combine(catalog (), "core", "skills", "owner-dossier", "SKILL.md"))
     Assert.Contains("applies_to: [owner]", text)
-    let recall = text.IndexOf "agentic-tool recall"
+    let recall = text.IndexOf "reins recall"
     let ask = text.IndexOf "ask the human"
     Assert.True(recall > 0 && recall < ask)
 
@@ -321,8 +321,8 @@ let ``T026 the kernel line cap holds for the coordinator`` () =
 
 [<Fact>]
 let ``T014 review triage is a human-only command: the Bash guard blocks it for an agent run`` () =
-    Assert.True((Hooks.bashGuardHit [] "agentic-tool review triage F-1 reject --reason because").IsSome)
-    Assert.True((Hooks.bashGuardHit [] "agentic-tool review findings list s1").IsNone)
+    Assert.True((Hooks.bashGuardHit [] "reins review triage F-1 reject --reason because").IsSome)
+    Assert.True((Hooks.bashGuardHit [] "reins review findings list s1").IsNone)
 
 [<Fact>]
 let ``T028 a change the owner wants is a wanted_changes finding: validated, stored and shown for the human`` () =

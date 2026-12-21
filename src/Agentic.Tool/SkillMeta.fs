@@ -65,7 +65,7 @@ let hasAppliesTo (skillFile: string) : bool =
 /// D12: the message for a project skill bound in `.agents/custom/skills.yml` whose source folder is missing.
 let missingProjectSource (e: SkillEntry) : string option =
     if e.Layer = "project" && not (Directory.Exists e.SourceDir) then
-        Some $"project skill '{e.Name}' is bound in .agents/custom/skills.yml but its source .agents/custom/skills/{e.Name}/ is missing; restore the folder, or drop the binding with: agentic-tool skills remove {e.Name}"
+        Some $"project skill '{e.Name}' is bound in .agents/custom/skills.yml but its source .agents/custom/skills/{e.Name}/ is missing; restore the folder, or drop the binding with: reins skills remove {e.Name}"
     else
         None
 

@@ -5,7 +5,7 @@
 | Field | Value |
 |-------|-------|
 | **REQ ID** | NNNN |
-| **Lane** | {lane id from `agentic-tool lanes`} |
+| **Lane** | {lane id from `reins lanes`} |
 | **Session** | _code_agent/{YYYYMMDD-slug}/ |
 | **Created** | YYYY-MM-DD |
 

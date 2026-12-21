@@ -25,7 +25,7 @@ Example: `feature/33-speckit-branch-format`
 # Catalog / pipeline home
 pwsh core/skills/branch-format/scripts/create-branch.ps1 -Type <type> -Description "<text>" [-Week N] [-DryRun]
 
-# After agentic-tool apply / host sync
+# After reins apply / host sync
 pwsh .agents/skills/branch-format/scripts/create-branch.ps1 ...
 # or
 pwsh .cursor/skills/branch-format/scripts/create-branch.ps1 ...

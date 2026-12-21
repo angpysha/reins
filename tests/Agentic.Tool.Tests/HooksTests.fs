@@ -52,7 +52,7 @@ let ``main-session edit of tracked source during an agent-step session is blocke
     match preEditDecision baseInput with
     | Block msg ->
         Assert.Contains("src/x.fs", msg)
-        Assert.Contains("agentic-tool step next", msg)
+        Assert.Contains("reins step next", msg)
     | Allow -> Assert.Fail("expected a block")
 
 [<Fact>]
@@ -130,7 +130,7 @@ let ``every edit tool is checked`` () =
 let ``a pending notice blocks tracked edits even from a subagent, but not tool state`` () =
     let pending = { baseInput with NoticePending = true; IsSubagent = true }
     match preEditDecision pending with
-    | Block msg -> Assert.Contains("agentic-tool workspace confirm", msg)
+    | Block msg -> Assert.Contains("reins workspace confirm", msg)
     | Allow -> Assert.Fail("expected a block")
     Assert.True(isBlock (preEditDecision { pending with RelPath = Some "specs/a.md" }))
     Assert.Equal(Allow, preEditDecision { pending with RelPath = Some "_code_agent/s/runs/k/handoff.json" })
@@ -197,7 +197,7 @@ let ``usageLine has the data-model fields`` () =
 [<Fact>]
 let ``toolSummary names failed required and optional tools`` () =
     let s = toolSummary (Some "2026-11-23T10:00:00Z") [ "specify", "required", "ok"; "br", "required", "not_installed"; "ast-grep", "optional", "not_installed" ]
-    Assert.StartsWith("agentic-tool: REQUIRED TOOL FAILED", s)
+    Assert.StartsWith("reins: REQUIRED TOOL FAILED", s)
     Assert.Contains("br (not_installed)", s)
     Assert.Contains("optional failed: ast-grep (not_installed)", s)
     Assert.Contains("ok 1/3", s)
@@ -249,12 +249,12 @@ let private commands (o:Text.Json.Nodes.JsonObject) (event: string) =
 [<Fact>]
 let ``mergeHooks keeps the user entry and adds ours once`` () =
     let merged = Settings.mergeHooks (parse userSettings) specs
-    Assert.Equal<string list>([ "echo user"; "agentic-tool hook pre-edit"; "agentic-tool hook pre-bash"; "agentic-tool hook pre-read" ], commands merged "PreToolUse")
+    Assert.Equal<string list>([ "echo user"; "reins hook pre-edit"; "reins hook pre-bash"; "reins hook pre-read" ], commands merged "PreToolUse")
     let preBash = (nn ((nn (nn merged.["hooks"]).["PreToolUse"]).AsArray().[2])).AsObject()
     Assert.Equal("Bash", (nn preBash.["matcher"]).GetValue<string>())
-    Assert.Equal<string list>([ "agentic-tool hook post-tool" ], commands merged "PostToolUse")
-    Assert.Equal<string list>([ "agentic-tool hook session-start" ], commands merged "SessionStart")
-    Assert.Equal<string list>([ "agentic-tool hook prompt-submit" ], commands merged "UserPromptSubmit")
+    Assert.Equal<string list>([ "reins hook post-tool" ], commands merged "PostToolUse")
+    Assert.Equal<string list>([ "reins hook session-start" ], commands merged "SessionStart")
+    Assert.Equal<string list>([ "reins hook prompt-submit" ], commands merged "UserPromptSubmit")
     let pre = (nn ((nn (nn merged.["hooks"]).["PreToolUse"]).AsArray().[1])).AsObject()
     Assert.Equal(Settings.editToolsMatcher, (nn pre.["matcher"]).GetValue<string>())
     Assert.Equal(Hooks.editMatcher, Settings.editToolsMatcher)
@@ -277,9 +277,9 @@ let ``mergeHooks drops a hooks object that only held ours, keeps other handlers 
     let ours = Settings.mergeHooks (parse "{}") specs
     Assert.Equal("{}", (Settings.mergeHooks ours []).ToJsonString())
     let shared =
-        parse """{"hooks": {"PostToolUse": [{"hooks": [{"type": "command", "command": "agentic-tool hook post-tool --old"}, {"type": "command", "command": "my-logger"}]}]}}"""
+        parse """{"hooks": {"PostToolUse": [{"hooks": [{"type": "command", "command": "reins hook post-tool --old"}, {"type": "command", "command": "my-logger"}]}]}}"""
     let merged = Settings.mergeHooks shared specs
-    Assert.Equal<string list>([ "my-logger"; "agentic-tool hook post-tool" ], commands merged "PostToolUse")
+    Assert.Equal<string list>([ "my-logger"; "reins hook post-tool" ], commands merged "PostToolUse")
     Assert.Equal("""{"hooks":{}}""", (Settings.mergeHooks (parse """{"hooks":{}}""") []).ToJsonString())
 
 [<Fact>]
@@ -304,7 +304,7 @@ let ``update keeps the user hook and follows the switch for ours`` () =
         Assert.True(Settings.applyClaudeHooks dir specs)
         Assert.Empty(Settings.enforce dir backup2)
         let after2 = parse (File.ReadAllText(settingsPath))
-        Assert.Equal<string list>([ "echo user"; "agentic-tool hook pre-edit"; "agentic-tool hook pre-bash"; "agentic-tool hook pre-read" ], commands after2 "PreToolUse")
+        Assert.Equal<string list>([ "echo user"; "reins hook pre-edit"; "reins hook pre-bash"; "reins hook pre-read" ], commands after2 "PreToolUse")
     finally
         Directory.Delete(dir, true)
 

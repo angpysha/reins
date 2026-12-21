@@ -6,7 +6,7 @@
 
 Memory is a set of plain entry files under `.agents/memory/` (git-ignored) plus one derived, rebuildable
 full-text index that also covers documents (spec, plan, tasks, glossary, ADR) and handoffs by reference.
-`agentic-tool recall` reads the index; `step next` puts the top hits into the brief by path; the first
+`reins recall` reads the index; `step next` puts the top hits into the brief by path; the first
 step of every lane gets a mandatory prior-work check whose verdicts are validated by `step done`. Entries
 come from three places: run handoffs, session handoffs, and chats imported from Claude Code and GitHub
 Copilot, which stay `proposed` until the human accepts them. Delivery is eight increments (A0, A–G); each
@@ -24,7 +24,7 @@ leaves all five lanes working, and each can be dropped without breaking the ones
 
 **Target Platform**: macOS, Linux, Windows. Windows is not run for 014 either; transcript locations on Windows and Linux are Q4.
 
-**Constraints**: no daemon, no watcher (FR-002, FR-032). An adapter only reads (FR-023). Transcript text never lands in the project (FR-030). Briefs and handoffs carry paths only (014 FR-013). `.agents/` is a protected area for agent writes (`Protected.fs` L44), so every write to memory goes through `agentic-tool memory ...`.
+**Constraints**: no daemon, no watcher (FR-002, FR-032). An adapter only reads (FR-023). Transcript text never lands in the project (FR-030). Briefs and handoffs carry paths only (014 FR-013). `.agents/` is a protected area for agent writes (`Protected.fs` L44), so every write to memory goes through `reins memory ...`.
 
 **Scale/Scope**: hundreds to low thousands of entries; tens of documents; a first import may cover years of chats (Q5).
 
@@ -125,7 +125,7 @@ Dependency order: **A0 → A → B → C → D → E**, with **F** after A (and 
 - **Entry**: whichever of B–F has shipped; each metric is added when its source exists.
 - **Scope**: FR-012, FR-033.
 - **Files**: `Report.fs`, `Runs.fs` (events), `Memory.fs` (events `recall_hit`, `recall_asked`, `entry_used`), `MemoryImport.fs` (import counters), tests.
-- **Validation**: `agentic-tool runs <s> --report` shows recall hits per session, repeated-question count, stale entries used, and, after an import, transcripts and turns per host, skipped records, entries proposed/accepted/rejected, secret spans removed.
+- **Validation**: `reins runs <s> --report` shows recall hits per session, repeated-question count, stale entries used, and, after an import, transcripts and turns per host, skipped records, entries proposed/accepted/rejected, secret spans removed.
 - **Open**: Q-P13 (how a "repeated question" is counted).
 
 ## Dependencies
@@ -180,7 +180,7 @@ Exposed by this plan (each marks the tasks that wait on it):
 - **Q-P10** FR-017 says "a lane". Do `spike` and `micro` get the prior-work check? Waits: T032, T034.
   **Decided 2026-12-17**: no. The prior-work check runs in `short`, `fast` and `full` only; `spike` and `micro` stay light, the same split as the review gate and the feature owner.
 - **Q-P11** Does a gate accept three answers (stop, extend, proceed)? The lane gates take `approve|reject` today with attested verdicts. Waits: T034.
-  **Decided 2026-12-17**: lane gates keep `approve|reject`. The three-way answer (stop, extend, proceed) is recorded by a separate human-only `agentic-tool` verb into a file in the run records, and the gate reads that file, as the review gate reads `verdict.json` (017 FR-008). Same mechanism as 017 Q-R9.
+  **Decided 2026-12-17**: lane gates keep `approve|reject`. The three-way answer (stop, extend, proceed) is recorded by a separate human-only `reins` verb into a file in the run records, and the gate reads that file, as the review gate reads `verdict.json` (017 FR-008). Same mechanism as 017 Q-R9.
 - **Q-P12** Which role and tier run the extraction (FR-026)? The role enum in `core/roles.yml` has no extraction role; none is invented here. Waits: T044.
   **Decided 2026-12-18 (built; least invention, the owner may change it)**: no new role and no tier setting. The extraction is not a lane step, so a role binding has nothing to bind to. The card names the cheapest tier of the host (`simple`, the tier `core/roles.yml` already gives the `docs` role, whose work is the nearest: restating text) and a subagent with two tools. Why this is the smallest choice: a new `extraction` role would need a tier entry, an agent that fulfils it (V5), and a place in every lane catalog; the card needs none of these. If a host has no per-subagent model choice, the card still works on the host's default model, only dearer. The two-tool limit is an instruction on the card, so the enforcement row `memory-import-proposals-only` is `partial`.
 - **Q-P13** What is a "repeated question" for FR-012 and SC-002: an exact id match against a `recall_asked` event or a business-meaning match? Waits: T029, T048. **Decided 2026-12-18 (owner)**: an exact id match. A question counts as repeated when an entry with the same key, or a `recall_asked` event with the same id, already exists. A rephrased question is not detected.

@@ -260,11 +260,11 @@ let statusWarnings (m: Manifest) (status: Status option) (now: DateTimeOffset) :
         [ let ageDays = (now - st.CheckedAt).TotalDays
           if ageDays > float m.MaxPinAgeDays then
               yield
-                  $"vendored: pin status is {int ageDays} days old (max {m.MaxPinAgeDays}); run agentic-tool skills outdated"
+                  $"vendored: pin status is {int ageDays} days old (max {m.MaxPinAgeDays}); run reins skills outdated"
           for s in st.Sources do
               match s.Latest with
               | Some l when l <> s.Pinned ->
-                  yield $"vendored: source '{s.Id}' is pinned at {s.Pinned}, upstream has {l}; run agentic-tool skills update {s.Id}"
+                  yield $"vendored: source '{s.Id}' is pinned at {s.Pinned}, upstream has {l}; run reins skills update {s.Id}"
               | _ -> () ]
 
 // ---------------------------------------------------------------------------
@@ -518,7 +518,7 @@ let outdated
                             yield { Id = s.Id; Pinned = s.Version; Latest = Some s.Version }
                         | Some latest ->
                             if isNewerTag s.Version latest then
-                                out $"{s.Id}: pinned {s.Version}, newer upstream tag {latest}; review and apply with: agentic-tool skills update {s.Id}"
+                                out $"{s.Id}: pinned {s.Version}, newer upstream tag {latest}; review and apply with: reins skills update {s.Id}"
                                 yield { Id = s.Id; Pinned = s.Version; Latest = Some latest }
                             else
                                 out $"{s.Id}: pinned {s.Version}, up to date (newest tag {latest})"
@@ -625,7 +625,7 @@ let update
                                             err "update cancelled; nothing changed"
                                             false
                                     | None ->
-                                        err $"no terminal: review the diff above, then re-run with: agentic-tool skills update {src.Id} --accept {commit}"
+                                        err $"no terminal: review the diff above, then re-run with: reins skills update {src.Id} --accept {commit}"
                                         false
                                 if not confirmed then
                                     1
@@ -656,7 +656,7 @@ let update
                                             writeStatus (statusPath project) { CheckedAt = now; Sources = sources }
                                         | None -> ()
                                         out $"OK {src.Id} pinned at {tag} ({commit}); {changed} file(s) and the hashes rewritten in the catalog"
-                                        out "run agentic-tool update to install the new copies"
+                                        out "run reins update to install the new copies"
                                         0
                     finally
                         PathSafety.withRoot tmp (fun () -> deleteTree tmp) // temp clone: guarded with its own root

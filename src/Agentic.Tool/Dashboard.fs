@@ -1,10 +1,10 @@
 module Agentic.Tool.Dashboard
 
-// `agentic-tool dashboard`: thin launcher of scripts/dashboard.ps1 (workspace hub and per-workspace pages).
+// `reins dashboard`: thin launcher of scripts/dashboard.ps1 (workspace hub and per-workspace pages).
 //
 // The dashboard is read-only with respect to runs (spec 014): it never resumes an engine run, never supplies a gate
 // verdict and never writes a session file or the per-user run state. Run data comes from the read-only
-// `agentic-tool runs --snapshot` (RunView.fs); the script is told how to call this same binary through
+// `reins runs --snapshot` (RunView.fs); the script is told how to call this same binary through
 // AGENTIC_TOOL_EXE / AGENTIC_TOOL_DLL.
 
 open System
@@ -32,9 +32,9 @@ type DashboardOptions =
 /// The refusal of the removed resume flags (`--resume-run`, `--resume-input`): the dashboard does not advance runs.
 let resumeRemovedMessage =
     "dashboard --resume-run/--resume-input were removed: the dashboard is read-only and never resumes a run or supplies a gate verdict. "
-    + "A gate is answered by the human in the host chat with the gate word (e.g. approve or reject); the run is advanced only by: agentic-tool step next <session>"
+    + "A gate is answered by the human in the host chat with the gate word (e.g. approve or reject); the run is advanced only by: reins step next <session>"
 
-/// Parse `agentic-tool dashboard` arguments. Raises ArgumentException (exit 1 with the message) on a bad argument,
+/// Parse `reins dashboard` arguments. Raises ArgumentException (exit 1 with the message) on a bad argument,
 /// including the removed resume flags.
 let parseArgs (cwd: string) (args: string list) : DashboardOptions =
     let mutable target = cwd

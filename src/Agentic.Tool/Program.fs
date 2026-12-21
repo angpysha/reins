@@ -124,12 +124,12 @@ let private printNextSteps (hosts: string list) =
     printfn "Next steps:"
     printfn "  1. In your IDE agent (%s) run the native skill:" hostList
     printfn "       /pipeline-adapt mode=init"
-    printfn "     (greenfield: project-intake → PROJECT.md, then `agentic-tool recommend` + apply)"
+    printfn "     (greenfield: project-intake → PROJECT.md, then `reins recommend` + apply)"
     printfn "  2. Code discovery in layers: map slice → Serena MCP (query) → ast-grep → Grep/Glob/Read; semantic hits are leads (degraded mode is labelled, never a stop)."
     printfn "  3. Then: \"Run SDLC for: {your feature}\" (lane confirm → pipeline-* workflow)"
     printfn ""
-    printfn "After upgrading agentic-tool (keeps manifest, IDE settings, user skills/agents/hooks/rules):"
-    printfn "  agentic-tool update"
+    printfn "After upgrading reins (keeps manifest, IDE settings, user skills/agents/hooks/rules):"
+    printfn "  reins update"
     printfn "Re-adapt only when stack/packs/PROJECT.md change: /pipeline-adapt mode=update"
 
 let private parseCommonOptions (args: string array) =
@@ -219,7 +219,7 @@ let private cmdSync (options: CommonOptions) (pipelineHome: string) =
         0
     else
         // N2: say what state the host folders are in and how to recover.
-        eprintfn "WARN host sync failed: .claude/.cursor/.windsurf may lack some tool-made links or copies (nothing made by hand was removed; .agents/ is complete). Recover with: agentic-tool sync --target %s (needs a working pwsh 7), or run agentic-tool update again" (quote options.Target)
+        eprintfn "WARN host sync failed: .claude/.cursor/.windsurf may lack some tool-made links or copies (nothing made by hand was removed; .agents/ is complete). Recover with: reins sync --target %s (needs a working pwsh 7), or run reins update again" (quote options.Target)
         fail "sync step failed"
 
 /// Registry/footprint/tool checks (Verify.fs, need YAML) first, then the structural script.
@@ -250,13 +250,13 @@ let private cmdVerify (options: CommonOptions) (pipelineHome: string) (session: 
     let scriptExit =
         if pwshMissing then
             // Decision 4 after retest 2: say exactly why verify fails without pwsh.
-            eprintfn "FAIL verify fails until pwsh (PowerShell 7) is installed: the structural checks (verify-pipeline.ps1) cannot run, and the host sync cannot refresh .claude/.cursor/.windsurf, so host copies stay as an older sync left them (any host FAIL above is from that). Install pwsh, then run: agentic-tool update"
+            eprintfn "FAIL verify fails until pwsh (PowerShell 7) is installed: the structural checks (verify-pipeline.ps1) cannot run, and the host sync cannot refresh .claude/.cursor/.windsurf, so host copies stay as an older sync left them (any host FAIL above is from that). Install pwsh, then run: reins update"
             1
         else
             runPipelineScript scriptPath $"{quote options.Target}"
     if checkFails > 0 then
         if pwshMissing then
-            eprintfn "FAIL: %d check(s) failed; they stay failed until pwsh is installed and agentic-tool update has run" checkFails
+            eprintfn "FAIL: %d check(s) failed; they stay failed until pwsh is installed and reins update has run" checkFails
         eprintfn "FAIL: %d registry/footprint/tool check(s) failed (see the checks section above)" checkFails
         1
     else
@@ -335,7 +335,7 @@ let private cmdInstall (options: CommonOptions) (pipelineHome: string) =
     if not (Directory.Exists(coreDir)) then
         fail $"package core not found at {coreDir}"
     elif isInstalled options.Target && not options.Force then
-        fail "pipeline already installed here — run 'agentic-tool update' (keeps settings), or 'install --force' to re-initialize"
+        fail "pipeline already installed here — run 'reins update' (keeps settings), or 'install --force' to re-initialize"
     else
         // Existing repos may already have IDE/MCP settings: guard them like update does.
         let backup = Settings.snapshot options.Target
@@ -364,7 +364,7 @@ let private cmdInstall (options: CommonOptions) (pipelineHome: string) =
 /// did before, but settings-safe: snapshot → refresh → restore user values → verify.
 let private cmdUpdate (options: CommonOptions) (pipelineHome: string) =
     if not (isInstalled options.Target) then
-        fail "no pipeline install found here — run 'agentic-tool install' first"
+        fail "no pipeline install found here — run 'reins install' first"
     else
         safeStart options.Target
         // E3: the home the install was made from, read before minimalScaffold re-homes `.agents/pipeline.home`; its
@@ -440,7 +440,7 @@ let private cmdApply (options: CommonOptions) (pipelineHome: string) =
         else
             cmdVerify options pipelineHome None
 
-/// `agentic-tool lanes --doc [--write]` (T097, FR-017): print the generated §1 lane catalog and §5 phase flow of
+/// `reins lanes --doc [--write]` (T097, FR-017): print the generated §1 lane catalog and §5 phase flow of
 /// `docs/reference/pipeline-flows.md` from the core lane packages of the catalog home; `--write` rewrites the marked
 /// regions of that file in the catalog (guarded write; refused when the file or a marker is missing). Exit 0, 1 refused.
 let private cmdLaneDoc (args: string list) =
@@ -452,7 +452,7 @@ let private cmdLaneDoc (args: string list) =
         | "--doc" :: tail -> parse tail
         | "--write" :: tail -> write <- true; parse tail
         | "--target" :: value :: tail -> target <- normalizePath value; parse tail
-        | other :: _ -> raise (ArgumentException($"unknown lanes --doc arg: {other} (usage: agentic-tool lanes --doc [--write] [--target DIR])"))
+        | other :: _ -> raise (ArgumentException($"unknown lanes --doc arg: {other} (usage: reins lanes --doc [--write] [--target DIR])"))
     parse args
     let catalog = LaneDocs.docCatalog resolveTargetHome target
     match LaneDocs.generate catalog with
@@ -481,7 +481,7 @@ let private cmdLaneDoc (args: string list) =
                 printfn "OK rewrote the generated regions (%s) of %s" (csv (sections |> List.map fst)) LaneDocs.docRelPath
                 0
 
-/// `agentic-tool lanes` — proposal-card data: `lanes[]` ordered by `order` plus `reply_with[]`.
+/// `reins lanes` — proposal-card data: `lanes[]` ordered by `order` plus `reply_with[]`.
 /// Reads `.agents/registry.json`; without one (not applied yet) it discovers lanes live and says so.
 /// Exit 0 with lanes, 2 when no lane resolves.
 let private cmdLanes (args: string list) =
@@ -492,8 +492,8 @@ let private cmdLanes (args: string list) =
         | [] -> ()
         | "--json" :: tail -> asJson <- true; parse tail
         | "--target" :: value :: tail -> target <- normalizePath value; parse tail
-        | "--write" :: _ -> raise (ArgumentException("--write needs --doc (usage: agentic-tool lanes --doc --write)"))
-        | other :: _ -> raise (ArgumentException($"unknown lanes arg: {other} (usage: agentic-tool lanes [--target DIR] [--json] | lanes --doc [--write] [--target DIR])"))
+        | "--write" :: _ -> raise (ArgumentException("--write needs --doc (usage: reins lanes --doc --write)"))
+        | other :: _ -> raise (ArgumentException($"unknown lanes arg: {other} (usage: reins lanes [--target DIR] [--json] | lanes --doc [--write] [--target DIR])"))
     parse args
     let source, lanes, discoveryErrors = Lanes.loadForTarget target
     let errors =
@@ -511,7 +511,7 @@ let private cmdLanes (args: string list) =
         Text.Json.Nodes.JsonValue.Create(
             match source with
             | Lanes.FromRegistry -> ".agents/registry.json"
-            | Lanes.FromDiscovery -> "discovery (no .agents/registry.json; run agentic-tool apply)"
+            | Lanes.FromDiscovery -> "discovery (no .agents/registry.json; run reins apply)"
         )
     let lanesArr = Text.Json.Nodes.JsonArray()
     for l in lanes do lanesArr.Add(Roles.laneToJson l)
@@ -527,9 +527,9 @@ let private cmdLanes (args: string list) =
     if lanes.IsEmpty then 2 else 0
 
 let private printHelp () =
-    printfn "agentic-tool — universal AI dev pipeline installer."
+    printfn "reins — universal AI dev pipeline installer."
     printfn ""
-    printfn "Usage: agentic-tool <command> [options]"
+    printfn "Usage: reins <command> [options]"
     printfn ""
     printfn "Commands:"
     for c in Help.commands do
@@ -538,13 +538,13 @@ let private printHelp () =
     printfn "  %-17s %s" "help <command>" "Options + examples for one command (same as: <command> --help)."
     printfn ""
     printfn "Quick examples:"
-    printfn "  agentic-tool install --host cursor,claude      # first setup (then /pipeline-adapt mode=init in the IDE)"
-    printfn "  agentic-tool update                            # after a tool upgrade — keeps your settings"
-    printfn "  agentic-tool update --host cursor,claude       # add an IDE (relative links into .agents/)"
-    printfn "  agentic-tool recommend --list                  # valid packs / features / agents"
-    printfn "  agentic-tool verify                            # health check"
+    printfn "  reins install --host cursor,claude      # first setup (then /pipeline-adapt mode=init in the IDE)"
+    printfn "  reins update                            # after a tool upgrade — keeps your settings"
+    printfn "  reins update --host cursor,claude       # add an IDE (relative links into .agents/)"
+    printfn "  reins recommend --list                  # valid packs / features / agents"
+    printfn "  reins verify                            # health check"
     printfn ""
-    printfn "More: agentic-tool examples | agentic-tool help update | docs/reference/cli.md"
+    printfn "More: reins examples | reins help update | docs/reference/cli.md"
 
 let private wantsHelp (args: string list) =
     args |> List.exists (fun a -> a = "--help" || a = "-h")
@@ -584,8 +584,8 @@ let private mainWith (argv: string array) : int =
             | Some c ->
                 Help.printCommand c
                 0
-            | None -> fail $"no help for '{name}' (try: agentic-tool help)"
-        | "help" :: name :: _ -> fail $"unknown command: {name} (try: agentic-tool help)"
+            | None -> fail $"no help for '{name}' (try: reins help)"
+        | "help" :: name :: _ -> fail $"unknown command: {name} (try: reins help)"
         | "examples" :: _ ->
             Help.printScenarios ()
             0
@@ -666,7 +666,7 @@ let private mainWith (argv: string array) : int =
                 try
                     cmdSync options pipelineHome
                 with ex ->
-                    eprintfn "WARN host sync failed (%s); run: agentic-tool sync --target %s" ex.Message (quote target)
+                    eprintfn "WARN host sync failed (%s); run: reins sync --target %s" ex.Message (quote target)
                     1
             SkillsCli.runCli sync rest
         // Spec 019 (F2): human-only; the pre-bash hook blocks it from an agent's Bash in every project.
@@ -681,7 +681,7 @@ let private mainWith (argv: string array) : int =
                 fail $"secrets accept: {t} has no pipeline.manifest.json (run it in the project, or pass --target DIR)"
             else
                 Secrets.acceptCli t DateTime.UtcNow
-        | "secrets" :: _ -> fail "usage: agentic-tool secrets accept [--target DIR] (human-only: puts the edited .gitleaks.toml, .gitleaksignore and orchestration.secrets into effect)"
+        | "secrets" :: _ -> fail "usage: reins secrets accept [--target DIR] (human-only: puts the edited .gitleaks.toml, .gitleaksignore and orchestration.secrets into effect)"
         | "memory" :: "import" :: rest ->
             let root = Runs.projectRootFrom (Directory.GetCurrentDirectory()) |> Option.defaultValue (Directory.GetCurrentDirectory())
             MemoryImport.run (ChatTranscripts.defaultAdapters ()) root DateTime.UtcNow Console.Out Console.Error rest
@@ -705,7 +705,7 @@ let private mainWith (argv: string array) : int =
         | "recall" :: rest ->
             let root = Runs.projectRootFrom (Directory.GetCurrentDirectory()) |> Option.defaultValue (Directory.GetCurrentDirectory())
             Memory.runRecall root Console.Out Console.Error rest
-        | "memory" :: _ -> fail "usage: agentic-tool memory add|list|show|edit|delete|reindex|proposals|accept|reject|import (see: agentic-tool help memory)"
+        | "memory" :: _ -> fail "usage: reins memory add|list|show|edit|delete|reindex|proposals|accept|reject|import (see: reins help memory)"
         | "owner" :: rest ->
             Owner.runCli rest
         | "review" :: rest ->

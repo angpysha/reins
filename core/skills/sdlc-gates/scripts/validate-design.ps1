@@ -95,7 +95,7 @@ if ($sddHasApi) {
             if ($LASTEXITCODE -ne 0) { $errors++ }
         }
         else {
-            Write-Host 'FAIL: validate-openapi.ps1 not found (.agents/scripts/openapi-contract/); run: agentic-tool update'
+            Write-Host 'FAIL: validate-openapi.ps1 not found (.agents/scripts/openapi-contract/); run: reins update'
             $errors++
         }
     }
@@ -124,7 +124,7 @@ if ($sddHasGraphql) {
             if ($LASTEXITCODE -ne 0) { $errors++ }
         }
         else {
-            Write-Host 'FAIL: validate-graphql.ps1 not found (.agents/scripts/graphql-contract/); run: agentic-tool update'
+            Write-Host 'FAIL: validate-graphql.ps1 not found (.agents/scripts/graphql-contract/); run: reins update'
             $errors++
         }
     }
@@ -153,7 +153,7 @@ if ($sddHasGrpc) {
             if ($LASTEXITCODE -ne 0) { $errors++ }
         }
         else {
-            Write-Host 'FAIL: validate-grpc.ps1 not found (.agents/scripts/grpc-contract/); run: agentic-tool update'
+            Write-Host 'FAIL: validate-grpc.ps1 not found (.agents/scripts/grpc-contract/); run: reins update'
             $errors++
         }
     }

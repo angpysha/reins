@@ -16,11 +16,11 @@ and turns leftover project-specific rules into shared **instructions** that ever
 reads.
 
 Catalog agents (the only ones that ship from the tool) are listed in `.agents/registry.json`
-(`agents[]`, written by `agentic-tool apply|update`): every entry whose `layer` is `core` or `pack`.
+(`agents[]`, written by `reins apply|update`): every entry whose `layer` is `core` or `pack`.
 Their roles are in `agents[].roles`; `roles{<role>}.agent` is the agent each role resolves to.
 Never keep a copy of that list in this skill or in instruction files.
 
-Custom names (e.g. `flutter-dev`, `devops-engineer`) are **kept** by `agentic-tool update`
+Custom names (e.g. `flutter-dev`, `devops-engineer`) are **kept** by `reins update`
 with a WARN — they are not deleted. This skill decides what to do next.
 
 ## Parameters
@@ -115,7 +115,7 @@ Stop for approval unless `yes=true` and every row is `replace` + `high`.
 2. **Recommendation** — rebuild agents list with catalog names (drop replaced customs):
 
    ```bash
-   agentic-tool recommend --packs <from-current> --agents <merged-catalog-list> \
+   reins recommend --packs <from-current> --agents <merged-catalog-list> \
      --hosts <hosts> --code-search <…> …   # keep other flags from current recommendation
    ```
 
@@ -124,7 +124,7 @@ Stop for approval unless `yes=true` and every row is `replace` + `high`.
 3. **Optional merge** — for `replace`, append lasting rules into
    `.agents/agents/<target>.md` under `## local overlay` (survives catalog refresh), then
    move the old custom file to `.agents/archive/` if the human agrees.
-4. **Refresh** — `agentic-tool update` so manifest `agents` matches.
+4. **Refresh** — `reins update` so manifest `agents` matches.
 
 ## Output checklist
 

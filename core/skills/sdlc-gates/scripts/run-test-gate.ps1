@@ -11,7 +11,7 @@ $pipelineLib = @(
     (Join-Path $repoRoot 'scripts/lib/PipelineScripts.ps1')
 ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
 if (-not $pipelineLib) {
-    Write-Host "FAIL: PipelineScripts.ps1 not found in $repoRoot/.agents/scripts/lib/ or $repoRoot/scripts/lib/ — run agentic-tool apply (or update) to install it"
+    Write-Host "FAIL: PipelineScripts.ps1 not found in $repoRoot/.agents/scripts/lib/ or $repoRoot/scripts/lib/ — run reins apply (or update) to install it"
     exit 1
 }
 . $pipelineLib

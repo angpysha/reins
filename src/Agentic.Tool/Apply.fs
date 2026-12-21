@@ -707,7 +707,7 @@ let private installLaneOverlays (target: string) (pipelineHome: string) (packNam
               | Some o, [] when List.contains po.Workflow laneWorkflows ->
                   yield po, o, Path.Combine(root, po.Workflow, LaneOverlays.installedName o)
               | Some _, [] -> printfn "WARN %s extends '%s', which is not the workflow of a resolved lane; not installed" po.Shown po.Workflow
-              | _, ps -> for p in ps do printfn "WARN %s; not installed (agentic-tool verify V9)" p ]
+              | _, ps -> for p in ps do printfn "WARN %s; not installed (reins verify V9)" p ]
     let catalogPacks =
         let d = Path.Combine(pipelineHome, "packs")
         if Directory.Exists d then Directory.GetDirectories(d) |> Array.map (fun p -> Path.GetFileName(p) |> string) |> Array.toList else []
@@ -973,7 +973,7 @@ let private cleanLegacy (target: string) (pipelineHome: string) (previousHome: s
     // N2: and only when a dry run of the sync (`sync-to-host.ps1 -Check`, no writes) passes now.
     let syncable = syncCanRun pipelineHome target hosts
     if not syncable then
-        eprintfn "WARN the host sync cannot run here (PowerShell missing or its dry check failed), so the host folders are left as they are; fix pwsh, then run: agentic-tool update"
+        eprintfn "WARN the host sync cannot run here (PowerShell missing or its dry check failed), so the host folders are left as they are; fix pwsh, then run: reins update"
     // D14: whole-folder links the old sync made for a host that is not installed now (exact pattern only).
     PathSafety.removeOldHostFolderLinks target hosts (fun s -> printfn "%s" s) (fun s -> eprintfn "%s" s)
     LegacyCleanup.run
@@ -1151,8 +1151,8 @@ let extractAssets
     // hosts no longer include claude loses ours (the user's entries stay). Copilot hooks are not installed (unverified).
     let specs = hookSpecsFor hosts (fun () -> postToolMatcher (Tools.load pipelineHome packNames target).Tools)
     if Settings.applyClaudeHooks target specs then
-        if not specs.IsEmpty then printfn "OK Claude Code hooks (agentic-tool hook ...) in .claude/settings.json"
-        else printfn "OK removed agentic-tool hooks from .claude/settings.json (no claude host)"
+        if not specs.IsEmpty then printfn "OK Claude Code hooks (reins hook ...) in .claude/settings.json"
+        else printfn "OK removed reins hooks from .claude/settings.json (no claude host)"
     writePackLock target pipelineHome packFeatures packNames
 
     match OverlayPreserve.runPostApplyRestore target decision artifacts stash with
@@ -1241,13 +1241,13 @@ let runApplyWith
         | None -> Path.Combine(target, ".agents", "pipeline.recommendation.json")
 
     if not (File.Exists(recommendationPath)) then
-        raise (FileNotFoundException($"Recommendation not found: {recommendationPath}. Run /pipeline-adapt (or agentic-tool recommend) first."))
+        raise (FileNotFoundException($"Recommendation not found: {recommendationPath}. Run /pipeline-adapt (or reins recommend) first."))
 
     match Recommend.validateFile pipelineHome recommendationPath with
     | [] -> ()
     | errors ->
         for e in errors do eprintfn "ERROR recommendation %s" e
-        raise (InvalidOperationException($"Invalid recommendation ({errors.Length} error(s)). Fix it with: agentic-tool recommend ..."))
+        raise (InvalidOperationException($"Invalid recommendation ({errors.Length} error(s)). Fix it with: reins recommend ..."))
 
     // P2 (X3): the legacy cut-off of this project, written once: runs on disk now stay resumable as legacy runs; any
     // run without a lock started later is refused.
@@ -1260,7 +1260,7 @@ let runApplyWith
     for line in Secrets.installPreCommit target do
         if line.StartsWith("WARN", StringComparison.Ordinal) then eprintfn "%s" line else printfn "%s" line
     // Spec 019 (F2): the first snapshot of the human's allowlist, after the manifest is written; an existing snapshot is
-    // never refreshed here (only `agentic-tool secrets accept`, run by the human, does that).
+    // never refreshed here (only `reins secrets accept`, run by the human, does that).
     for line in Secrets.ensureSnapshot target (if previousHome.IsSome then "update" else "apply") DateTime.UtcNow do
         if line.StartsWith("WARN", StringComparison.Ordinal) then eprintfn "%s" line else printfn "%s" line
     printfn "OK applied recommendation from %s" recommendationPath

@@ -342,15 +342,15 @@ let reportSection (root: string) (session: string) : string list =
         let chat = xs |> List.filter (fun d -> d.Source = "chat") |> List.length
         [ yield "## Gate decisions"
           yield ""
-          yield $"{xs.Length} decision record(s) for this session (source: chat {chat}, cli {xs.Length - chat}); the store is shared by every worktree of the project (`agentic-tool gates decisions`)."
+          yield $"{xs.Length} decision record(s) for this session (source: chat {chat}, cli {xs.Length - chat}); the store is shared by every worktree of the project (`reins gates decisions`)."
           yield ""
           yield! countLines xs ]
 
 // ---------------------------------------------------------------------------
-// CLI: agentic-tool gates decisions [--gate G] [--since T] [--json] [--target DIR]
+// CLI: reins gates decisions [--gate G] [--since T] [--json] [--target DIR]
 // ---------------------------------------------------------------------------
 
-let private usage = "usage: agentic-tool gates decisions [--gate ID|KIND] [--since YYYY-MM-DD[THH:MM:SSZ]] [--json] [--target DIR]"
+let private usage = "usage: reins gates decisions [--gate ID|KIND] [--since YYYY-MM-DD[THH:MM:SSZ]] [--json] [--target DIR]"
 
 let runDecisions (out: TextWriter) (err: TextWriter) (cwd: string) (argv: string list) : int =
     let rec parse (args: string list) (gate: string option) (since: string option) (json: bool) (target: string option) =
@@ -414,5 +414,5 @@ let runCli (cwd: string) (out: TextWriter) (err: TextWriter) (argv: string list)
     match argv with
     | "decisions" :: rest -> runDecisions out err cwd rest
     | _ ->
-        err.WriteLine "usage: agentic-tool gates decisions [--gate ID|KIND] [--since T] [--json] [--target DIR] (see: agentic-tool help gates)"
+        err.WriteLine "usage: reins gates decisions [--gate ID|KIND] [--since T] [--json] [--target DIR] (see: reins help gates)"
         2

@@ -1,5 +1,5 @@
 # Role tiers and run limits for dynamic agent dispatch (spec 014 FR-088, FR-091; decisions Q-B1, Q-B4, Q-B10).
-# Read by `agentic-tool apply`/`update` (copied into `.agents/registry.json`) and by `step next`/`step done`.
+# Read by `reins apply`/`update` (copied into `.agents/registry.json`) and by `step next`/`step done`.
 # Project override for one role: manifest key `orchestration.tiers.<role>` (simple | strong).
 version: 1
 

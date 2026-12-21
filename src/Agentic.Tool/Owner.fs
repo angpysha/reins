@@ -137,9 +137,9 @@ let private csv (xs: string list) = String.Join(", ", xs)
 /// `unknown` the human did not accept. Empty when the dossier allows one.
 let dossierProblems (r: Dossier.Result') (acceptedIds: string list) : string list =
     [ if not r.DossierFound then
-          yield "owner_check_refused: dossier.md does not exist; write it (module owner-dossier) and run agentic-tool owner check"
+          yield "owner_check_refused: dossier.md does not exist; write it (module owner-dossier) and run reins owner check"
       if not r.Missing.IsEmpty && r.DossierFound then
-          yield $"owner_check_refused: the dossier omits {r.Missing.Length} id(s): {csv r.Missing}; cover each or list it as unknown, then run agentic-tool owner check"
+          yield $"owner_check_refused: the dossier omits {r.Missing.Length} id(s): {csv r.Missing}; cover each or list it as unknown, then run reins owner check"
       for sec in r.SectionProblems do
           yield $"owner_check_refused: section '{sec}' is missing or empty in dossier.md"
       for st in r.Stale do
@@ -147,10 +147,10 @@ let dossierProblems (r: Dossier.Result') (acceptedIds: string list) : string lis
               match st.Ids with
               | Some c -> $" [changed: {csv c.Changed}; new: {csv c.New}; removed: {csv c.Removed}]"
               | None -> ""
-          yield $"dossier_stale: {st.File} ({st.Why}){ids}; update the dossier for it, then run agentic-tool owner check --write-hashes"
+          yield $"dossier_stale: {st.File} ({st.Why}){ids}; update the dossier for it, then run reins owner check --write-hashes"
       let open' = r.Unknowns |> List.filter (fun u -> not (List.contains u acceptedIds))
       if not open'.IsEmpty then
-          yield $"open_unknown: {csv open'}; recall first, ask the human, record the answer and update the dossier, or the human runs agentic-tool owner accept-unknown <session> <id> --reason TEXT" ]
+          yield $"open_unknown: {csv open'}; recall first, ask the human, record the answer and update the dossier, or the human runs reins owner accept-unknown <session> <id> --reason TEXT" ]
 
 let statuses = [ "met"; "not met"; "not verifiable yet" ]
 
@@ -451,7 +451,7 @@ let reasonRefusal (gate: string) (latest: Stored option) (reason: Reason option)
         | stale ->
             let note = match stale with Some r -> $" (the reason on file was given for run {r.Run}, not for the latest assessment, run {a.Run})" | None -> ""
             Some
-                $"gate '{gateKey}': the feature owner marked {csv a.NotMet} not met (run {a.Run}), so approve needs the human's reason{note}; the human runs in a terminal: agentic-tool owner approve-reason {session} {gate} --reason TEXT, then replies approve again (reject needs none)"
+                $"gate '{gateKey}': the feature owner marked {csv a.NotMet} not met (run {a.Run}), so approve needs the human's reason{note}; the human runs in a terminal: reins owner approve-reason {session} {gate} --reason TEXT, then replies approve again (reject needs none)"
     | _ -> None
 
 // ---------------------------------------------------------------------------
@@ -516,7 +516,7 @@ let positionsText (project: string) (session: string) (gate: string) (readsVerdi
 /// `owner accept-unknown <session> <id> --reason TEXT [--feature DIR] [--target DIR]`. Human-only: the pre-bash hook blocks it
 /// while an agent-step session is in progress (Hooks.fs humanOnlyRx).
 let runAccept (out: TextWriter) (err: TextWriter) (cwd: string) (argv: string list) : int =
-    let usage = "usage: agentic-tool owner accept-unknown <session> <id> --reason TEXT [--feature DIR] [--target DIR]"
+    let usage = "usage: reins owner accept-unknown <session> <id> --reason TEXT [--feature DIR] [--target DIR]"
     let rec parse (args: string list) (pos: string list) (reason: string option) (feature: string option) (target: string option) =
         match args with
         | [] -> Ok(List.rev pos, reason, feature, target)
@@ -558,7 +558,7 @@ let runAccept (out: TextWriter) (err: TextWriter) (cwd: string) (argv: string li
 
 /// `owner approve-reason <session> <gate> --reason TEXT [--target DIR]`. Human-only, like `accept-unknown`.
 let runApproveReason (out: TextWriter) (err: TextWriter) (now: DateTime) (cwd: string) (argv: string list) : int =
-    let usage = "usage: agentic-tool owner approve-reason <session> <gate: spec|plan|tasks|final> --reason TEXT [--target DIR]"
+    let usage = "usage: reins owner approve-reason <session> <gate: spec|plan|tasks|final> --reason TEXT [--target DIR]"
     let rec parse (args: string list) (pos: string list) (reason: string option) (target: string option) =
         match args with
         | [] -> Ok(List.rev pos, reason, target)

@@ -1,5 +1,5 @@
 # ---- .NET / F# build output ----
-# NOTE: the repo's own /bin/ holds the agentic-tool wrapper (source), so it is
+# NOTE: the repo's own /bin/ holds the reins wrapper (source), so it is
 # re-included below. Only nested build-output bin/obj folders are ignored.
 [Bb]in/
 [Oo]bj/

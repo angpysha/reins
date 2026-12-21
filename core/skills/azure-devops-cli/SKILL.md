@@ -186,7 +186,7 @@ flowchart LR
 |------|------|
 | 1 | `az --query` drops unused fields (JMESPath) |
 | 2 | Shaped JSON saved as source of truth |
-| 3 | `agentic-tool toon encode` (or Python fallback) writes `.toon` |
+| 3 | `reins toon encode` (or Python fallback) writes `.toon` |
 | 4 | Agent cites **paths** in chat — not full TOON bodies |
 
 ### Query flags
@@ -209,14 +209,14 @@ See [`catalog/README.md`](catalog/README.md). Recipes: `pr-list`, `pr-show`, `pi
 
 ### TOON encoders (priority order)
 
-1. **`agentic-tool toon encode --stdin`** — Cysharp ToonEncoder (same as checkpoints)
+1. **`reins toon encode --stdin`** — Cysharp ToonEncoder (same as checkpoints)
 2. **`json-to-toon.py`** — Python fallback: `pip install 'toon-format==0.9.0b1'`
 
 Standalone encode:
 
 ```powershell
-agentic-tool toon encode --file data.json --stats
-echo '{"items":[1,2,3]}' | agentic-tool toon encode --stdin
+reins toon encode --file data.json --stats
+echo '{"items":[1,2,3]}' | reins toon encode --stdin
 python3 .agents/scripts/azure-devops-cli/json-to-toon.py --stdin --stats
 ```
 

@@ -1,6 +1,6 @@
 # Contract: feature dossier and knowledge check
 
-Spec: [spec.md](../spec.md) FR-013, FR-014, FR-016, FR-023, FR-024; SC-004, SC-005. Writer: the `feature-owner` agent. Reader: `agentic-tool owner check` (`Dossier.fs`).
+Spec: [spec.md](../spec.md) FR-013, FR-014, FR-016, FR-023, FR-024; SC-004, SC-005. Writer: the `feature-owner` agent. Reader: `reins owner check` (`Dossier.fs`).
 
 ## Location
 
@@ -62,7 +62,7 @@ If an id has several lines it is covered when any of them covers it. Ids the too
 - tasks.md: sha256:<64 hex>
 ```
 
-The hash is SHA-256 of the file's UTF-8 text with CRLF read as LF. A file that does not exist yet has no line. Under the lines of `spec.md` and `tasks.md` the tool also writes one indented line per expected id of that file, `  - <id>: <8 hex>`: the first 8 hex digits of the SHA-256 of the text of that requirement, criterion, scenario or task line (the item line and its indented continuation lines, whitespace collapsed). `plan.md` stays file-level. These lines are not coverage items. The section is written by `agentic-tool owner check --write-hashes`, which replaces only this section and changes nothing else; the owner runs it once the dossier covers the current files.
+The hash is SHA-256 of the file's UTF-8 text with CRLF read as LF. A file that does not exist yet has no line. Under the lines of `spec.md` and `tasks.md` the tool also writes one indented line per expected id of that file, `  - <id>: <8 hex>`: the first 8 hex digits of the SHA-256 of the text of that requirement, criterion, scenario or task line (the item line and its indented continuation lines, whitespace collapsed). `plan.md` stays file-level. These lines are not coverage items. The section is written by `reins owner check --write-hashes`, which replaces only this section and changes nothing else; the owner runs it once the dossier covers the current files.
 
 The dossier is **stale** when a file's current hash differs from the recorded one, when a recorded file is gone, when a file exists that has no recorded hash (for example `tasks.md` written after the dossier), or when no hash is recorded at all. The check names each such file. When the dossier recorded per-id hashes for a file and its content changed, the line names the ids: `stale: spec.md (content changed) [changed: FR-002] [new: FR-007] [removed: SC-001]`; unchanged ids are not named. A dossier written before per-id hashes (file hashes only) is reported stale at file level. After editing, update the coverage lines of the named ids only, then record the hashes again.
 

@@ -1,11 +1,11 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-  Readiness step of the agent-step micro lane (`specify-ready`): runs `agentic-tool tools check --lane <lane>` and,
+  Readiness step of the agent-step micro lane (`specify-ready`): runs `reins tools check --lane <lane>` and,
   when it fails, says what is wrong and how to fix it.
 .DESCRIPTION
-  A bare "exit code 1" from a shell step does not tell an old `agentic-tool` binary (no `tools` command) from a
-  missing tool. Works the same in pwsh on Windows and macOS/Linux; installed to `.agents/scripts/` by `agentic-tool apply`.
+  A bare "exit code 1" from a shell step does not tell an old `reins` binary (no `tools` command) from a
+  missing tool. Works the same in pwsh on Windows and macOS/Linux; installed to `.agents/scripts/` by `reins apply`.
 #>
 param([string]$Lane = 'micro')
 
@@ -17,17 +17,17 @@ function Get-Ver([string]$text) {
     return $null
 }
 
-if (-not (Get-Command agentic-tool -ErrorAction SilentlyContinue)) {
-    Write-Host 'FAIL agentic-tool is not on PATH: install or update it (scripts/install-local.ps1 in the ai-dev-pipeline checkout), then run: agentic-tool update'
+if (-not (Get-Command reins -ErrorAction SilentlyContinue)) {
+    Write-Host 'FAIL reins is not on PATH: install or update it (scripts/install-local.ps1 in the ai-dev-pipeline checkout), then run: reins update'
     exit 1
 }
 
-$out = & agentic-tool tools check --lane $Lane 2>&1 | Out-String
+$out = & reins tools check --lane $Lane 2>&1 | Out-String
 $code = $LASTEXITCODE
 if ($out.Trim()) { Write-Host $out.TrimEnd() }
 if ($code -eq 0) { exit 0 }
 
-$toolRaw = (& agentic-tool version 2>&1 | Out-String).Trim()
+$toolRaw = (& reins version 2>&1 | Out-String).Trim()
 $catalogRaw = ''
 $manifest = Join-Path $root 'pipeline.manifest.json'
 if (Test-Path $manifest) {
@@ -38,11 +38,11 @@ $catalogVer = Get-Ver $catalogRaw
 $noVerb = $out -match 'unknown command'
 
 if ($noVerb) {
-    # `agentic-tool version` prints the catalog version of the tool's home, not the binary's, so no version is named here.
-    Write-Host "FAIL the agentic-tool binary on PATH has no 'tools' command: it is older than this catalog ($catalogRaw). Update the tool (scripts/install-local.ps1 in the ai-dev-pipeline checkout), then run: agentic-tool update"
+    # `reins version` prints the catalog version of the tool's home, not the binary's, so no version is named here.
+    Write-Host "FAIL the reins binary on PATH has no 'tools' command: it is older than this catalog ($catalogRaw). Update the tool (scripts/install-local.ps1 in the ai-dev-pipeline checkout), then run: reins update"
 } elseif ($toolVer -and $catalogVer -and $toolVer -lt $catalogVer) {
-    Write-Host "FAIL agentic-tool $toolRaw is older than catalog $catalogRaw`: update the tool (scripts/install-local.ps1 in the ai-dev-pipeline checkout), then run: agentic-tool update"
+    Write-Host "FAIL reins $toolRaw is older than catalog $catalogRaw`: update the tool (scripts/install-local.ps1 in the ai-dev-pipeline checkout), then run: reins update"
 } else {
-    Write-Host "FAIL 'agentic-tool tools check --lane $Lane' exited $code`: a required tool is missing or failed its probe (listed above); fix it, then run: agentic-tool tools check --lane $Lane"
+    Write-Host "FAIL 'reins tools check --lane $Lane' exited $code`: a required tool is missing or failed its probe (listed above); fix it, then run: reins tools check --lane $Lane"
 }
 exit 1

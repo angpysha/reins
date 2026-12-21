@@ -3,7 +3,7 @@ module Agentic.Tool.ReviewStore
 // Review state (spec 017 FR-001, FR-004, SC-001; tasks T008, T011).
 // One folder per session: `<session>/review/round-<n>/` with `round.json` (review id, round, base, head, task,
 // minor cap, package path, findings, and the places reserved for triage, threads and verdict that later
-// increments fill), `package.md` and `diff.patch`. Written only by `agentic-tool review ...`.
+// increments fill), `package.md` and `diff.patch`. Written only by `reins review ...`.
 // A finding is stored only when its location is in the diff of the round and its evidence is not empty.
 
 open System
@@ -192,7 +192,7 @@ let writeRound (project: string) (session: string) (r: Round) : unit =
 let readRound (project: string) (session: string) (round: int) : Result<Round, string> =
     let path = roundPath project session round
     if not (File.Exists path) then
-        Error $"no review round {round} for session '{session}' (run: agentic-tool review open {session})"
+        Error $"no review round {round} for session '{session}' (run: reins review open {session})"
     else
         try
             match JsonNode.Parse(File.ReadAllText path) with
@@ -203,7 +203,7 @@ let readRound (project: string) (session: string) (round: int) : Result<Round, s
 let latestRound (project: string) (session: string) : Result<Round, string> =
     match rounds project session |> List.tryLast with
     | Some n -> readRound project session n
-    | None -> Error $"no review for session '{session}' (run: agentic-tool review open {session})"
+    | None -> Error $"no review for session '{session}' (run: reins review open {session})"
 
 /// The review id of a session's earlier rounds, or a new one. The round after the last one.
 let nextRoundIdentity (project: string) (session: string) : string * int =
@@ -522,11 +522,11 @@ let writeVerdict (project: string) (session: string) (v: VerdictRecord) : Result
     if not (List.contains v.Verdict verdictValues) then
         Error $"verdict must be approved or changes_requested, got '{v.Verdict}'"
     elif not (File.Exists(roundPath project session v.Round)) then
-        Error $"no review round {v.Round} for session '{session}' (run: agentic-tool review open {session})"
+        Error $"no review round {v.Round} for session '{session}' (run: reins review open {session})"
     else
         let path = verdictPath project session v.Round
         if File.Exists path then
-            Error $"round {v.Round} already has a verdict ({path}); a verdict is given once per round. Open a new round with: agentic-tool review open {session}"
+            Error $"round {v.Round} already has a verdict ({path}); a verdict is given once per round. Open a new round with: reins review open {session}"
         else
             try
                 use fs = PathSafety.SafeFile.CreateNewForWrite path

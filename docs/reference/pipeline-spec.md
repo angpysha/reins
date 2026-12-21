@@ -6,7 +6,7 @@ owner: coordinator
 
 # SDLC Pipeline Refactor — DartPubRepo
 
-> **Status after increment D (spec 014, 2026-11-26).** This is the original proposal; the phase table and design stand, but file locations in "Files to update" and R4 are the pre-D layout. Now: `sdlc-orchestrator/SKILL.md` is a thin entry (35 lines), the coordinator is a kernel (about 99 lines), the gate scripts are at `.agents/scripts/sdlc-gates/`, artifact templates live in the role modules that use them, and lanes are the packages in `core/workflows/*` (the lane catalog and phase flow in [pipeline-flows.md](pipeline-flows.md) are generated from them). Lanes run as agent steps through `agentic-tool step next/done`; Cursor is not supported for lanes.
+> **Status after increment D (spec 014, 2026-11-26).** This is the original proposal; the phase table and design stand, but file locations in "Files to update" and R4 are the pre-D layout. Now: `sdlc-orchestrator/SKILL.md` is a thin entry (35 lines), the coordinator is a kernel (about 99 lines), the gate scripts are at `.agents/scripts/sdlc-gates/`, artifact templates live in the role modules that use them, and lanes are the packages in `core/workflows/*` (the lane catalog and phase flow in [pipeline-flows.md](pipeline-flows.md) are generated from them). Lanes run as agent steps through `reins step next/done`; Cursor is not supported for lanes.
 
 Proposal to replace the current 5-role pipeline (BA → Architect → TL → Dev → Tester)
 with a **fixed, numbered 10-phase pipeline** that makes discovery explicit and breaks
@@ -35,7 +35,7 @@ Playbook: `core/skills/spec-kit/SKILL.md` · Always-on rule: `core/rules/spec-ki
 
 ```bash
 uv tool install specify-cli --from git+https://github.com/github/spec-kit.git
-agentic-tool update                   # inits Spec Kit + one integration per IDE host
+reins update                   # inits Spec Kit + one integration per IDE host
 ```
 
 Manifest: `spec_kit.enabled`, `spec_kit.integration`, `spec_kit.dir` (`.specify`),

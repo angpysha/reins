@@ -172,7 +172,7 @@ let movedSummary (moved: Moved list) : string option =
         let names = String.Join(", ", ms |> List.map (fun m -> m.Name) |> List.distinct)
         let shown = String.Join(", ", ms |> List.map (fun m -> $"{m.From} -> {m.To}/"))
         Some(
-            $"WARN {ms.Length} skill copies ({names}) did not match any recorded version; your copies are in .agents/custom/migrated/ ({shown}) and the current catalog versions are installed where the catalog places them; if they held your edits, give a copy a name of your own in the `name:` line of its SKILL.md and re-add it with `agentic-tool skills add .agents/custom/migrated/<name> --roles <roles>`"
+            $"WARN {ms.Length} skill copies ({names}) did not match any recorded version; your copies are in .agents/custom/migrated/ ({shown}) and the current catalog versions are installed where the catalog places them; if they held your edits, give a copy a name of your own in the `name:` line of its SKILL.md and re-add it with `reins skills add .agents/custom/migrated/<name> --roles <roles>`"
         )
 
 let private moveCopy (inp: Inputs) (moved: ResizeArray<Moved>) (name: string) (path: string) =
@@ -294,7 +294,7 @@ let private cleanAgentDir (inp: Inputs) (hostName: string) (dir: string) (hostSy
                         inp.Out $"OK removed the appended pack overlay section(s) from {rel inp.Target f}"
                     if not c.ToolMade then
                         inp.Err
-                            $"WARN host copy {rel inp.Target f} differs from every catalog version of '{name}' (edited by hand?); kept, so {hostName} still reads it instead of .agents/agents/{name}.md. Move your text under '## local overlay' in .agents/agents/{name}.md, then delete the host copy and run agentic-tool sync"
+                            $"WARN host copy {rel inp.Target f} differs from every catalog version of '{name}' (edited by hand?); kept, so {hostName} still reads it instead of .agents/agents/{name}.md. Move your text under '## local overlay' in .agents/agents/{name}.md, then delete the host copy and run reins sync"
 
 let private cleanRuleDir (inp: Inputs) (dir: string) (hostExt: string) (hostSynced: bool) =
     if hostSynced && Directory.Exists dir && not (isLink dir) then

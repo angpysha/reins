@@ -9,7 +9,7 @@
 Lanes become discovered packages (`workflow.yml` + `lane.yml`). Agents declare roles, and
 `apply` resolves them into a generated `.agents/registry.json`. A catalog-shipped Spec Kit step
 type `agent` pauses the engine at each agent step. From then on the orchestrator loops on
-`agentic-tool step next` → dispatch into an isolation unit → `agentic-tool step done`. It never
+`reins step next` → dispatch into an isolation unit → `reins step done`. It never
 reads engine state or working artifacts. Each dispatch is a run record under
 `_code_agent/{session}/runs/{key}/`. Pack overlays become instruction modules that agents load
 on demand. Delivery comes in five increments (A–E; E adds root-cause evidence and a layered code map), and every increment leaves the five lanes
@@ -23,7 +23,7 @@ working.
 
 **Storage**: Files only. Catalog: `core/workflows/*/`, `packs/*/`, `speckit-tools/steps/agent/`. Project: `.agents/registry.json`, `.agents/agents/<agent>/{skills,modules}/` (generated copies) with `.agents/agents/<agent>/modules/INDEX.md`, `.agents/custom/skills/` (user skills, proposed), `.specify/workflows/steps/agent/`. Session: `_code_agent/{session}/{state.json,events.jsonl,runs/}`.
 
-**Testing**: No test project exists in the repo (no `tests/`, one `.fsproj`). Validation is fixture projects, `agentic-tool verify`, and the per-increment Validation steps below. Spike workflows (research Appendix B) are reused as engine fixtures.
+**Testing**: No test project exists in the repo (no `tests/`, one `.fsproj`). Validation is fixture projects, `reins verify`, and the per-increment Validation steps below. Spike workflows (research Appendix B) are reused as engine fixtures.
 
 **Target Platform**: macOS / Linux / Windows (Windows engine behaviour not exercised; research "Not verified").
 
@@ -112,7 +112,7 @@ Each increment ships on its own. Existing lanes keep running unchanged until D r
 - **Scope**:
   - Add `lane.yml` x5.
   - Discover lanes across the three layers.
-  - Add `agentic-tool lanes`.
+  - Add `reins lanes`.
   - Add `roles:` frontmatter on core agents.
   - Have `apply`/`update` write `.agents/registry.json`.
   - Add `role:` to existing `command` steps. SRC: the engine defaults `type` to `command` (engine.py:368), and the command `validate()` ignores unknown keys (steps/command/__init__.py:231-280).
@@ -121,12 +121,12 @@ Each increment ships on its own. Existing lanes keep running unchanged until D r
   - Declare the verified Spec Kit range, and correct the lane packages' declared floor from `>=0.8.5` to `>=0.15.1` (they use `verdict_input`).
   - Add the `budgets` block to the `lane.yml` schema (V14), and static footprint + caps in `verify` (V15, `core/footprint.yml` new). Record the pre-014 baseline once (coordinator 179 + playbook 458 = 637 lines).
   - Amend the constitution, with human approval.
-  - Add tool-requirements data (required/optional per lane/role, platforms), `agentic-tool tools check` with health probes and the status file, and run it inside `verify` (FR-065–067, FR-072–074). It does not block a running pipeline yet.
+  - Add tool-requirements data (required/optional per lane/role, platforms), `reins tools check` with health probes and the status file, and run it inside `verify` (FR-065–067, FR-072–074). It does not block a running pipeline yet.
 - **Exit**: Adding a fixture lane package needs zero source edits. `registry.json` role→agent equals today's routing table (`coordinator.md` L162-169). The lane proposal card text is unchanged for the five ids.
 - **Closes**: FR-001–005, FR-007–009, FR-021 (metadata, roles, ambiguity), FR-043, FR-045 (schema), FR-049, FR-066, FR-067, FR-072, FR-074, FR-065 (listing in `verify`, A rules only), FR-073 (tool check part), SC-003 (A part).
 - **Validation**:
-  1. Build, `agentic-tool apply` on a fixture, `verify` green.
-  2. Drop `fixture-lane/` (workflow.yml + lane.yml) into the fixture catalog → `agentic-tool lanes` lists it, apply installs it, `verify` green.
+  1. Build, `reins apply` on a fixture, `verify` green.
+  2. Drop `fixture-lane/` (workflow.yml + lane.yml) into the fixture catalog → `reins lanes` lists it, apply installs it, `verify` green.
   3. Delete `cost_rank` from it → `verify` fails naming the package and the field.
   4. Add a second core agent with `roles: [implement]` → `verify` fails naming the role and both agents.
   5. Add `.agents/agents/flutter-dev.md` with `roles: [implement]` → `registry.json` shows `implement → flutter-dev (project)`.
@@ -250,7 +250,7 @@ Each increment ships on its own. Existing lanes keep running unchanged until D r
 | Implement `fan-out` over `parallel_tasks`, overlap check, batch test, `test`/`security`/`docs` agent steps | shipped (Q8) |
 | `closeout` (role `infra`) after the last human gate in every code lane | shipped (not in the original scope; module `closeout-pr`) |
 | Kernel cut: `coordinator.md` 189 to about 99 lines; `sdlc-orchestrator` 458 to 35 lines (thin `user_command` entry); `sdlc-gates` and `closeout-pr` modules; `spec-kit` is `run_only` | shipped (closes the C gap Q-C8) |
-| Generated lane docs and V12 drift check (`agentic-tool lanes --doc [--write]`); P4/P5 text removed | shipped. Mermaid output of the generated docs never rendered (UNVERIFIED) |
+| Generated lane docs and V12 drift check (`reins lanes --doc [--write]`); P4/P5 text removed | shipped. Mermaid output of the generated docs never rendered (UNVERIFIED) |
 | Pack lane overlays, `packs/<pack>/workflows/overlays/<workflow>/<pack>-<name>.yml`, composed by V9 | shipped |
 | Host adapters: Copilot, Gemini, OpenCode rows (`unverified`), Claude proven; hooks for every Claude project; Copilot hooks not installed | shipped; no live run of any non-Claude adapter |
 | Cursor adapter | not built: waived by the owner (Q4); a Cursor-only project gets a refusal |
@@ -270,14 +270,14 @@ Overlay path: `packs/<pack>/workflows/overlays/<workflow-id>/<pack>-<name>.yml` 
   1. **Spike** (appended to research): build the `map` with graphify and with SCIP on two repos (this repo for F#, one TypeScript repo). Compare language coverage, slice-ability, build time, staleness handling, licence. codebase-memory-mcp is an optional third. Output: the `map` provider decision and the slice format.
   2. Semantic-layer evaluation (same spike): 50–100 real natural-language queries on our own repos (this repo for F#, one TypeScript repo); compare the current MiniLM-384 default against one code-trained model, with and without hybrid; record hit rate at top 5 and indexing time. Vector size is not a variable. See research.md "Semantic layer: model and vector size".
   3. Manifest `code_search` layers (`map`, `query`, `structural`, `fallback`) with per-provider languages; `code_search.primary` kept as an alias of `query`.
-  4. `agentic-tool map build|status` verbs (names proposed); map stored under the project's agent state, stamped with its commit; rebuild or `stale` flag against HEAD.
+  4. `reins map build|status` verbs (names proposed); map stored under the project's agent state, stamped with its commit; rebuild or `stale` flag against HEAD.
   5. Slice generation in `step next`: `runs/<key>/map-slice.md` (the spike's name), referenced from the brief, counted in `brief_tokens`, marked `approximate` with its commit.
   6. `work_kind` on the card; `diagnose` step inserted by condition in the lane packages (`fix` only); diagnose-run check that tracked files are unchanged.
   7. `evidence` in the handoff; `step done` refusals; shallow-fix signal list as data (core default + pack extension).
   8. Review brief for the fresh review unit (task, diff, evidence only).
   9. `verify`: language coverage report; update `code-search.mdc` and `code-search/SKILL.md` to the layered model (fixes their priority disagreement and replaces "stop" with labelled degraded mode); record `query` availability per run.
 - **Spike result and decisions (2026-12-17)**: the spike (item 1) is done, see research.md "Increment E spike: map provider (2026-12-17)". The owner took the spike's recommendations:
-  - the `map` provider is **codebase-memory-mcp**, called as a CLI by `agentic-tool` (never as an MCP server and never its `install` verb), with its version and release checksum pinned in `core/tools.yml`;
+  - the `map` provider is **codebase-memory-mcp**, called as a CLI by `reins` (never as an MCP server and never its `install` verb), with its version and release checksum pinned in `core/tools.yml`;
   - no second provider for now; `scip-dotnet` for C#-only projects is a later option;
   - the map is not committed to git: it is built locally (or in CI) under the project's agent state;
   - the map is rebuilt clean (not incrementally) when HEAD changes, because a clean build is deterministic and costs about the same (~2 s on this repo);
@@ -354,7 +354,7 @@ Overlay path: `packs/<pack>/workflows/overlays/<workflow-id>/<pack>-<name>.yml` 
 
 Every FR fits an increment. Two can be placed only partly:
 - **FR-024 (Cursor must not regress)**: depends on an UNVERIFIED Cursor adapter (risk R3).
-- **FR-031 for azure-devops/github**: agentic-tool has no tracker write path today, so this is open question Q3.
+- **FR-031 for azure-devops/github**: reins has no tracker write path today, so this is open question Q3.
 
 ## Conflicts with binding decisions
 
@@ -389,7 +389,7 @@ Every FR fits an increment. Two can be placed only partly:
 | R6 | Lane packages declare `>=0.8.5` (`pipeline-micro/workflow.yml` L10) but use `verdict_input` (0.15.1). Resolved floor is 0.15.1; behaviour verified only on 0.16.4 | Increment A corrects the declaration to `>=0.15.1`. `verify` warns outside the verified range |
 | R8 | Legacy resume through `step next`: the engine `command` step streams host output to inherited stdout (SRC) and blocks for the agent run | `step next` reads engine `state.json` after exit and never parses stdout. Verified in B Validation step 8. UNVERIFIED until then |
 | R9 | Security `if` fails open when a handoff omits `touches_security` | `\| default(true)` plus `required_outputs` rejection in `step done` ([registries](./contracts/registries.md)) |
-| R14 | Hooks slow every tool call and can break a host session if they fail badly. Hooks and tool probes are unverified on Windows until run there (the Spec Kit spike ran on macOS only; Windows engine behaviour is likewise not exercised) | Hooks are fast, time-boxed, call `agentic-tool` directly (no shell script) and fail with a readable message; the same fixture runs on Windows and macOS before B closes (SC-022) |
+| R14 | Hooks slow every tool call and can break a host session if they fail badly. Hooks and tool probes are unverified on Windows until run there (the Spec Kit spike ran on macOS only; Windows engine behaviour is likewise not exercised) | Hooks are fast, time-boxed, call `reins` directly (no shell script) and fail with a readable message; the same fixture runs on Windows and macOS before B closes (SC-022) |
 | R7 | Module discovery fails on vague descriptions | Description verify check, plus `modules_loaded` in the handoff and a review-role finding |
 | R10 | Language coverage gaps: F# and Swift have few map/query providers (F# only Serena among candidates) | `verify` reports gaps; labelled degraded mode with cited fallback results (FR-062); spike checks F# first |
 | R11 | A stale or approximate map gives false confidence | Commit stamp, `approximate` label, stale flag, live `query`/`structural` required before signature changes or deletes (FR-060, FR-061) |
@@ -416,7 +416,7 @@ Every FR fits an increment. Two can be placed only partly:
 - **Q13** Dependency: spec 016 (session memory) consumes run and session handoffs (FR-064); `step next` recall into the brief waits for 016. Also confirm `semantic` stays out of increment E scope beyond the manifest key.
 - **Q14** Which tools are `required` by default per lane? Proposal: Spec Kit CLI and tracker required everywhere; `query` provider required for `fix` work in `full`/`fast`, optional elsewhere; `map`, `structural`, `semantic` optional until the E spike decides.
 - **Q15** Which further upstream skills to vendor (candidates and verdicts in research.md "Upstream skills: mattpocock/skills v1.3.2"; owner approval pending).
-- **Q16** Are upstream updates checked on every `agentic-tool update`, or only on demand (`skills outdated`)?
+- **Q16** Are upstream updates checked on every `reins update`, or only on demand (`skills outdated`)?
 - **Q17** Vendor ponytail (https://github.com/DietrichGebert/ponytail, MIT) as a module for the implement role, or take only its ideas: reuse ladder as a required handoff field, `shortcut:` markers counted in the diff, "what was skipped" as a required handoff field? Proposal: ideas only, enforced by handoff fields.
 - **Q18** Escalation (FR-091): what is the default N (proposal: 2), and does the refusal count and the escalated tier apply per step or per run (proposal: per step)?
 - **Q7** SPEC-KIT DEGRADED: plan serves only top-level linear steps from lane metadata. Control-flow blocks become a human gate card. Is that acceptable?

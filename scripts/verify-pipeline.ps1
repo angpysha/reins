@@ -10,14 +10,14 @@ try {
     $ErrorActionPreference = 'Stop'
     . $libPath
 } catch {
-    [Console]::Error.WriteLine("FAIL cannot load $libPath : $($_.Exception.Message) (the script library is broken or missing; restore it with: agentic-tool update)")
+    [Console]::Error.WriteLine("FAIL cannot load $libPath : $($_.Exception.Message) (the script library is broken or missing; restore it with: reins update)")
     exit 3
 } finally {
     $ErrorActionPreference = $eapBefore
 }
 foreach ($fn in @('Read-ManifestValue', 'Test-GateScriptReady', 'Get-RealPath')) {
     if (-not (Get-Command $fn -CommandType Function -ErrorAction SilentlyContinue)) {
-        [Console]::Error.WriteLine("FAIL $libPath does not define $fn (the script library is broken; restore it with: agentic-tool update)")
+        [Console]::Error.WriteLine("FAIL $libPath does not define $fn (the script library is broken; restore it with: reins update)")
         exit 3
     }
 }
@@ -243,7 +243,7 @@ elseif ($status -eq 'ready') {
                         }
                     }
                     if (-not [string]::IsNullOrWhiteSpace($toolCatalog) -and $lockCatalog -ne $toolCatalog) {
-                        Write-Warn "pack.lock catalog_version drift — lock=$lockCatalog tool=$toolCatalog. Re-run: agentic-tool apply"
+                        Write-Warn "pack.lock catalog_version drift — lock=$lockCatalog tool=$toolCatalog. Re-run: reins apply"
                     }
                     else {
                         Write-Host "OK   pack.lock catalog_version: $lockCatalog"
@@ -273,7 +273,7 @@ elseif ($status -eq 'ready') {
             if (-not $hostRoot) { Write-Host "INFO host $hostName — no folder projection"; continue }
             $probe = Join-Path $hostRoot 'skills/sdlc-orchestrator/SKILL.md'
             if (-not (Test-Path $probe)) {
-                Write-Host "MISS host projection: $probe (host=$hostName) — run agentic-tool sync --host $hostName"
+                Write-Host "MISS host projection: $probe (host=$hostName) — run reins sync --host $hostName"
                 $Errors++
                 continue
             }
@@ -305,8 +305,8 @@ elseif ($status -eq 'ready') {
 $csPrimary = Read-ManifestValue -Keys @('code_search', 'primary')
 if ([string]::IsNullOrWhiteSpace($csPrimary)) { $csPrimary = 'serena' }
 Write-Host "INFO code-search: $csPrimary (primary) → alternates → default tools"
-# Tool presence/health (serena, codesearch, specify, br, …) is `agentic-tool tools check` (core/tools.yml),
-# which `agentic-tool verify` runs before this script.
+# Tool presence/health (serena, codesearch, specify, br, …) is `reins tools check` (core/tools.yml),
+# which `reins verify` runs before this script.
 
 
 # Spec Kit readiness
@@ -326,7 +326,7 @@ elseif (-not $specifyCmd) {
     $Errors++
 }
 elseif (-not (Test-Path '.specify')) {
-    Write-Host 'MISS Spec Kit readiness: not_initialized — run: agentic-tool update'
+    Write-Host 'MISS Spec Kit readiness: not_initialized — run: reins update'
     $Errors++
 }
 else {
@@ -339,12 +339,12 @@ else {
             $laneReg = Get-Content $laneRegistry -Raw | ConvertFrom-Json
             $laneIds = @($laneReg.lanes | ForEach-Object { [string]$_.workflow } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
         } catch {
-            Write-Warn '.agents/registry.json unreadable — re-run agentic-tool apply'
+            Write-Warn '.agents/registry.json unreadable — re-run reins apply'
         }
     }
     $regPath = Join-Path '.specify' 'workflows/workflow-registry.json'
     if ($laneIds.Count -eq 0) {
-        if ($status -eq 'ready') { Write-Warn 'lane registry missing or empty (.agents/registry.json) — skip lane workflow check; run agentic-tool apply' }
+        if ($status -eq 'ready') { Write-Warn 'lane registry missing or empty (.agents/registry.json) — skip lane workflow check; run reins apply' }
     }
     elseif (Test-Path $regPath) {
         try {
@@ -370,7 +370,7 @@ else {
             Write-Warn 'lane workflow YAML present but workflow-registry.json missing — run: specify workflow add <path> for each (or re-apply with specify on PATH)'
         }
         elseif ($status -eq 'ready') {
-            Write-Warn 'lane workflows not installed — re-run agentic-tool apply'
+            Write-Warn 'lane workflows not installed — re-run reins apply'
         }
     }
 }
@@ -398,17 +398,17 @@ if (Test-Path 'pipeline.manifest.json') {
     if (-not [string]::IsNullOrWhiteSpace($catalogVersion)) {
         Write-Host "INFO catalog_version (tool package): $catalogVersion"
         if ($installedCatalogVersion -and $installedCatalogVersion -ne $catalogVersion) {
-            Write-Warn "catalog stale — installed $installedCatalogVersion, tool has $catalogVersion. Run: agentic-tool update"
+            Write-Warn "catalog stale — installed $installedCatalogVersion, tool has $catalogVersion. Run: reins update"
         }
     }
     elseif ($status -eq 'ready') {
-        Write-Warn 'cannot read catalog VERSION — run agentic-tool apply to refresh skills/agents/rules'
+        Write-Warn 'cannot read catalog VERSION — run reins apply to refresh skills/agents/rules'
     }
 
     $specKitEnabled = Read-ManifestValue -Keys @('spec_kit', 'enabled')
     if ($specKitEnabled -eq 'True' -or $specKitEnabled -eq 'true') {
         if (Test-Path '.specify') { Write-Host 'OK   Spec Kit initialized (.specify present)' }
-        else { Write-Warn "spec_kit.enabled but .specify missing — run 'agentic-tool update'" }
+        else { Write-Warn "spec_kit.enabled but .specify missing — run 'reins update'" }
     }
     elseif (-not [string]::IsNullOrWhiteSpace($specKitEnabled)) {
         Write-Host 'INFO spec_kit.enabled=false — running in SPEC-KIT DEGRADED mode'

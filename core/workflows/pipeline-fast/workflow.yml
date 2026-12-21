@@ -57,7 +57,7 @@ steps:
 
   # Prior-work check (spec 016 FR-017..FR-019, Q-P10/Q-P11): the brief lists possible prior work; the handoff judges each hit
   # (prior_work[]) and sets prior_work_stop when a verdict is duplicate or conflicts. Then no spec is written: the gate opens,
-  # the human answers `agentic-tool prior-work answer <session> stop|extend|proceed`, and the gate passes on extend or
+  # the human answers `reins prior-work answer <session> stop|extend|proceed`, and the gate passes on extend or
   # proceed only (reject ends the lane). The requirements step then runs again and writes the spec.
   - id: specify
     type: agent
@@ -232,7 +232,7 @@ steps:
     retry_cap: 2
 
   # Review gate (spec 017 FR-008, SC-003): `step done` passes it only when the tool wrote an `approved` verdict.json
-  # for the newest review round (the human's verdict from arv or `agentic-tool review verdict`). The AI reviewer runs first (agentic-tool review open); the human sees its findings.
+  # for the newest review round (the human's verdict from arv or `reins review verdict`). The AI reviewer runs first (reins review open); the human sees its findings.
   - id: review-final
     type: gate
     message: "Approve fast-lane delivery."

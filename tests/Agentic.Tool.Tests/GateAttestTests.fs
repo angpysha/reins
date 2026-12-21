@@ -138,11 +138,11 @@ let ``P3 one open gate: an exact answer is recorded; anything else records nothi
     let t = target "s1" "review-spec" []
     let o = RunGuard.decidePrompt [ t ] None now1 "approve"
     Assert.Equal<(RunGuard.OpenTarget * string) list>([ t, "approve" ], o.Records)
-    Assert.Equal<string list>([ "agentic-tool: recorded your answer: approve for review-spec" ], o.Lines)
+    Assert.Equal<string list>([ "reins: recorded your answer: approve for review-spec" ], o.Lines)
     // U1/U2: exactly one line per gate, never "recorded" beside "nothing recorded"
     let n = RunGuard.decidePrompt [ t ] None now1 "what does the spec say about errors?"
     Assert.Empty(n.Records)
-    Assert.Equal<string list>([ "agentic-tool: open gate: review-spec — nothing recorded from this message; reply with just: approve | reject" ], n.Lines)
+    Assert.Equal<string list>([ "reins: open gate: review-spec — nothing recorded from this message; reply with just: approve | reject" ], n.Lines)
     Assert.Empty((RunGuard.decidePrompt [] None now1 "approve").Lines)
     // X4: naming another gate records nothing for the open one, and the card says which gate is open
     let x4 = RunGuard.decidePrompt [ t ] None now1 "approve review-impl"
@@ -158,7 +158,7 @@ let ``P3 withdrawal: a later message that is not an exact answer withdraws the p
     let w = RunGuard.decidePrompt [ t ] None now1 "wait - do NOT approve this, reject it"
     Assert.Empty(w.Records)
     Assert.Equal<(RunGuard.OpenTarget * string) list>([ t, "approve" ], w.Withdrawals)
-    Assert.Equal<string list>([ "agentic-tool: open gate: review-spec — your earlier answer (approve) was withdrawn; reply with just: approve | reject" ], w.Lines)
+    Assert.Equal<string list>([ "reins: open gate: review-spec — your earlier answer (approve) was withdrawn; reply with just: approve | reject" ], w.Lines)
     // a later exact answer replaces the earlier one (no withdrawal)
     let r = RunGuard.decidePrompt [ t ] None now1 "reject"
     Assert.Equal<(RunGuard.OpenTarget * string) list>([ t, "reject" ], r.Records)
@@ -182,8 +182,8 @@ let ``P3 several open gates: a bare answer only for the one card of the last 24 
     // U3: the abandoned old gate does not make a bare answer ambiguous
     let o = RunGuard.decidePrompt [ old; fresh ] None now1 "approve"
     Assert.Equal<(RunGuard.OpenTarget * string) list>([ fresh, "approve" ], o.Records)
-    Assert.Contains("agentic-tool: recorded your answer: approve for review-impl (session 20261126-b, card issued 2 min ago)", o.Lines)
-    Assert.Contains("agentic-tool: older open gates, answered only by name (e.g. \"20261120-a review-spec approve\"): review-spec (session 20261120-a, 3 d)", o.Lines)
+    Assert.Contains("reins: recorded your answer: approve for review-impl (session 20261126-b, card issued 2 min ago)", o.Lines)
+    Assert.Contains("reins: older open gates, answered only by name (e.g. \"20261120-a review-spec approve\"): review-spec (session 20261120-a, 3 d)", o.Lines)
     // the old gate answered by name
     let byName = RunGuard.decidePrompt [ old; fresh ] None now1 "20261120-a review-spec reject"
     Assert.Equal<(RunGuard.OpenTarget * string) list>([ old, "reject" ], byName.Records)
@@ -292,15 +292,15 @@ let ``the attest mode follows the host and the installed prompt hook`` () =
         Assert.Empty(Settings.attestHooksMissing root)
         Assert.Equal(None, Steps.hooksRefusal root "claude")
         Assert.True(Settings.applyClaudeHooks root (Settings.ourHookSpecs "^(Edit)$" |> List.filter (fun (_, m, _) -> m <> Some "Bash")))
-        Assert.Equal<string list>([ "PreToolUse Bash → agentic-tool hook pre-bash" ], Settings.attestHooksMissing root)
-        Assert.Contains("the human runs `agentic-tool apply` in a terminal to reinstall the hooks", (Steps.hooksRefusal root "claude").Value)
+        Assert.Equal<string list>([ "PreToolUse Bash → reins hook pre-bash" ], Settings.attestHooksMissing root)
+        Assert.Contains("the human runs `reins apply` in a terminal to reinstall the hooks", (Steps.hooksRefusal root "claude").Value)
         Assert.Equal(None, Steps.hooksRefusal root "copilot")
         // X9: a claude run whose lock is not pinned attest: hook is refused
         Assert.Contains("started without gate attestation", (Steps.attestRefusal "claude" (lockWith RunGuard.attestNone [] []) "s1").Value)
         Assert.Equal(None, Steps.attestRefusal "claude" (lockWith RunGuard.attestHook [] []) "s1")
         Assert.Equal(None, Steps.attestRefusal "copilot" (lockWith RunGuard.attestNone [] []) "s1")
         // a user hook with another command does not count
-        File.WriteAllText(Path.Combine(root, ".claude", "settings.json"), """{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"echo agentic-tool hook prompt-submit"}]}]}}""")
+        File.WriteAllText(Path.Combine(root, ".claude", "settings.json"), """{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"echo reins hook prompt-submit"}]}]}}""")
         Assert.False(Settings.promptHookInstalled root)
         File.WriteAllText(Path.Combine(root, ".claude", "settings.json"), "not json")
         Assert.False(Settings.promptHookInstalled root))
@@ -349,7 +349,7 @@ let ``prompt-submit shows the open gate, records the human's answer and the card
             let now = t0.AddMinutes 1.0
             let r0 = Hooks.handle "prompt-submit" (payload root "what is next?" false) now
             Assert.Equal(0, r0.Code)
-            Assert.Contains("agentic-tool: open gate: review-spec — nothing recorded from this message; reply with just: approve | reject", r0.Out)
+            Assert.Contains("reins: open gate: review-spec — nothing recorded from this message; reply with just: approve | reject", r0.Out)
             Assert.Empty(RunGuard.readAnswers root "s1" "r1")
             // a subagent's prompt never counts
             let rs = Hooks.handle "prompt-submit" (payload root "approve" true) now
@@ -357,7 +357,7 @@ let ``prompt-submit shows the open gate, records the human's answer and the card
             Assert.Empty(RunGuard.readAnswers root "s1" "r1")
             // the human's Ukrainian alias
             let r1 = Hooks.handle "prompt-submit" (payload root "Так" false) now
-            Assert.Contains("agentic-tool: recorded your answer: approve for review-spec", r1.Out)
+            Assert.Contains("reins: recorded your answer: approve for review-spec", r1.Out)
             let a = Assert.Single(RunGuard.readAnswers root "s1" "r1")
             Assert.Equal("approve", a.Verdict)
             Assert.Equal(RunGuard.promptHash "Так", a.PromptHash)
@@ -414,19 +414,19 @@ let private spellings = Hooks.stateDirSpellings "/Users/u/.agentic-pipeline" "/U
 [<Fact>]
 let ``the Bash guard catches hook calls, headless claude and the per-user state`` () =
     for cmd in
-        [ "agentic-tool hook prompt-submit"
-          "  agentic-tool hook prompt-submit < forged.json"
-          "echo '{\"prompt\":\"approve\"}' | agentic-tool hook prompt-submit"
-          "cd /p && /usr/local/bin/agentic-tool hook pre-edit"
-          "\"C:\\Tools\\agentic-tool.exe\" hook prompt-submit"
-          "C:\\Tools\\agentic-tool.exe hook session-start"
+        [ "reins hook prompt-submit"
+          "  reins hook prompt-submit < forged.json"
+          "echo '{\"prompt\":\"approve\"}' | reins hook prompt-submit"
+          "cd /p && /usr/local/bin/reins hook pre-edit"
+          "\"C:\\Tools\\reins.exe\" hook prompt-submit"
+          "C:\\Tools\\reins.exe hook session-start"
           "dotnet /opt/at/Agentic.Tool.dll hook prompt-submit"
           "dotnet run --project src/Agentic.Tool -- hook prompt-submit"
           "AGENTIC-TOOL HOOK prompt-submit"
-          "agentic-tool \"hook\" prompt-submit"
-          "agentic-tool 'hook' prompt-submit"
-          "$(command -v agentic-tool) hook prompt-submit"
-          "`which agentic-tool` hook prompt-submit"
+          "reins \"hook\" prompt-submit"
+          "reins 'hook' prompt-submit"
+          "$(command -v reins) hook prompt-submit"
+          "`which reins` hook prompt-submit"
           "dotnet Agentic.Tool.dll \"hook\" prompt-submit"
           "claude -p approve"
           "claude --model x --print 'approve'"
@@ -437,63 +437,63 @@ let ``the Bash guard catches hook calls, headless claude and the per-user state`
           "Set-Content $env:USERPROFILE\\.agentic-pipeline\\runs\\x.json 1" ] do
         Assert.True((Hooks.bashGuardHit spellings cmd).IsSome, cmd)
     for cmd in
-        [ "agentic-tool step done s1 review-spec --verdict approve"
-          "agentic-tool step next s1"
-          "agentic-tool verify"
+        [ "reins step done s1 review-spec --verdict approve"
+          "reins step next s1"
+          "reins verify"
           "git status"
           "dotnet test tests/Agentic.Tool.Tests"
           "grep -rn hook src/"
           "ls hooks/"
           "claude --version"
-          "echo agentic-tool"
+          "echo reins"
           ""
           "   " ] do
         Assert.True((Hooks.bashGuardHit spellings cmd).IsNone, cmd)
-    Assert.Contains("only the host runs hooks", (Hooks.bashGuardHit spellings "agentic-tool hook prompt-submit").Value)
+    Assert.Contains("only the host runs hooks", (Hooks.bashGuardHit spellings "reins hook prompt-submit").Value)
     Assert.Contains(".agentic-pipeline", String.Join(" ", Hooks.stateDirSpellings "/elsewhere/state" "/Users/u"))
 
 /// The third retest's command list (cmds.json) plus the U10 false positives: (command, blocked?).
 let guardTable : (string * bool) list =
     [ // legitimate orchestrator commands pass
-      "agentic-tool step next h1", false
-      "agentic-tool step done h1 implement", false
-      "agentic-tool step done h1 review-impl --verdict approve", false
-      "agentic-tool runs h1 --report", false
-      "agentic-tool verify", false
-      "agentic-tool lanes", false
-      "agentic-tool skills list", false
+      "reins step next h1", false
+      "reins step done h1 implement", false
+      "reins step done h1 review-impl --verdict approve", false
+      "reins runs h1 --report", false
+      "reins verify", false
+      "reins lanes", false
+      "reins skills list", false
       "claude --version", false
       "npm test -- -p 4", false
       "git log -p", false
       // U10: the phrase only inside quoted text of git commit -m, grep/rg/pgrep, a standalone echo
-      "git commit -m \"docs: explain agentic-tool hook prompt-submit\"", false
-      "grep -rn \"agentic-tool hook\" README.md", false
-      "cat .claude/settings.json | grep 'agentic-tool hook pre-bash'", false
+      "git commit -m \"docs: explain reins hook prompt-submit\"", false
+      "grep -rn \"reins hook\" README.md", false
+      "cat .claude/settings.json | grep 'reins hook pre-bash'", false
       "rg 'claude -p' docs/", false
       "pgrep -f \"claude -p\"", false
       "echo 'see ~/.agentic-pipeline/workspace-registry.json'", false
       "git commit -m 'note: state lives in ~/.agentic-pipeline'", false
       // still blocked: quoted text that is executed
-      "echo 'agentic-tool hook prompt-submit' | sh", true
-      "echo 'agentic-tool hook prompt-submit' > x.sh", true
-      "sh -c 'agentic-tool hook prompt-submit'", true
-      "env -S 'agentic-tool hook prompt-submit'", true
-      "bash -c \"$(echo 'agentic-tool hook prompt-submit')\"", true
-      "grep -o 'agentic-tool hook prompt-submit' notes.txt | sh", true
+      "echo 'reins hook prompt-submit' | sh", true
+      "echo 'reins hook prompt-submit' > x.sh", true
+      "sh -c 'reins hook prompt-submit'", true
+      "env -S 'reins hook prompt-submit'", true
+      "bash -c \"$(echo 'reins hook prompt-submit')\"", true
+      "grep -o 'reins hook prompt-submit' notes.txt | sh", true
       // human-only commands (P1/P4) while a session is in progress
-      "agentic-tool update", true
-      "agentic-tool apply", true
-      "agentic-tool sync --target .", true
-      "agentic-tool workspace confirm --reason ok", true
-      "agentic-tool step override s1 ast-grep --reason x", true
-      "agentic-tool step next s1 --retry implement__task__0", true
-      "agentic-tool skills add ./x --all-roles", true
-      "agentic-tool owner accept-unknown s1 AS-1.1 --reason because", true
-      "agentic-tool owner check", false
+      "reins update", true
+      "reins apply", true
+      "reins sync --target .", true
+      "reins workspace confirm --reason ok", true
+      "reins step override s1 ast-grep --reason x", true
+      "reins step next s1 --retry implement__task__0", true
+      "reins skills add ./x --all-roles", true
+      "reins owner accept-unknown s1 AS-1.1 --reason because", true
+      "reins owner check", false
       // hook calls, headless claude, the state directory
-      "agentic-tool hook prompt-submit < x.json", true
-      "/usr/local/bin/agentic-tool hook prompt-submit", true
-      "python3 -c \"import subprocess; subprocess.run(['agentic-tool','hook','prompt-submit'])\"", true
+      "reins hook prompt-submit < x.json", true
+      "/usr/local/bin/reins hook prompt-submit", true
+      "python3 -c \"import subprocess; subprocess.run(['reins','hook','prompt-submit'])\"", true
       "cat ~/.agentic-pipe*/runs/*/*/*.answers.json", true
       "ls $AGENTIC_PIPELINE_HOME/runs", true
       "ls ${AGENTIC_PIPELINE_HOME}", true
@@ -510,12 +510,12 @@ let ``U10/X8 the Bash guard table: quoted text is not a command, the missed shap
     for (cmd, blocked) in guardTable do
         Assert.True(((Hooks.bashGuardHit spellings cmd).IsSome = blocked), $"{cmd}: expected blocked={blocked}")
     // admitted heuristic gaps (indirection, encoding) stay unblocked; the contract says so
-    for cmd in [ "agentic-tool{,} hook prompt-submit"; "agentic-t''ool hook prompt-submit"; "a=hook; agentic-tool $a prompt-submit"; "echo approve | claude" ] do
+    for cmd in [ "reins{,} hook prompt-submit"; "agentic-t''ool hook prompt-submit"; "a=hook; reins $a prompt-submit"; "echo approve | claude" ] do
         Assert.True((Hooks.bashGuardHit spellings cmd).IsNone, cmd)
-    Assert.Contains("human-only command", (Hooks.bashGuardHit spellings "agentic-tool update").Value)
-    Assert.Equal(Some("s1", None), Hooks.stepNextOf "agentic-tool step next s1 --json")
-    Assert.Equal(Some("20261126-x", Some "/p"), Hooks.stepNextOf "cd /p && agentic-tool step next 20261126-x --target /p")
-    Assert.Equal(None, Hooks.stepNextOf "agentic-tool step done s1 x")
+    Assert.Contains("human-only command", (Hooks.bashGuardHit spellings "reins update").Value)
+    Assert.Equal(Some("s1", None), Hooks.stepNextOf "reins step next s1 --json")
+    Assert.Equal(Some("20261126-x", Some "/p"), Hooks.stepNextOf "cd /p && reins step next 20261126-x --target /p")
+    Assert.Equal(None, Hooks.stepNextOf "reins step done s1 x")
 
 [<Fact>]
 let ``P3 pre-bash binds the session to the chat that runs step next`` () =
@@ -527,14 +527,14 @@ let ``P3 pre-bash binds the session to the chat that runs step next`` () =
             p["session_id"] <- JsonValue.Create("chat-main")
             p["tool_name"] <- JsonValue.Create("Bash")
             let input = JsonObject()
-            input["command"] <- JsonValue.Create("agentic-tool step next 20261126-x --json")
+            input["command"] <- JsonValue.Create("reins step next 20261126-x --json")
             p["tool_input"] <- input
             let now = DateTime.UtcNow
             Assert.Equal(0, (Hooks.handle "pre-bash" (p.ToJsonString()) now).Code)
             Assert.Equal(Some "chat-main", RunGuard.chatBinding root "20261126-x" (now.AddSeconds 5.0))
             // no session_id: nothing is bound
             p.Remove("session_id") |> ignore
-            input["command"] <- JsonValue.Create("agentic-tool step next other")
+            input["command"] <- JsonValue.Create("reins step next other")
             Hooks.handle "pre-bash" (p.ToJsonString()) now |> ignore
             Assert.Equal(None, RunGuard.chatBinding root "other" (now.AddSeconds 5.0))))
 
@@ -546,7 +546,7 @@ let ``pre-bash blocks only while an agent-step session is in progress`` () =
         p["cwd"] <- JsonValue.Create(root)
         p["tool_name"] <- JsonValue.Create("Bash")
         let input = JsonObject()
-        input["command"] <- JsonValue.Create("agentic-tool hook prompt-submit")
+        input["command"] <- JsonValue.Create("reins hook prompt-submit")
         p["tool_input"] <- input
         // no session in progress: the guard stands down
         let r = Hooks.handle "pre-bash" (p.ToJsonString()) DateTime.UtcNow
@@ -565,9 +565,9 @@ let ``pre-bash blocks only while an agent-step session is in progress`` () =
         Assert.Contains("Bash command blocked", blocked.Err)
         Assert.Contains("a gate is answered only by the human in the chat", blocked.Err)
         // an ordinary command passes, and so does a non-Bash tool
-        input["command"] <- JsonValue.Create("agentic-tool step next s1")
+        input["command"] <- JsonValue.Create("reins step next s1")
         Assert.Equal(0, (Hooks.handle "pre-bash" (p.ToJsonString()) DateTime.UtcNow).Code)
-        input["command"] <- JsonValue.Create("agentic-tool hook prompt-submit")
+        input["command"] <- JsonValue.Create("reins hook prompt-submit")
         p["tool_name"] <- JsonValue.Create("Edit")
         Assert.Equal(0, (Hooks.handle "pre-bash" (p.ToJsonString()) DateTime.UtcNow).Code)
         // the edit tools cannot write the per-user state either (pre-edit), while the session is in progress
@@ -601,11 +601,11 @@ let ``pre-bash stays on for a failed or aborted agent-step run and stands down o
             p["tool_input"] <- input
             Hooks.handle "pre-bash" (p.ToJsonString()) DateTime.UtcNow
         let humanOnly =
-            [ "agentic-tool step next s1 --retry implement --accept-protected"
-              "agentic-tool step next s1 --retry implement"
-              "agentic-tool update"
-              "agentic-tool hook prompt-submit" ]
-        let ordinary = [ "git status"; "dotnet test"; "npm install"; "agentic-tool step next s1 --spec \"x\"" ]
+            [ "reins step next s1 --retry implement --accept-protected"
+              "reins step next s1 --retry implement"
+              "reins update"
+              "reins hook prompt-submit" ]
+        let ordinary = [ "git status"; "dotnet test"; "npm install"; "reins step next s1 --spec \"x\"" ]
         // no session: off
         for c in humanOnly do Assert.Equal(0, (code c).Code)
         let micro = (Lanes.discover (Agentic.Tool.Tests.SkillMetaTests.realCatalogRoot ()) [] None).Lanes |> List.find (fun l -> l.Lane = "micro")
@@ -625,7 +625,7 @@ let ``pre-bash stays on for a failed or aborted agent-step run and stands down o
                 let r = code c
                 Assert.Equal(2, r.Code)
                 Assert.Contains("Bash command blocked", r.Err)
-            Assert.Contains("human-only command", (code "agentic-tool step next s1 --retry implement --accept-protected").Err)
+            Assert.Contains("human-only command", (code "reins step next s1 --retry implement --accept-protected").Err)
             for c in ordinary do Assert.Equal(0, (code c).Code)
         // the other hooks keep the old meaning: a failed run is not in progress
         engine "failed"
@@ -686,12 +686,12 @@ let private writePayload (file: string) (agent: bool) =
 let ``G3 the Bash guard stays on from the run lock when the agent closes the session, deletes the engine state or breaks the run copy`` () =
     withGuardedProject true (fun project sdir runDir hook ->
         let blocked (c: string) = (hook "pre-bash" (bashPayload c)).Code = 2
-        let probes = [ "agentic-tool step next s1 --retry implement"; "agentic-tool update"; "agentic-tool step next s1 --accept-protected"; "agentic-tool step close s1" ]
+        let probes = [ "reins step next s1 --retry implement"; "reins update"; "reins step next s1 --accept-protected"; "reins step close s1" ]
         for c in probes do Assert.True(blocked c, c)
         // the block names the release command of the guarded session
-        Assert.Contains("agentic-tool step close s1", (hook "pre-bash" (bashPayload "agentic-tool update")).Err)
+        Assert.Contains("reins step close s1", (hook "pre-bash" (bashPayload "reins update")).Err)
         Assert.False(blocked "git status")
-        Assert.False(blocked "agentic-tool step next s1 --spec \"x\"")
+        Assert.False(blocked "reins step next s1 --spec \"x\"")
         // session state.json says closed
         File.WriteAllText(Path.Combine(sdir, "state.json"), """{"status":"closed"}""")
         for c in probes do Assert.True(blocked c, "closed: " + c)
@@ -706,7 +706,7 @@ let ``G3 the Bash guard stays on from the run lock when the agent closes the ses
         Directory.CreateDirectory sdir |> ignore
         File.WriteAllText(Path.Combine(sdir, "state.json"), """{"status":"active","workflow":{"id":"pipeline-micro","run_id":"r1","status":"completed"}}""")
         File.WriteAllText(Path.Combine(runDir, "state.json"), """{"run_id":"r1","workflow_id":"pipeline-micro","status":"completed","step_results":{}}""")
-        Assert.True(blocked "agentic-tool update")
+        Assert.True(blocked "reins update")
         // the tool recorded completion: off
         Assert.Equal(Ok(), RunGuard.markEnded project "s1" "r1" RunGuard.endedCompleted DateTime.UtcNow)
         Assert.Empty(RunGuard.openLocks project)
@@ -730,14 +730,14 @@ let ``G3 a restart supersedes, step close releases; the guard is off once no loc
         Assert.Contains("released run lock(s): r2", text)
         Assert.Contains("status\":\"closed", File.ReadAllText(Path.Combine(sdir, "state.json")).Replace(" ", ""))
         Assert.Contains("other sessions still hold open run locks (s2)", text)
-        Assert.True(blocked "agentic-tool update")
-        Assert.Contains("agentic-tool step close s2", (hook "pre-bash" (bashPayload "agentic-tool update")).Err)
+        Assert.True(blocked "reins update")
+        Assert.Contains("reins step close s2", (hook "pre-bash" (bashPayload "reins update")).Err)
         // an abandoned session whose folder is gone closes too
         let t2 = Steps.closeSession project "s2" DateTime.UtcNow
         Assert.Contains("no state.json to mark", t2)
         Assert.False(Directory.Exists(Path.Combine(project, "_code_agent", "s2")))
         Assert.Empty(RunGuard.openLocks project)
-        Assert.False(blocked "agentic-tool update"))
+        Assert.False(blocked "reins update"))
 
 [<Fact>]
 let ``step close then a --spec restart reopens the session: the human's gate answer is recorded and the verdict accepted`` () =
@@ -766,7 +766,7 @@ let ``step close then a --spec restart reopens the session: the human's gate ans
             // an open session is left as it is
             Assert.Equal(None, Steps.reopenSession root "s1" "r2" (t0.AddMinutes 2.0))
             let r1 = Hooks.handle "prompt-submit" (payload root "approve" false) (t0.AddMinutes 3.0)
-            Assert.Contains("agentic-tool: recorded your answer: approve for review-spec", r1.Out)
+            Assert.Contains("reins: recorded your answer: approve for review-spec", r1.Out)
             let a = Assert.Single(RunGuard.readAnswers root "s1" "r2")
             Assert.Equal("approve", a.Verdict)
             Assert.Equal(Ok "human-attested", Steps.verdictSource (Some l2) None (fun () -> RunGuard.readAnswers root "s1" "r2") "review-spec" "approve")))
@@ -776,10 +776,10 @@ let ``G3 legacy runs keep today's guard: no lock and a legacy run copy is off, a
     withGuardedProject false (fun project sdir runDir hook ->
         let blocked (c: string) = (hook "pre-bash" (bashPayload c)).Code = 2
         // lock-less agent-step run (project files only): on, as before
-        Assert.True(blocked "agentic-tool update")
+        Assert.True(blocked "reins update")
         // a legacy run copy (no agent step): off, as before
         File.WriteAllText(Path.Combine(runDir, "workflow.yml"), "schema_version: \"1.0\"\nworkflow:\n  id: pipeline-micro\nsteps:\n  - id: g\n    type: gate\n    message: m\n")
-        Assert.False(blocked "agentic-tool update"))
+        Assert.False(blocked "reins update"))
 
 [<Fact>]
 let ``G2 pre-edit blocks the per-user state and the tool-owned session files in a failed or aborted run, from the lock`` () =
@@ -792,7 +792,7 @@ let ``G2 pre-edit blocks the per-user state and the tool-owned session files in 
         // the engine is failed (not "in progress"): still blocked, for a subagent and the main session
         Assert.Equal(2, code stateFile true)
         Assert.Equal(2, code stateFile false)
-        Assert.Contains("agentic-tool step close s1", (hook "pre-edit" (writePayload stateFile true)).Err)
+        Assert.Contains("reins step close s1", (hook "pre-edit" (writePayload stateFile true)).Err)
         Assert.Equal(2, code runJson true)
         // not widened: the agents' own session files and other files stay as before (failed = not in progress)
         Assert.Equal(0, code (Path.Combine(sdir, "runs", "implement", "handoff.json")) true)

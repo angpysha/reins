@@ -12,7 +12,7 @@ If `pipeline.manifest.json` shows `"status": "needs_adapt"`, run the native skil
 ```
 
 Skill: [.agents/skills/pipeline-adapt/SKILL.md](.agents/skills/pipeline-adapt/SKILL.md) (strict
-`key=value` parameters; mechanical steps run through `agentic-tool recommend` / `update`).
+`key=value` parameters; mechanical steps run through `reins recommend` / `update`).
 
 **Greenfield / empty repo:** adapt runs **project-intake** first — ensures `PROJECT.md`
 (Vision + Stack) exists before recommending packs and agents.
@@ -31,7 +31,7 @@ Install once and initialize per repo:
 
 ```text
 uv tool install specify-cli --from git+https://github.com/github/spec-kit.git
-specify init . --integration <host>        # agentic-tool install/update does this per host
+specify init . --integration <host>        # reins install/update does this per host
 ```
 
 Invariants: run the matching `/speckit.*` command and treat its artifact as canonical (SDLC docs
@@ -46,8 +46,8 @@ mode (hand-written SDLC docs, same gates).
 Run SDLC for: {your feature}
 ```
 
-The `coordinator` agent drives the run as a step loop (`agentic-tool step next` / `step done`);
-lanes: `agentic-tool lanes`; resume: `agentic-tool runs <session>`.
+The `coordinator` agent drives the run as a step loop (`reins step next` / `step done`);
+lanes: `reins lanes`; resume: `reins runs <session>`.
 
 ## Specialist agents
 
@@ -73,10 +73,10 @@ Contract: [pipeline.manifest.json](pipeline.manifest.json)
 
 ## Updating (keep settings)
 
-After any `agentic-tool` upgrade:
+After any `reins` upgrade:
 
 ```bash
-agentic-tool update
+reins update
 ```
 
 Backs up settings to `.agents/.backup/<ts>/`, refreshes the catalog, keeps user values in
@@ -119,7 +119,7 @@ Full layer order (map slice → query → structural → fallback → semantic a
 Local planning and issue tracking use **beads_rust**. The CLI is **`br`** — **never `bd`**
 (legacy CLI). Triage via `bv --robot-triage`. Full rule: `rules/beads.mdc`.
 
-**Client install:** `agentic-tool install` copies `beads.mdc` into `.agents/rules/`;
+**Client install:** `reins install` copies `beads.mdc` into `.agents/rules/`;
 `update` refreshes all core rules + every enabled agent (each agent persona includes the
 same hard lock) and links them into every host (`.cursor/`, `.claude/`, …).
 Every specialist in this repo MUST follow **`br` only**.

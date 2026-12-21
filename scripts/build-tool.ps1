@@ -67,7 +67,7 @@ if ($Pack) {
     }
     Invoke-DotNet $packArgs
 
-    $nupkg = Join-Path $ArtifactsPath "Agentic.Tool.$Version.nupkg"
+    $nupkg = Join-Path $ArtifactsPath "Reins.$Version.nupkg"
     if (-not (Test-Path -LiteralPath $nupkg)) {
         throw "expected package not found: $nupkg"
     }
@@ -80,27 +80,27 @@ if ($Install) {
         exit 1
     }
 
-    Write-Host "=== Install global tool (Agentic.Tool $Version) ==="
+    Write-Host "=== Install global tool (Reins $Version) ==="
 
-    $installed = dotnet tool list -g 2>$null | Select-String 'Agentic.Tool'
+    $installed = dotnet tool list -g 2>$null | Select-String 'Reins'
     if ($installed) {
-        Write-Host ">> dotnet tool uninstall -g Agentic.Tool"
-        & dotnet tool uninstall -g Agentic.Tool
+        Write-Host ">> dotnet tool uninstall -g Reins"
+        & dotnet tool uninstall -g Reins
         if ($LASTEXITCODE -ne 0) {
             throw 'dotnet tool uninstall failed'
         }
     }
 
     Invoke-DotNet @(
-        'tool', 'install', '-g', 'Agentic.Tool',
+        'tool', 'install', '-g', 'Reins',
         '--add-source', $ArtifactsPath,
         '--version', $Version
     )
 
-    Write-Host '>> agentic-tool version'
-    & agentic-tool version
+    Write-Host '>> reins version'
+    & reins version
     if ($LASTEXITCODE -ne 0) {
-        throw 'agentic-tool not on PATH after install'
+        throw 'reins not on PATH after install'
     }
 }
 

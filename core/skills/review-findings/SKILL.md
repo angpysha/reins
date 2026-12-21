@@ -16,7 +16,7 @@ repository: staying inside the package is an instruction, not something the tool
 Write each one with the tool; the tool stores it only when it is valid:
 
 ```
-agentic-tool review findings add <session> --at FILE:LINE --severity SEV --claim "..." --evidence "..." --suggest "..."
+reins review findings add <session> --at FILE:LINE --severity SEV --claim "..." --evidence "..." --suggest "..."
 ```
 
 | Field | Rule |
@@ -37,8 +37,8 @@ The package lists the points the human already rejected in this feature (section
 A finding with the same file and the same claim as one of them is still stored, but marked `previously rejected`
 with the human's reason.
 
-Triage (`agentic-tool review triage`: accept, reject, discuss) is the human's. The reviewer never runs it.
+Triage (`reins review triage`: accept, reject, discuss) is the human's. The reviewer never runs it.
 
 ```
-agentic-tool review findings list <session>
+reins review findings list <session>
 ```

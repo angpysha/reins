@@ -5,13 +5,13 @@ module Agentic.Tool.Secrets
 // - Built-in patterns (this module, no child process): a small, high-confidence rule set used on the Claude Code hook hot
 //   path (pre-edit, pre-bash, prompt-submit, post-tool) and the protected secret-file names (pre-read, pre-bash).
 // - gitleaks (>= 8.20.0: `dir`, `git --pre-commit --staged`, `--ignore-gitleaks-allow`, `--redact`, JSON report): the
-//   files a step changed at `step done`, and the staged changes in the git pre-commit hook (`agentic-tool hook
+//   files a step changed at `step done`, and the staged changes in the git pre-commit hook (`reins hook
 //   git-pre-commit`).
 //
 // Allowlist snapshot: every check uses the allowlist the human last ACCEPTED (copies of `.gitleaks.toml`, the config it
 // extends, `.gitleaksignore` and the manifest's `orchestration.secrets`, kept in the per-user state outside the project),
 // never the project files directly, so an agent that rewrites them (cp, sed, a script) switches nothing off. The
-// snapshot is taken by the first apply/update of this feature and afterwards only by `agentic-tool secrets accept`.
+// snapshot is taken by the first apply/update of this feature and afterwards only by `reins secrets accept`.
 //
 // Redaction: nothing here returns, prints or stores a matched value. A hit is (rule id, line); a gitleaks finding is
 // (file, line, rule id) read from the report's `File`, `StartLine`, `RuleID` fields only (`Secret`, `Match`, `Line` are
@@ -814,7 +814,7 @@ let skipsPreCommit (command: string) : string option =
 
 /// The allowlist files a Bash command writes (redirect target, `tee`, the target of `cp`/`mv`/`install`/`ln`/`rsync`, a
 /// file edited in place by `sed -i`/`perl -i`, `truncate`), else None. A cheap extra check: the accepted snapshot is the
-/// real control (a change made by any other means is not in effect until the human runs `agentic-tool secrets accept`).
+/// real control (a change made by any other means is not in effect until the human runs `reins secrets accept`).
 let writesAllowlist (command: string) : string option =
     let isAllow (w: string) =
         let n = w.TrimStart('>').Replace('\\', '/')
@@ -841,7 +841,7 @@ let writesAllowlist (command: string) : string option =
             | t :: args when List.contains (cmdName t) [ "truncate"; "set-content"; "add-content"; "out-file" ] -> args |> List.tryPick isAllow
             | _ -> None)
 
-/// `agentic-tool secrets accept` (any spelling: a path-qualified binary, `dotnet … Agentic.Tool.dll`, quoted words): a
+/// `reins secrets accept` (any spelling: a path-qualified binary, `dotnet … Agentic.Tool.dll`, quoted words): a
 /// human-only command, always blocked from the agent's Bash.
 let runsSecretsAccept (command: string) : bool =
     commandSegments command
@@ -851,7 +851,7 @@ let runsSecretsAccept (command: string) : bool =
             match ws with
             | w :: rest ->
                 let n = cmdName w
-                let isTool = n = "agentic-tool" || n = "agentic.tool" || n = "agentic.tool.dll"
+                let isTool = n = "reins" || n = "reins.exe" || n = "agentic-tool" || n = "agentic-tool.exe" || n = "agentic.tool" || n = "agentic.tool.dll"
                 if isTool then
                     let r = rest |> List.skipWhile (fun a -> a = "--" || a.StartsWith("-"))
                     match r with
@@ -860,9 +860,9 @@ let runsSecretsAccept (command: string) : bool =
                 else find rest
             | [] -> false
         find ws)
-    || Regex.IsMatch(command, @"agentic[-.]tool(?:\.exe|\.dll)?['""]?\s+(?:--\s+)?['""]?secrets['""]?\s+['""]?accept", RegexOptions.IgnoreCase)
+    || Regex.IsMatch(command, @"(?:agentic[-.]tool|reins)(?:\.exe|\.dll)?['""]?\s+(?:--\s+)?['""]?secrets['""]?\s+['""]?accept", RegexOptions.IgnoreCase)
 
-/// `agentic-tool prior-work answer ...` (any spelling, like `runsSecretsAccept`): the human's answer to the prior-work gate
+/// `reins prior-work answer ...` (any spelling, like `runsSecretsAccept`): the human's answer to the prior-work gate
 /// (spec 016 Q-P11), blocked from the agent's Bash.
 let runsPriorWorkAnswer (command: string) : bool =
     commandSegments command
@@ -872,14 +872,14 @@ let runsPriorWorkAnswer (command: string) : bool =
             match ws with
             | w :: rest ->
                 let n = cmdName w
-                if n = "agentic-tool" || n = "agentic.tool" || n = "agentic.tool.dll" then
+                if n = "reins" || n = "reins.exe" || n = "agentic-tool" || n = "agentic-tool.exe" || n = "agentic.tool" || n = "agentic.tool.dll" then
                     match rest |> List.skipWhile (fun a -> a = "--" || a.StartsWith("-")) with
                     | "prior-work" :: t -> List.contains "answer" t
                     | _ -> find rest
                 else find rest
             | [] -> false
         find ws)
-    || Regex.IsMatch(command, @"agentic[-.]tool(?:\.exe|\.dll)?['""]?\s+(?:--\s+)?['""]?prior-work['""]?\s+['""]?answer", RegexOptions.IgnoreCase)
+    || Regex.IsMatch(command, @"(?:agentic[-.]tool|reins)(?:\.exe|\.dll)?['""]?\s+(?:--\s+)?['""]?prior-work['""]?\s+['""]?answer", RegexOptions.IgnoreCase)
 
 // ---------------------------------------------------------------------------
 // Edits (pure): the allowlist files and the manifest's secrets section are the human's
@@ -937,7 +937,7 @@ let secretsSectionChanged (before: string) (after: string) : bool =
 //                      snapshot copy (extend-1.toml, extend-2.toml), or the default rules when the project has none
 //   ignore/.gitleaksignore   the accepted .gitleaksignore (the --gitleaks-ignore-path folder)
 //   accept.log         one JSON line per accept (what changed, counts; never a value)
-// Written only by apply/update when none exists yet and by `agentic-tool secrets accept`; never by a hook or step done.
+// Written only by apply/update when none exists yet and by `reins secrets accept`; never by a hook or step done.
 // ---------------------------------------------------------------------------
 
 /// The project's id in the per-user state: the same text as `RunGuard.projectId` (RunGuard compiles after this module;
@@ -1124,7 +1124,7 @@ let loadConfig (project: string option) : Config =
     | Some s -> s.Config
     | None -> emptyConfig
 
-let acceptCommand = "agentic-tool secrets accept"
+let acceptCommand = "reins secrets accept"
 
 /// The line added to a block or refusal when the project's allowlist differs from the accepted one (None: no difference).
 let allowlistNoteOf (project: string) : string option =
@@ -1212,13 +1212,13 @@ let takeSnapshot (project: string) (by: string) (now: DateTime) : Result<string 
     let configText =
         match state.Toml with
         | Some t -> rewritten t 0
-        | None -> "# agentic-tool: the project has no accepted .gitleaks.toml; gitleaks' default rules apply\n[extend]\nuseDefault = true\n"
+        | None -> "# reins: the project has no accepted .gitleaks.toml; gitleaks' default rules apply\n[extend]\nuseDefault = true\n"
     results.Add(w "config.toml" configText)
     match state.Ignore with
     | Some t -> results.Add(w (Path.Combine("ignore", ".gitleaksignore")) t)
     | None ->
         results.Add(Registry.deleteUserState (Path.Combine(dir, "ignore", ".gitleaksignore")))
-        results.Add(w (Path.Combine("ignore", "README.txt")) "agentic-tool: no .gitleaksignore was accepted for this project.\n")
+        results.Add(w (Path.Combine("ignore", "README.txt")) "reins: no .gitleaksignore was accepted for this project.\n")
     match results |> Seq.tryPick (fun r -> match r with Error e -> Some e | Ok() -> None) with
     | Some e -> Error e
     | None ->
@@ -1248,10 +1248,10 @@ let ensureSnapshot (project: string) (by: string) (now: DateTime) : string list 
         | None -> []
     | None ->
         match takeSnapshot project by now with
-        | Ok _ -> [ "OK secret allowlist: took the first snapshot of .gitleaks.toml, .gitleaksignore and orchestration.secrets (later changes need agentic-tool secrets accept, run by the human)" ] @ allowlistWarnings (currentAllowlist project)
-        | Error e -> [ $"WARN secret allowlist: could not take the snapshot ({e}); the checks use the default rules with no allowlist until agentic-tool secrets accept succeeds" ]
+        | Ok _ -> [ "OK secret allowlist: took the first snapshot of .gitleaks.toml, .gitleaksignore and orchestration.secrets (later changes need reins secrets accept, run by the human)" ] @ allowlistWarnings (currentAllowlist project)
+        | Error e -> [ $"WARN secret allowlist: could not take the snapshot ({e}); the checks use the default rules with no allowlist until reins secrets accept succeeds" ]
 
-/// `agentic-tool secrets accept [--target DIR]` (human-only): show what changed and take the snapshot. Exit code.
+/// `reins secrets accept [--target DIR]` (human-only): show what changed and take the snapshot. Exit code.
 let acceptCli (project: string) (now: DateTime) : int =
     let before = readSnapshot project
     let state = currentAllowlist project
@@ -1264,10 +1264,10 @@ let acceptCli (project: string) (now: DateTime) : int =
     else
         match takeSnapshot project "secrets accept" now with
         | Error e ->
-            eprintfn "agentic-tool secrets accept: the snapshot could not be written (%s); the previous one stays in effect" e
+            eprintfn "reins secrets accept: the snapshot could not be written (%s); the previous one stays in effect" e
             1
         | Ok lines ->
-            printfn "agentic-tool secrets accept: the allowlist now in effect for %s:" project
+            printfn "reins secrets accept: the allowlist now in effect for %s:" project
             for l in lines do printfn "  %s" l
             for w in allowlistWarnings state do eprintfn "%s" w
             printfn "OK accepted; recorded in the per-user state (%s)" (Path.Combine(snapshotDir project, "accept.log"))
@@ -1358,7 +1358,7 @@ let parseReport (json: string) : Result<Finding list, string> =
 let outcomeOf (exit: int option) (report: string option) : ScanOutcome =
     match exit with
     | None -> ScanFailed "gitleaks did not start or timed out"
-    | Some 126 -> ScanFailed $"gitleaks rejected an option (agentic-tool needs gitleaks >= {gitleaksMinVersion})"
+    | Some 126 -> ScanFailed $"gitleaks rejected an option (reins needs gitleaks >= {gitleaksMinVersion})"
     | Some code when code = 0 || code = findingsExit ->
         match report with
         | None -> ScanFailed $"gitleaks exited {code} without writing its report"
@@ -1375,7 +1375,7 @@ let private scanDir () = Path.Combine(Registry.userRunsDirectory (), "secret-sca
 let private readReport (path: string) =
     try (if File.Exists path then Some(File.ReadAllText path) else None) with _ -> None
 
-let private defaultToml = "# agentic-tool: no accepted allowlist; gitleaks' default rules apply\n[extend]\nuseDefault = true\n"
+let private defaultToml = "# reins: no accepted allowlist; gitleaks' default rules apply\n[extend]\nuseDefault = true\n"
 
 /// The `--config` file and the `--gitleaks-ignore-path` folder of a scan under `root`, and the configuration: the
 /// accepted snapshot; with none yet, the default rules and an empty ignore folder written under `root`. Never the
@@ -1695,7 +1695,7 @@ let newOnly (alwaysCounted: string -> bool) (baseline: string -> Set<string> opt
 let fingerprint (f: Finding) : string = $"{f.File}:{f.Rule}:{f.Line}"
 
 /// The remedy line after the findings: remove the secret; a false positive is allowlisted by the human with the exact
-/// `.gitleaksignore` lines named, then `agentic-tool secrets accept`.
+/// `.gitleaksignore` lines named, then `reins secrets accept`.
 let remedyFor (fs: Finding list) : string =
     let fps = fs |> List.truncate 20 |> List.map fingerprint |> List.distinct
     let lines = if fps.IsEmpty then "" else $""" (for the findings above: {String.Join(", ", fps)})"""
@@ -1720,7 +1720,7 @@ let unavailableText =
     $"secret_scan_unavailable: gitleaks is not on PATH, so step done cannot check the step's files for secrets; nothing is accepted and the attempt is not counted. The human installs gitleaks >= {gitleaksMinVersion} (skill gitleaks-install), then step done is run again"
 
 let failedText (why: string) =
-    $"secret_scan_failed: {why}; step done cannot check the step's files for secrets, so nothing is accepted and the attempt is not counted. Fix gitleaks (agentic-tool tools check), then run step done again"
+    $"secret_scan_failed: {why}; step done cannot check the step's files for secrets, so nothing is accepted and the attempt is not counted. Fix gitleaks (reins tools check), then run step done again"
 
 /// The `secret_detected` event payload: key and [{file, line, rule}].
 let findingsPayload (key: string) (fs: Finding list) : JsonObject =
@@ -1750,19 +1750,26 @@ let fileSha (path: string) : string option =
 // git pre-commit hook (install, status, and the hook itself)
 // ---------------------------------------------------------------------------
 
-let blockBegin = "# >>> agentic-tool secret scan >>>"
-let blockEnd = "# <<< agentic-tool secret scan <<<"
-let hookLine = "agentic-tool hook git-pre-commit"
+let blockBegin = "# >>> reins secret scan >>>"
+let blockEnd = "# <<< reins secret scan <<<"
+let hookLine = "reins hook git-pre-commit"
+
+/// The names the block and the hook line had before the command became `reins`; `update` replaces such a block, and a
+/// hand-added old line still counts as the scan.
+let legacyBlockBegin = "# >>> agentic-tool secret scan >>>"
+let legacyBlockEnd = "# <<< agentic-tool secret scan <<<"
+let legacyHookLine = "agentic-tool hook git-pre-commit"
+let private hasHookLine (text: string) = text.Contains(hookLine) || text.Contains(legacyHookLine)
 
 /// The tool's block in `.git/hooks/pre-commit` (POSIX sh, LF only; Git for Windows runs it through its sh).
 let hookBlock =
     String.Join(
         "\n",
-        [ blockBegin + " (managed by agentic-tool apply/update; edits inside this block are replaced)"
-          "if command -v agentic-tool >/dev/null 2>&1; then"
+        [ blockBegin + " (managed by reins apply/update; edits inside this block are replaced)"
+          "if command -v reins >/dev/null 2>&1; then"
           "  " + hookLine + " || exit 1"
           "else"
-          "  echo \"agentic-tool: commit blocked: agentic-tool is not on PATH, so the staged changes cannot be scanned for secrets (fix PATH or install agentic-tool)\" >&2"
+          "  echo \"reins: commit blocked: reins is not on PATH, so the staged changes cannot be scanned for secrets (fix PATH or install reins)\" >&2"
           "  exit 1"
           "fi"
           blockEnd ]
@@ -1779,12 +1786,13 @@ let chainHook (existing: string option) : Result<string * string, string> =
     | None -> Ok("#!/bin/sh\n" + hookBlock + "\n", "installed")
     | Some text ->
         let t = text.Replace("\r\n", "\n")
-        let b = t.IndexOf(blockBegin, StringComparison.Ordinal)
-        let e = t.IndexOf(blockEnd, StringComparison.Ordinal)
+        let find (a: string) (b: string) = let i = t.IndexOf(a, StringComparison.Ordinal) in if i >= 0 then i, a.Length else t.IndexOf(b, StringComparison.Ordinal), b.Length
+        let b, _ = find blockBegin legacyBlockBegin
+        let e, eLen = find blockEnd legacyBlockEnd
         if b >= 0 && e > b then
-            let updated = t.Substring(0, b) + hookBlock + t.Substring(e + blockEnd.Length)
+            let updated = t.Substring(0, b) + hookBlock + t.Substring(e + eLen)
             if updated = t then Ok(t, "current") else Ok(updated, "updated")
-        elif b >= 0 || e >= 0 then Error "the agentic-tool block in the existing pre-commit hook is damaged (one marker line is missing)"
+        elif b >= 0 || e >= 0 then Error "the reins block in the existing pre-commit hook is damaged (one marker line is missing)"
         else
             match managerMarks |> List.tryFind (fun (m, _) -> t.Contains(m, StringComparison.OrdinalIgnoreCase)) with
             | Some(_, who) -> Error $"the existing pre-commit hook is managed by {who}"
@@ -1863,10 +1871,10 @@ let warnLine (why: string) =
 let installPreCommit (target: string) : string list =
     try
         match planPreCommit target with
-        | NotGit _ -> [ "INFO git pre-commit hook: not a git repository, nothing installed (run agentic-tool update after git init)" ]
+        | NotGit _ -> [ "INFO git pre-commit hook: not a git repository, nothing installed (run reins update after git init)" ]
         | Current _ -> []
         | Unsafe(why, places) ->
-            let added = places |> List.tryFind (fun f -> try File.Exists f && File.ReadAllText(f).Contains(hookLine) with _ -> false)
+            let added = places |> List.tryFind (fun f -> try File.Exists f && hasHookLine (File.ReadAllText f) with _ -> false)
             match added with
             | Some f -> [ $"OK git pre-commit hook: {why}; your {f} runs {hookLine}" ]
             | None -> [ warnLine why ]
@@ -1879,9 +1887,9 @@ let installPreCommit (target: string) : string list =
                  with _ -> ())
             let rel = Path.GetRelativePath(target, path).Replace('\\', '/')
             match what with
-            | "chained" -> [ $"OK git pre-commit hook: added the agentic-tool secret scan block at the top of your existing {rel} (your hook is kept and runs after it)" ]
-            | "updated" -> [ $"OK git pre-commit hook: updated the agentic-tool secret scan block in {rel}" ]
-            | _ -> [ $"OK git pre-commit hook: installed the agentic-tool secret scan ({rel} runs {hookLine})" ]
+            | "chained" -> [ $"OK git pre-commit hook: added the reins secret scan block at the top of your existing {rel} (your hook is kept and runs after it)" ]
+            | "updated" -> [ $"OK git pre-commit hook: updated the reins secret scan block in {rel}" ]
+            | _ -> [ $"OK git pre-commit hook: installed the reins secret scan ({rel} runs {hookLine})" ]
     with ex -> [ warnLine $"could not write the hook ({ex.Message})" ]
 
 /// `verify`: (severity "pass" | "warn" | "fail", message) for the pre-commit hook.
@@ -1891,20 +1899,20 @@ let preCommitStatus (target: string) : string * string =
         | NotGit why -> "warn", $"git pre-commit secret scan: {why}; nothing to install"
         | Current hook -> "pass", $"git pre-commit secret scan installed ({Path.GetRelativePath(target, hook).Replace('\\', '/')})"
         | Unsafe(why, places) ->
-            match places |> List.tryFind (fun f -> try File.Exists f && File.ReadAllText(f).Contains(hookLine) with _ -> false) with
+            match places |> List.tryFind (fun f -> try File.Exists f && hasHookLine (File.ReadAllText f) with _ -> false) with
             | Some f -> "pass", $"git pre-commit secret scan: {why}; {f} runs {hookLine}"
             | None -> "warn", $"git pre-commit secret scan not installed: {why}; add this line to your pre-commit hook: {hookLine}"
-        | Write(_, _, "chained") -> "fail", "git pre-commit secret scan missing from your existing pre-commit hook; run agentic-tool apply (it adds a marked block and keeps your hook)"
-        | Write _ -> "fail", "git pre-commit secret scan not installed; run agentic-tool apply"
+        | Write(_, _, "chained") -> "fail", "git pre-commit secret scan missing from your existing pre-commit hook; run reins apply (it adds a marked block and keeps your hook)"
+        | Write _ -> "fail", "git pre-commit secret scan not installed; run reins apply"
     with ex -> "warn", $"git pre-commit secret scan: status unknown ({ex.Message})"
 
-/// `agentic-tool hook git-pre-commit` (run by the git hook): gitleaks over the staged changes. (exit code, stderr text).
+/// `reins hook git-pre-commit` (run by the git hook): gitleaks over the staged changes. (exit code, stderr text).
 /// Never time-boxed into a pass: a missing or failing gitleaks blocks the commit.
 let gitPreCommitWith (runner: Runner) (exe: string option) (cwd: string) : int * string =
     let top = git cwd [ "rev-parse"; "--show-toplevel" ] |> Option.defaultValue cwd
     match exe with
     | None ->
-        1, $"agentic-tool: commit blocked: gitleaks is not installed, so the staged changes cannot be scanned for secrets. Install gitleaks >= {gitleaksMinVersion} (skill gitleaks-install: .agents/skills/gitleaks-install/SKILL.md), then commit again."
+        1, $"reins: commit blocked: gitleaks is not installed, so the staged changes cannot be scanned for secrets. Install gitleaks >= {gitleaksMinVersion} (skill gitleaks-install: .agents/skills/gitleaks-install/SKILL.md), then commit again."
     | Some exe ->
         let root = Path.Combine(scanDir (), Guid.NewGuid().ToString("N"))
         let report = Path.Combine(root, "report.json")
@@ -1929,11 +1937,11 @@ let gitPreCommitWith (runner: Runner) (exe: string option) (cwd: string) : int *
         try
             match Registry.writeUserState report "", git cwd [ "rev-parse"; "--absolute-git-dir" ], gitScanCwd root with
             | Error e, _, _
-            | _, _, Error e -> 1, $"agentic-tool: commit blocked: the secret scan could not prepare its report file ({e})."
-            | _, None, _ -> 1, "agentic-tool: commit blocked: the secret scan could not find the repository (git rev-parse --absolute-git-dir failed)."
+            | _, _, Error e -> 1, $"reins: commit blocked: the secret scan could not prepare its report file ({e})."
+            | _, None, _ -> 1, "reins: commit blocked: the secret scan could not find the repository (git rev-parse --absolute-git-dir failed)."
             | Ok(), Some gitDir, Ok scanCwd ->
               match scanInputs project root with
-              | Error e -> 1, $"agentic-tool: commit blocked: the secret scan could not prepare its inputs ({e})."
+              | Error e -> 1, $"reins: commit blocked: the secret scan could not prepare its inputs ({e})."
               | Ok(inputs, cfg) ->
                 let args = [ "git"; "."; "--pre-commit"; "--staged" ] @ inputs @ commonArgs report
                 let env = [ "GIT_DIR", gitDir; "GIT_WORK_TREE", "" ] @ absEnv "GIT_INDEX_FILE" @ absEnv "GIT_OBJECT_DIRECTORY"
@@ -1947,15 +1955,15 @@ let gitPreCommitWith (runner: Runner) (exe: string option) (cwd: string) : int *
                     1,
                     String.Join(
                         "\n",
-                        [ $"agentic-tool: commit blocked: gitleaks found {fs.Length} secret(s) in the staged changes:" ]
+                        [ $"reins: commit blocked: gitleaks found {fs.Length} secret(s) in the staged changes:" ]
                         @ lines
                         @ more
                         @ [ "Remove the secret (read it at run time from an environment variable or a secret store), rotate it if it was real, stage again and commit. "
                             + $"""A false positive is allowlisted by the human: add these lines to .gitleaksignore ({String.Join(", ", fps)}), then run {acceptCommand} in a terminal, or put a gitleaks:allow comment on that line.""" ]
                         @ note
                     )
-                | ScanFailed why -> 1, $"agentic-tool: commit blocked: the secret scan failed ({why}); fix gitleaks (agentic-tool tools check), then commit again."
-                | ScannerMissing -> 1, "agentic-tool: commit blocked: gitleaks is not installed."
+                | ScanFailed why -> 1, $"reins: commit blocked: the secret scan failed ({why}); fix gitleaks (reins tools check), then commit again."
+                | ScannerMissing -> 1, "reins: commit blocked: gitleaks is not installed."
         finally
             Registry.deleteUserStateTree root
 

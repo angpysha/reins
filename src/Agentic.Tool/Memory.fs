@@ -142,7 +142,7 @@ let private ensureDirs (root: string) =
     if not (Directory.Exists m) then
         PathSafety.createDir m
         // FR-034: the directory ignores itself, so no project-level file changes.
-        PathSafety.writeAllText (Path.Combine(m, ".gitignore")) "# Written by agentic-tool: memory stays on this machine (spec 016 FR-034).\n*\n"
+        PathSafety.writeAllText (Path.Combine(m, ".gitignore")) "# Written by reins: memory stays on this machine (spec 016 FR-034).\n*\n"
     PathSafety.createDir (entriesDir root)
 
 let private entryPath (root: string) (id: string) = Path.Combine(entriesDir root, id + ".md")
@@ -747,7 +747,7 @@ let private setProposalState (root: string) (out: TextWriter) (verb: string) (ne
             if not ids.IsEmpty then raise (Usage $"memory {verb}: give ids or --all, not both")
             proposed
         else
-            if ids.IsEmpty then raise (Usage $"usage: agentic-tool memory {verb} <id>... | --all [--target DIR]")
+            if ids.IsEmpty then raise (Usage $"usage: reins memory {verb} <id>... | --all [--target DIR]")
             ids |> List.map (fun i ->
                 match entries |> List.tryFind (fun e -> id e = i) with
                 | None -> raise (Usage $"no entry {i}")
@@ -774,7 +774,7 @@ let runMemory (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: Te
             let opts, pos = parseOpts valued [] rest
             match pos with
             | [ i ] -> runEdit (projectRoot defaultTarget opts) out opts i; 0
-            | _ -> raise (Usage "usage: agentic-tool memory edit <id> [--body T] [--type T] [--scope S] [--scope-ref R] [--state S] [...]")
+            | _ -> raise (Usage "usage: reins memory edit <id> [--body T] [--type T] [--scope S] [--scope-ref R] [--state S] [...]")
         | "list" :: rest ->
             let opts, _ = parseOpts [ "--scope"; "--type"; "--state"; "--target" ] [] rest
             let root = projectRoot defaultTarget opts
@@ -799,7 +799,7 @@ let runMemory (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: Te
                 if field "supersedes" e <> "" then out.WriteLine $"""supersedes={field "supersedes" e}"""
                 out.WriteLine e.Body
                 0
-            | _ -> raise (Usage "usage: agentic-tool memory show <id> [--target DIR]")
+            | _ -> raise (Usage "usage: reins memory show <id> [--target DIR]")
         | "delete" :: rest ->
             let opts, pos = parseOpts [ "--target" ] [ "--force" ] rest
             match pos with
@@ -819,7 +819,7 @@ let runMemory (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: Te
                 syncMarks root
                 out.WriteLine $"deleted {i}"
                 0
-            | _ -> raise (Usage "usage: agentic-tool memory delete <id> [--force] [--target DIR]")
+            | _ -> raise (Usage "usage: reins memory delete <id> [--force] [--target DIR]")
         | "proposals" :: rest ->
             let opts, _ = parseOpts [ "--target" ] [] rest
             reviewProposals (projectRoot defaultTarget opts) out
@@ -836,7 +836,7 @@ let runMemory (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: Te
                 + (if r.Skipped > 0 then $", skipped {r.Skipped} unreadable" else "")
                 + (if r.Sections > 0 || r.Dropped > 0 then $", {r.Sections} document sections ({r.Reindexed.Length} re-indexed, {r.Dropped} dropped)" else ""))
             0
-        | _ -> raise (Usage "usage: agentic-tool memory add|list|show|edit|delete|reindex|proposals|accept|reject|import ...")
+        | _ -> raise (Usage "usage: reins memory add|list|show|edit|delete|reindex|proposals|accept|reject|import ...")
     with Usage m ->
         err.WriteLine $"ERROR {m}"
         1
@@ -851,7 +851,7 @@ let runRecall (defaultTarget: string) (out: TextWriter) (err: TextWriter) (args:
         if beforeAsk.IsSome && (Map.tryFind "--session" opts |> Option.defaultValue "").Trim() = "" then
             raise (Usage "recall --before-ask needs --session REF (the event goes to that session's events.jsonl)")
         let query = match beforeAsk with Some q -> (q :: pos) |> String.concat " " | None -> String.concat " " pos
-        if query.Trim() = "" then raise (Usage "usage: agentic-tool recall <query> | --before-ask <question> [--question-id KEY] [--source S] [--scope S] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]")
+        if query.Trim() = "" then raise (Usage "usage: reins recall <query> | --before-ask <question> [--question-id KEY] [--source S] [--scope S] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]")
         let check name allowed =
             match Map.tryFind name opts with
             | Some v when not (List.contains v allowed) -> raise (Usage $"""{name} '{v}' is not valid (use: {String.concat " | " allowed})""")

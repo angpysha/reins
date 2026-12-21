@@ -20,14 +20,14 @@ try {
     $ErrorActionPreference = 'Stop'
     . $libPath
 } catch {
-    [Console]::Error.WriteLine("FAIL cannot load $libPath : $($_.Exception.Message) (the script library is broken or missing; restore it with: agentic-tool update)")
+    [Console]::Error.WriteLine("FAIL cannot load $libPath : $($_.Exception.Message) (the script library is broken or missing; restore it with: reins update)")
     exit 3
 } finally {
     $ErrorActionPreference = $eapBefore
 }
 foreach ($fn in @('Sync-LinkedEntries', 'Test-IsLink', 'Get-LinkTargetFull', 'Assert-InsideProject')) {
     if (-not (Get-Command $fn -CommandType Function -ErrorAction SilentlyContinue)) {
-        [Console]::Error.WriteLine("FAIL $libPath does not define $fn (the script library is broken; restore it with: agentic-tool update)")
+        [Console]::Error.WriteLine("FAIL $libPath does not define $fn (the script library is broken; restore it with: reins update)")
         exit 3
     }
 }
@@ -36,7 +36,7 @@ $Target = (Resolve-Path $Target).Path
 $Src = Join-Path $Target '.agents'
 
 if (-not (Test-Path $Src)) {
-    Write-Error "$Src not found — run 'agentic-tool install' first"
+    Write-Error "$Src not found — run 'reins install' first"
     exit 1
 }
 

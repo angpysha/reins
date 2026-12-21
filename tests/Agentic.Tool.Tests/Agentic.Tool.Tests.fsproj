@@ -58,6 +58,7 @@
     <Compile Include="MemoryImportTests.fs" />
     <Compile Include="ReuseCheckTests.fs" />
     <Compile Include="EvidenceTests.fs" />
+    <Compile Include="RenameTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -698,7 +698,7 @@ let withSessionLock (session: string) (now: unit -> DateTime) (waitMs: int) (f: 
                 let pid = match h.Pid with Some p -> string p | None -> "unknown"
                 $"held by pid {pid} since {utcStamp h.At}"
             | None -> "held by another writer"
-        Error $"session is locked ({lockPath session}): {who}. Waited {waitMs / 1000}s. Retry; if no agentic-tool process is running, delete the lock file."
+        Error $"session is locked ({lockPath session}): {who}. Waited {waitMs / 1000}s. Retry; if no reins process is running, delete the lock file."
 
 // ---------------------------------------------------------------------------
 // Tracker mirror (FR-031, run-tracking.md "Tracker mirror"): beads only in B; never fails the caller
@@ -781,7 +781,7 @@ let mirrorTracker (tracker: Tracker) (project: string) (now: DateTime) (result: 
     | _ -> run, []
 
 // ---------------------------------------------------------------------------
-// Tracking board: `agentic-tool runs <session> [--json]`
+// Tracking board: `reins runs <session> [--json]`
 // ---------------------------------------------------------------------------
 
 type BoardRow =
@@ -837,7 +837,7 @@ let private twinStatus (session: string) : string option * string =
 /// Engine statuses after which no run of the session can still be open.
 let private engineFinished = set [ "completed"; "failed"; "aborted"; "cancelled" ]
 
-/// SC-011 (`agentic-tool verify --session S`): every `card.json` under `runs/` has a `run.json` whose state
+/// SC-011 (`reins verify --session S`): every `card.json` under `runs/` has a `run.json` whose state
 /// is `closed`, `failed`, `stale` or `aborted`, or which is part of the batch still open (`opened`,
 /// `dispatched`, `rejected` while the engine run has not finished). Read only: nothing is persisted.
 let sessionFindings (session: string) (name: string) (now: DateTime) : Verify.Finding list =
@@ -986,9 +986,9 @@ let renderJson (b: Board) : string =
     o["runs"] <- rows
     lf (o.ToJsonString(PipelineHome.jsonOptions)) + "\n"
 
-let private usage = "usage: agentic-tool runs <session> [--target DIR] [--json]"
+let private usage = "usage: reins runs <session> [--target DIR] [--json]"
 
-/// `agentic-tool runs <session> [--target DIR] [--json]`. Exit 2: unknown session, bad arguments, or the
+/// `reins runs <session> [--target DIR] [--json]`. Exit 2: unknown session, bad arguments, or the
 /// session lock is held by another writer for more than 5 s.
 let rec runCli (args: string list) : int = runCliWith (fun _ -> Map.empty) args
 

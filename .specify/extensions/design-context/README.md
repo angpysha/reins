@@ -9,7 +9,7 @@ ADRs/RFCs, and emit task-split hints. A separate **critique** command is **reado
 ```bash
 specify extension add --dev speckit-tools/extensions/design-context
 # or
-agentic-tool speckit-packages install --id design-context
+reins speckit-packages install --id design-context
 ```
 
 ## Commands

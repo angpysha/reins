@@ -398,7 +398,7 @@ let runWith (out: TextWriter) (err: TextWriter) (cwd: string) (argv: string list
         | a :: _ -> Error $"unexpected argument '{a}'"
     match parse argv None None false with
     | Error e ->
-        err.WriteLine $"owner check: {e} (usage: agentic-tool owner check [--feature DIR] [--target DIR] [--write-hashes])"
+        err.WriteLine $"owner check: {e} (usage: reins owner check [--feature DIR] [--target DIR] [--write-hashes])"
         2
     | Ok(feature, target, write) ->
         let target = Path.GetFullPath(defaultArg target cwd)
@@ -457,7 +457,7 @@ let runWith (out: TextWriter) (err: TextWriter) (cwd: string) (argv: string list
                                 let parts = part "changed" c.Changed @ part "new" c.New @ part "removed" c.Removed
                                 if parts.IsEmpty then " [no expected id changed]" else String.Join("", parts)
                             | None -> ""
-                        out.WriteLine $"stale: {st.File} ({st.Why}){detail}; rebuild the dossier for it, then run: agentic-tool owner check --write-hashes"
+                        out.WriteLine $"stale: {st.File} ({st.Why}){detail}; rebuild the dossier for it, then run: reins owner check --write-hashes"
                     if not r.Missing.IsEmpty then out.WriteLine $"missing: {r.Missing.Length} id(s): {csv r.Missing}"
                     match r.Missing, r.SectionProblems, r.Stale with
                     | [], [], [] ->
@@ -471,5 +471,5 @@ let runCli (argv: string list) : int =
     match argv with
     | "check" :: rest -> runWith Console.Out Console.Error (Directory.GetCurrentDirectory()) rest
     | _ ->
-        eprintfn "usage: agentic-tool owner check [--feature DIR] [--target DIR] [--write-hashes]"
+        eprintfn "usage: reins owner check [--feature DIR] [--target DIR] [--write-hashes]"
         2

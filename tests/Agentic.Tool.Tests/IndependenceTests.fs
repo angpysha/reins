@@ -239,8 +239,8 @@ let ``T032 the gate refusal covers approve only, only at an owner gate, and not 
 
 [<Fact>]
 let ``T032 owner approve-reason is a human-only command for the Bash guard`` () =
-    Assert.True((Hooks.bashGuardHit [] "agentic-tool owner approve-reason s1 tasks --reason because").IsSome)
-    Assert.True((Hooks.bashGuardHit [] "agentic-tool owner check").IsNone)
+    Assert.True((Hooks.bashGuardHit [] "reins owner approve-reason s1 tasks --reason because").IsSome)
+    Assert.True((Hooks.bashGuardHit [] "reins owner check").IsNone)
 
 [<Fact>]
 let ``T032 the CLI verb exits 1 when there is no assessment and 0 when it records the reason`` () =

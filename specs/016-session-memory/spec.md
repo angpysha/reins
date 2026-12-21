@@ -40,9 +40,9 @@ flowchart LR
 
 - **FR-001**: Entries are plain files in the project's agent state; they are the only source of truth. The index is derived and rebuildable from the files at any time.
 - **FR-002**: Default index is full-text (no model). Embeddings are optional through the `semantic` provider of 014 (FR-058). No daemon.
-- **FR-003**: The orchestrator writes a session handoff at checkpoint and at session end through `agentic-tool` (proposed verb `memory add`). Run handoffs add entries automatically on `step done`.
+- **FR-003**: The orchestrator writes a session handoff at checkpoint and at session end through `reins` (proposed verb `memory add`). Run handoffs add entries automatically on `step done`.
 - **FR-004**: Entries are extracted as structured fields, not free prose. A per-session cap keeps only what a future session needs.
-- **FR-005**: `agentic-tool recall <query>` (proposed) returns the top entries for the query, scope-filtered.
+- **FR-005**: `reins recall <query>` (proposed) returns the top entries for the query, scope-filtered.
 - **FR-006**: `step next` adds the top relevant entries to the brief by path, within the brief budget (014 FR-045).
 - **FR-007**: The orchestrator MUST recall before asking the human a question, MUST NOT re-ask what a `preference` or `decision` entry in scope already answers, and MUST cite an entry it relies on.
 - **FR-008**: Superseded entries are kept and marked, never deleted.
@@ -74,7 +74,7 @@ flowchart LR
 
 Handoffs only cover work that ran through the pipeline. Decisions made earlier, or in a plain chat outside a lane, exist only in the host's chat history. Import turns that history into entries, so the same rules (FR-007, FR-017) apply to them.
 
-- **FR-022**: `agentic-tool memory import` (proposed verb) reads the existing chat transcripts of this project from the supported hosts and proposes entries. First hosts: `claude` (Claude Code) and `copilot` (GitHub Copilot: CLI and VS Code chat). `--host` limits the run; `--dry-run` lists the transcripts found per host with turn counts and calls no model.
+- **FR-022**: `reins memory import` (proposed verb) reads the existing chat transcripts of this project from the supported hosts and proposes entries. First hosts: `claude` (Claude Code) and `copilot` (GitHub Copilot: CLI and VS Code chat). `--host` limits the run; `--dry-run` lists the transcripts found per host with turn counts and calls no model.
 - **FR-023**: Each host has an adapter with one contract: find the transcripts of this project, and return normalized turns (role, text, time, chat session id). An adapter only reads; it MUST NOT change, move or delete host files. A new host is a new adapter, with no change to extraction or review.
 - **FR-024**: Only chats of this project are read. The match is by the project path and git root recorded in the transcript (worktrees and a recorded relocation of the project count as the same project). A transcript that cannot be tied to the project is skipped and counted.
 - **FR-025**: Host transcript formats are not a public contract. An adapter MUST skip a record it does not understand, count it, and go on; the result reports skipped records per host, and an adapter that understood nothing in a non-empty transcript reports a format mismatch instead of "no decisions found".

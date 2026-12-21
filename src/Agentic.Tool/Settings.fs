@@ -74,7 +74,7 @@ let private isEmptyDefault (node: JsonNode) =
 // ---------------------------------------------------------------------------
 
 /// The tool owns exactly the hook handlers whose command starts with this; every other entry is the user's.
-let hookCommandPrefix = "agentic-tool hook"
+let hookCommandPrefix = "reins hook"
 
 /// Matcher of the PreToolUse entry: the file-modifying tools (Hooks.editTools).
 let editToolsMatcher = "Edit|Write|MultiEdit|NotebookEdit"
@@ -88,19 +88,31 @@ let hostSearchTools = [ "Grep"; "Glob" ]
 /// Spec 019: matcher of the pre-read hook (tools that read a file's content or search a path).
 let readToolsMatcher = "Read|Grep|Glob"
 
-/// Our entries: (event, matcher, command). Plain `agentic-tool hook <event>`: no shell syntax, quoting or
+/// Our entries: (event, matcher, command). Plain `reins hook <event>`: no shell syntax, quoting or
 /// variables, so Git Bash, PowerShell and sh run it the same (FR-073). `postToolMatcher` limits
 /// PostToolUse to the tools the usage log needs (Apply.postToolMatcher builds it from tools.yml).
 let ourHookSpecs (postToolMatcher: string) : (string * string option * string) list =
-    [ "SessionStart", None, "agentic-tool hook session-start"
-      "UserPromptSubmit", None, "agentic-tool hook prompt-submit"
-      "PreToolUse", Some editToolsMatcher, "agentic-tool hook pre-edit"
-      // D4 (heuristic): a Bash call that runs `agentic-tool hook …` or writes the per-user run state is blocked while an
+    [ "SessionStart", None, "reins hook session-start"
+      "UserPromptSubmit", None, "reins hook prompt-submit"
+      "PreToolUse", Some editToolsMatcher, "reins hook pre-edit"
+      // D4 (heuristic): a Bash call that runs `reins hook …` or writes the per-user run state is blocked while an
       // agent-step session is in progress.
-      "PreToolUse", Some "Bash", "agentic-tool hook pre-bash"
+      "PreToolUse", Some "Bash", "reins hook pre-bash"
       // Spec 019: protected secret files are not read into the conversation (Read, and Grep/Glob with a path).
-      "PreToolUse", Some readToolsMatcher, "agentic-tool hook pre-read"
-      "PostToolUse", Some postToolMatcher, "agentic-tool hook post-tool" ]
+      "PreToolUse", Some readToolsMatcher, "reins hook pre-read"
+      "PostToolUse", Some postToolMatcher, "reins hook post-tool" ]
+
+/// The command the tool was called before it became `reins`: `agentic-tool hook …`, also by path (`/usr/local/bin/agentic-tool`,
+/// `C:\Tools\agentic-tool.exe`), quoted or not. `update` replaces such entries with the `reins hook …` form (the old name stays
+/// here only for that migration, and in the Bash guards of Hooks.fs).
+let private legacyHookRx =
+    System.Text.RegularExpressions.Regex(
+        """^\s*["']?([^\s"']*[/\\])?agentic-tool(\.exe)?["']?\s+hook(\s|$)""",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant)
+
+/// True for a handler command the tool owns: `reins hook …`, or the old `agentic-tool hook …` (any form above).
+let isOurHookCommand (command: string) : bool =
+    command.TrimStart().StartsWith(hookCommandPrefix, StringComparison.Ordinal) || legacyHookRx.IsMatch(command)
 
 let private isOurHandler (h: JsonNode | null) =
     match h with
@@ -108,7 +120,7 @@ let private isOurHandler (h: JsonNode | null) =
         match o["command"] with
         | :? JsonValue as v ->
             match v.TryGetValue<string>() with
-            | true, s -> s.TrimStart().StartsWith(hookCommandPrefix, StringComparison.Ordinal)
+            | true, s -> isOurHookCommand s
             | _ -> false
         | _ -> false
     | _ -> false
@@ -242,23 +254,23 @@ let hookInstalled (target: string) (event: string) (matcher: string option) (com
         | None -> false
     with _ -> false
 
-/// D4: our `agentic-tool hook prompt-submit` handler is in `<target>/.claude/settings.json` under UserPromptSubmit
+/// D4: our `reins hook prompt-submit` handler is in `<target>/.claude/settings.json` under UserPromptSubmit
 /// (the hook that records the human's gate answers). Never throws.
 let promptHookInstalled (target: string) : bool =
-    hookInstalled target "UserPromptSubmit" None "agentic-tool hook prompt-submit"
+    hookInstalled target "UserPromptSubmit" None "reins hook prompt-submit"
 
 /// P2: the hooks gate attestation needs on Claude Code (prompt-submit records the answers, pre-bash guards them and
 /// binds the chat) that are missing from `.claude/settings.json`, by name.
 let attestHooksMissing (target: string) : string list =
-    [ if not (promptHookInstalled target) then yield "UserPromptSubmit → agentic-tool hook prompt-submit"
-      if not (hookInstalled target "PreToolUse" (Some "Bash") "agentic-tool hook pre-bash") then yield "PreToolUse Bash → agentic-tool hook pre-bash" ]
+    [ if not (promptHookInstalled target) then yield "UserPromptSubmit → reins hook prompt-submit"
+      if not (hookInstalled target "PreToolUse" (Some "Bash") "reins hook pre-bash") then yield "PreToolUse Bash → reins hook pre-bash" ]
 
 /// Spec 019: the secret-protection hooks (besides prompt-submit and pre-bash, required above) missing from
 /// `.claude/settings.json`, by name.
 let secretHooksMissing (target: string) : string list =
-    [ if not (hookInstalled target "PreToolUse" (Some editToolsMatcher) "agentic-tool hook pre-edit") then yield $"PreToolUse {editToolsMatcher} → agentic-tool hook pre-edit"
-      if not (hookInstalled target "PreToolUse" (Some readToolsMatcher) "agentic-tool hook pre-read") then yield $"PreToolUse {readToolsMatcher} → agentic-tool hook pre-read"
-      if not (hookInstalled target "PostToolUse" None "agentic-tool hook post-tool") then yield "PostToolUse → agentic-tool hook post-tool" ]
+    [ if not (hookInstalled target "PreToolUse" (Some editToolsMatcher) "reins hook pre-edit") then yield $"PreToolUse {editToolsMatcher} → reins hook pre-edit"
+      if not (hookInstalled target "PreToolUse" (Some readToolsMatcher) "reins hook pre-read") then yield $"PreToolUse {readToolsMatcher} → reins hook pre-read"
+      if not (hookInstalled target "PostToolUse" None "reins hook post-tool") then yield "PostToolUse → reins hook post-tool" ]
 
 /// Write our hook entries (`specs`) into `<target>/.claude/settings.json`, or remove ours (`[]`).
 /// Creates the file only to install; writes only when something changed. Returns whether it wrote.
@@ -300,7 +312,7 @@ let private allowFor (relative: string) : string -> bool =
     if relative = "pipeline.manifest.json" then
         fun path -> manifestToolOwned.Contains(path.Split('.').[0])
     elif relative = ".agents/pipeline.recommendation.json" then
-        fun _ -> true // written by `agentic-tool recommend` / adapt on purpose
+        fun _ -> true // written by `reins recommend` / adapt on purpose
     else
         fun _ -> false
 

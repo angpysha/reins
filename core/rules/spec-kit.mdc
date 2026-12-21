@@ -30,7 +30,7 @@ never contradict them.
 
 ## Install & init
 
-- Install and per-repo init are done by `agentic-tool install` / `update` (all manifest hosts).
+- Install and per-repo init are done by `reins install` / `update` (all manifest hosts).
 - Manifest flag: `spec_kit.enabled`. Artifacts in `.specify/` and `specs/NNN-slug/`.
 
 ## Rules

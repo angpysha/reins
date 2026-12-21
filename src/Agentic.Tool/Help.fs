@@ -21,15 +21,15 @@ let private laneIdsToken = "{lane-ids}"
 let private laneIdsText () =
     try
         match Lanes.laneIdsFor (IO.Directory.GetCurrentDirectory()) with
-        | [] -> "lane id from the lane registry (see: agentic-tool lanes)"
+        | [] -> "lane id from the lane registry (see: reins lanes)"
         | ids -> PipelineHome.bars ids
     with _ ->
-        "lane id from the lane registry (see: agentic-tool lanes)"
+        "lane id from the lane registry (see: reins lanes)"
 
 let commands: CommandHelp list =
     [ { Name = "install"
         Summary = "Initial setup of a repository (refuses on an existing install — use update)."
-        Usage = [ "agentic-tool install [--target DIR] [--host LIST] [--code-search B] [--no-mcp] [--force]" ]
+        Usage = [ "reins install [--target DIR] [--host LIST] [--code-search B] [--no-mcp] [--force]" ]
         Options =
           [ targetOpt
             hostOpt
@@ -37,16 +37,16 @@ let commands: CommandHelp list =
             "--no-mcp", "skip code-search install and MCP wiring"
             "--force", "re-initialize an already installed repository" ]
         Examples =
-          [ "Cursor + Claude Code in the current repo", "agentic-tool install --host cursor,claude"
-            "Auto-detect IDEs (.cursor/, .claude/, CLAUDE.md, …)", "agentic-tool install"
-            "Another folder, codesearch instead of Serena", "agentic-tool install --target ~/src/shop-api --host claude --code-search codesearch"
-            "Offline / CI: no MCP install", "agentic-tool install --host cursor --no-mcp"
-            "Only .agents/ (no IDE folders)", "agentic-tool install --host manual" ] }
+          [ "Cursor + Claude Code in the current repo", "reins install --host cursor,claude"
+            "Auto-detect IDEs (.cursor/, .claude/, CLAUDE.md, …)", "reins install"
+            "Another folder, codesearch instead of Serena", "reins install --target ~/src/shop-api --host claude --code-search codesearch"
+            "Offline / CI: no MCP install", "reins install --host cursor --no-mcp"
+            "Only .agents/ (no IDE folders)", "reins install --host manual" ] }
 
       { Name = "update"
         Summary = "Settings-safe refresh after a tool upgrade: backup → apply → Spec Kit + packages (extensions/presets) → MCP → restore your settings → links → verify."
         Usage =
-          [ "agentic-tool update [--target DIR] [--host LIST] [--code-search B] [--no-mcp]"
+          [ "reins update [--target DIR] [--host LIST] [--code-search B] [--no-mcp]"
             "                    [--preserve-user | --discard-user] [--force]" ]
         Options =
           [ targetOpt
@@ -57,17 +57,17 @@ let commands: CommandHelp list =
             "--discard-user", "let the catalog version win over your edits of catalog agents and rules; edited catalog skill copies still go to .agents/custom/migrated/, never deleted"
             "--force", "with --discard-user: also take the catalog over a .hand-added skill folder that is still in place (nothing is deleted: an edited catalog-named copy was moved to .agents/custom/migrated/ first)" ]
         Examples =
-          [ "After upgrading agentic-tool (keeps manifest, MCP/IDE settings, your skills)", "agentic-tool update"
-            "Add Claude Code next to Cursor", "agentic-tool update --host cursor,claude"
-            "Switch primary code search to codesearch", "agentic-tool update --code-search codesearch"
-            "Refresh several repos", "for d in ~/src/api ~/src/web; do agentic-tool update --target \"$d\"; done"
-            "Take catalog versions over your edited agents and rules (edited skill copies go to .agents/custom/migrated/)", "agentic-tool update --discard-user --force" ] }
+          [ "After upgrading reins (keeps manifest, MCP/IDE settings, your skills)", "reins update"
+            "Add Claude Code next to Cursor", "reins update --host cursor,claude"
+            "Switch primary code search to codesearch", "reins update --code-search codesearch"
+            "Refresh several repos", "for d in ~/src/api ~/src/web; do reins update --target \"$d\"; done"
+            "Take catalog versions over your edited agents and rules (edited skill copies go to .agents/custom/migrated/)", "reins update --discard-user --force" ] }
 
       { Name = "recommend"
         Summary = "Strictly validated writer of .agents/pipeline.recommendation.json (used by /pipeline-adapt)."
         Usage =
-          [ "agentic-tool recommend --list"
-            "agentic-tool recommend --packs P1[,P2] [--features PACK:F1+F2] [--agents LIST] [--hosts LIST]"
+          [ "reins recommend --list"
+            "reins recommend --packs P1[,P2] [--features PACK:F1+F2] [--agents LIST] [--hosts LIST]"
             "                       [--build CMD] [--test CMD] [--format CMD] [--tracker T] [--pr T]"
             "                       [--target-branch NAME] [--code-search B] [--lane L] [--confidence C]"
             "                       [--signal TEXT]... [--target DIR] [--dry-run]" ]
@@ -84,62 +84,62 @@ let commands: CommandHelp list =
             "--confidence C", "high | medium (default) | low"
             "--dry-run", "print the JSON, write nothing" ]
         Examples =
-          [ "See what is valid", "agentic-tool recommend --list"
+          [ "See what is valid", "reins recommend --list"
             ".NET API + EF Core, Native AOT, two IDEs",
-            "agentic-tool recommend --packs dotnet-minimal,postgres-ef --features dotnet-minimal:native-aot --hosts cursor,claude --confidence high --signal \"PROJECT.md: .NET 10\""
-            "Node service with custom test command", "agentic-tool recommend --packs node-typescript --test \"npm test -- --ci\" --pr github"
-            "Preview only", "agentic-tool recommend --packs flutter-bloc --dry-run" ] }
+            "reins recommend --packs dotnet-minimal,postgres-ef --features dotnet-minimal:native-aot --hosts cursor,claude --confidence high --signal \"PROJECT.md: .NET 10\""
+            "Node service with custom test command", "reins recommend --packs node-typescript --test \"npm test -- --ci\" --pr github"
+            "Preview only", "reins recommend --packs flutter-bloc --dry-run" ] }
 
       { Name = "apply"
         Summary = "Extract the recommended catalog assets into .agents/ and merge the manifest (update runs this for you)."
-        Usage = [ "agentic-tool apply [--target DIR] [--from FILE] [--host LIST] [--preserve-user | --discard-user] [--force]" ]
+        Usage = [ "reins apply [--target DIR] [--from FILE] [--host LIST] [--preserve-user | --discard-user] [--force]" ]
         Options =
           [ targetOpt
             "--from FILE", "recommendation file (default .agents/pipeline.recommendation.json)"
             hostOpt
             "--preserve-user / --discard-user / --force", "same as update" ]
         Examples =
-          [ "Apply the current recommendation", "agentic-tool apply"
-            "Apply a recommendation kept elsewhere", "agentic-tool apply --from ./recs/backend.json" ] }
+          [ "Apply the current recommendation", "reins apply"
+            "Apply a recommendation kept elsewhere", "reins apply --from ./recs/backend.json" ] }
 
       { Name = "sync"
         Summary = "Link .agents/ skills/agents/rules into IDE folders (one relative symlink per entry)."
-        Usage = [ "agentic-tool sync [--target DIR] [--host LIST]" ]
+        Usage = [ "reins sync [--target DIR] [--host LIST]" ]
         Options = [ targetOpt; hostOpt ]
         Examples =
-          [ "Re-link the manifest hosts", "agentic-tool sync"
-            "Link only Claude Code", "agentic-tool sync --host claude"
+          [ "Re-link the manifest hosts", "reins sync"
+            "Link only Claude Code", "reins sync --host claude"
             "Inspect the result", "ls -l .claude/skills   # checkpoint -> ../../.agents/skills/checkpoint" ] }
 
       { Name = "verify"
         Summary = "Check lane/role registries, role tiers, the agent step type, step-id and control-flow rules, footprint caps, tool requirements, then structure, gates, pack skills, host links, Spec Kit and catalog version."
-        Usage = [ "agentic-tool verify [--target DIR] [--session S]" ]
+        Usage = [ "reins verify [--target DIR] [--session S]" ]
         Options =
           [ targetOpt
             "--session S", "also check the run records of session S: every card.json under runs/ has a closed, failed, stale or aborted run (or is in the open batch)" ]
         Examples =
-          [ "Check the current repo", "agentic-tool verify"
-            "Check one session's run records too", "agentic-tool verify --session 20261117-checkout"
-            "Use in CI (non-zero exit on problems)", "agentic-tool verify --target \"$GITHUB_WORKSPACE\"" ] }
+          [ "Check the current repo", "reins verify"
+            "Check one session's run records too", "reins verify --session 20261117-checkout"
+            "Use in CI (non-zero exit on problems)", "reins verify --target \"$GITHUB_WORKSPACE\"" ] }
 
       { Name = "tools"
         Summary = "Check required/optional tools (presence, version, health probe) from core/tools.yml; writes .agents/tools.status.json."
-        Usage = [ "agentic-tool tools check [--target DIR] [--lane L] [--json] [--no-cache]" ]
+        Usage = [ "reins tools check [--target DIR] [--lane L] [--json] [--no-cache]" ]
         Options =
           [ targetOpt
             "--lane L", laneIdsToken
             "--json", "print the status file JSON instead of the table"
             "--no-cache", "run every version call and probe now (as verify does). Otherwise a check that passed in the last 10 minutes is reused from the per-user probe cache (outside the project; keyed by the executable file the PATH lookup resolves to, its size and time, the tool build, the tool's declaration and the project), and its probe reads 'ok (cached)'; a failed check is never reused. The tools are checked in parallel either way" ]
         Examples =
-          [ "Check the tools for the current repo (exit 1 when a required tool fails)", "agentic-tool tools check"
-            "CI: the same check verify runs", "agentic-tool tools check --target \"$GITHUB_WORKSPACE\""
-            "Needs for one lane, machine-readable", "agentic-tool tools check --lane micro --json"
-            "After fixing or reinstalling a tool: probe everything again", "agentic-tool tools check --no-cache" ] }
+          [ "Check the tools for the current repo (exit 1 when a required tool fails)", "reins tools check"
+            "CI: the same check verify runs", "reins tools check --target \"$GITHUB_WORKSPACE\""
+            "Needs for one lane, machine-readable", "reins tools check --lane micro --json"
+            "After fixing or reinstalling a tool: probe everything again", "reins tools check --no-cache" ] }
 
       { Name = "dashboard"
         Summary = "Multi-workspace hub, read-only: registry, workspace detail, sessions with run status, steps, gates and secret events."
         Usage =
-          [ "agentic-tool dashboard [--target DIR] [--port N] [--register PATH] [--smoke] [--generate-only] [--serve]"
+          [ "reins dashboard [--target DIR] [--port N] [--register PATH] [--smoke] [--generate-only] [--serve]"
             "                       [--detail DIR]" ]
         Options =
           [ "--register PATH", "add a workspace to ~/.agentic-pipeline/workspace-registry.json"
@@ -147,74 +147,74 @@ let commands: CommandHelp list =
             "--generate-only", "write HTML only (.session-ui/ in the target)"
             "--smoke", "quick registry + Spec Kit readiness check"
             "--detail DIR", "one workspace in detail"
-            "read-only", "the dashboard never resumes a run, never supplies a gate verdict and writes no session file or per-user state; run data comes from agentic-tool runs --snapshot. A gate is answered by the human in the host chat with the gate word; the run is advanced by agentic-tool step next <session>. The removed --resume-run/--resume-input exit 1 with that pointer" ]
+            "read-only", "the dashboard never resumes a run, never supplies a gate verdict and writes no session file or per-user state; run data comes from reins runs --snapshot. A gate is answered by the human in the host chat with the gate word; the run is advanced by reins step next <session>. The removed --resume-run/--resume-input exit 1 with that pointer" ]
         Examples =
-          [ "Open the hub", "agentic-tool dashboard"
-            "Serve on another port", "agentic-tool dashboard --serve --port 9000"
-            "Register another repo", "agentic-tool dashboard --register ~/src/shop-api"
-            "Health check all workspaces", "agentic-tool dashboard --smoke"
-            "One workspace with its sessions, then continue a run", "agentic-tool dashboard --detail ~/src/shop-api --generate-only   # then: agentic-tool step next <session>" ] }
+          [ "Open the hub", "reins dashboard"
+            "Serve on another port", "reins dashboard --serve --port 9000"
+            "Register another repo", "reins dashboard --register ~/src/shop-api"
+            "Health check all workspaces", "reins dashboard --smoke"
+            "One workspace with its sessions, then continue a run", "reins dashboard --detail ~/src/shop-api --generate-only   # then: reins step next <session>" ] }
 
       { Name = "speckit-packages"
         Summary = "Install/update Spec Kit presets/extensions from speckit-tools/packages.yml (merge-only)."
-        Usage = [ "agentic-tool speckit-packages list|install|update [--target DIR] [--file PATH] [--id ID]" ]
+        Usage = [ "reins speckit-packages list|install|update [--target DIR] [--file PATH] [--id ID]" ]
         Options =
           [ targetOpt
             "--file PATH", "package list (default: catalog speckit-tools/packages.yml)"
             "--id ID", "only this package" ]
         Examples =
-          [ "List catalog packages", "agentic-tool speckit-packages list"
-            "Install everything listed", "agentic-tool speckit-packages install"
-            "Install one extension", "agentic-tool speckit-packages install --id spec-branch"
-            "Bug triage extension (/speckit-bug-assess → fix → test)", "agentic-tool speckit-packages install --id bug"
-            "Update from your own list", "agentic-tool speckit-packages update --file ./team-packages.yml" ] }
+          [ "List catalog packages", "reins speckit-packages list"
+            "Install everything listed", "reins speckit-packages install"
+            "Install one extension", "reins speckit-packages install --id spec-branch"
+            "Bug triage extension (/speckit-bug-assess → fix → test)", "reins speckit-packages install --id bug"
+            "Update from your own list", "reins speckit-packages update --file ./team-packages.yml" ] }
 
       { Name = "lanes"
         Summary = "List the resolved lanes (core, packs, project) with proposal-card data; reads .agents/registry.json."
-        Usage = [ "agentic-tool lanes [--target DIR] [--json]"; "agentic-tool lanes --doc [--write] [--target DIR]" ]
+        Usage = [ "reins lanes [--target DIR] [--json]"; "reins lanes --doc [--write] [--target DIR]" ]
         Options =
           [ targetOpt
             "--json", "raw JSON instead of TOON"
             "--doc", "print the generated lane catalog and phase flow (docs/reference/pipeline-flows.md §1, §5) from the core lane packages of the catalog home"
             "--write", "with --doc: rewrite the marked regions of docs/reference/pipeline-flows.md in the catalog home (refused when the file or a marker is missing); verify V12 fails until they match" ]
         Examples =
-          [ "Lane ids and when to pick each", "agentic-tool lanes"
-            "Machine-readable, another repo", "agentic-tool lanes --target ~/src/shop-api --json"
-            "Regenerate the lane docs after editing a lane (catalog checkout)", "agentic-tool lanes --doc --write" ] }
+          [ "Lane ids and when to pick each", "reins lanes"
+            "Machine-readable, another repo", "reins lanes --target ~/src/shop-api --json"
+            "Regenerate the lane docs after editing a lane (catalog checkout)", "reins lanes --doc --write" ] }
 
       { Name = "checkpoint"
         Summary = "Session checkpoints under _code_agent/<session>/ (used by agents; resumable across chats)."
-        Usage = [ "agentic-tool checkpoint <command> <session> [args...]   (agentic-tool checkpoint for the list)" ]
-        Options = [ "start|done|log|save|read|ls|gate|event|resume|view|metrics", "see: agentic-tool checkpoint" ]
+        Usage = [ "reins checkpoint <command> <session> [args...]   (reins checkpoint for the list)" ]
+        Options = [ "start|done|log|save|read|ls|gate|event|resume|view|metrics", "see: reins checkpoint" ]
         Examples =
-          [ "Start a step", "agentic-tool checkpoint start rate-limit 7 7.1 developer \"implement limiter\""
-            "Record a passing gate", "agentic-tool checkpoint gate rate-limit pass dev T012"
-            "Resume in a new chat", "agentic-tool checkpoint resume rate-limit" ] }
+          [ "Start a step", "reins checkpoint start rate-limit 7 7.1 developer \"implement limiter\""
+            "Record a passing gate", "reins checkpoint gate rate-limit pass dev T012"
+            "Resume in a new chat", "reins checkpoint resume rate-limit" ] }
 
       { Name = "runs"
         Summary = "Tracking board of a session's agent runs (state, attempt, age); a run past its stale limit is shown and persisted as stale."
         Usage =
-          [ "agentic-tool runs <session> [--target DIR] [--json]"
-            "agentic-tool runs <session> --report [--target DIR]"
-            "agentic-tool runs --snapshot [<session>] [--target DIR]" ]
+          [ "reins runs <session> [--target DIR] [--json]"
+            "reins runs <session> --report [--target DIR]"
+            "reins runs --snapshot [<session>] [--target DIR]" ]
         Options =
           [ targetOpt
             "--json", "print the board as JSON instead of TOON"
             "--snapshot", "read-only JSON of every session (or the one named) for the dashboard: run status, open cards, steps with state, attempts and duration, gates with state and verdict source, secret events (rule, file and line only), report.md present; takes no session lock, never persists stale, writes nothing"
             "--report", "write _code_agent/<session>/report.md instead: Mermaid flowchart, est. tokens per step against budget, one table, session events, and a Review metrics section (knowledge-check refusals, unknowns found, questions asked of the human, scenarios not met, human overrides) when a count is above zero (no prose)" ]
         Examples =
-          [ "Board of one session (resume point for a fresh orchestrator)", "agentic-tool runs 20261117-checkout"
-            "Write the run report", "agentic-tool runs 20261117-checkout --report"
-            "Machine-readable, another repo", "agentic-tool runs 20261117-checkout --target ~/src/shop-api --json"
-            "Read-only snapshot of all sessions (what the dashboard shows)", "agentic-tool runs --snapshot" ] }
+          [ "Board of one session (resume point for a fresh orchestrator)", "reins runs 20261117-checkout"
+            "Write the run report", "reins runs 20261117-checkout --report"
+            "Machine-readable, another repo", "reins runs 20261117-checkout --target ~/src/shop-api --json"
+            "Read-only snapshot of all sessions (what the dashboard shows)", "reins runs --snapshot" ] }
 
       { Name = "step"
         Summary = "Drive the confirmed lane's Spec Kit workflow: next hands out step cards, done takes a handoff or gate verdict, override waives one failed tool for one run, close ends a session; every result ends with a next: line."
         Usage =
-          [ "agentic-tool step next <session> [--spec TEXT] [--retry KEY] [--accept-protected] [--fresh] [--target DIR] [--json]"
-            "agentic-tool step done <session> <key> [--verdict V] [--target DIR] [--json]"
-            "agentic-tool step override <session> <tool> --reason TEXT [--target DIR]"
-            "agentic-tool step close <session> [--target DIR]" ]
+          [ "reins step next <session> [--spec TEXT] [--retry KEY] [--accept-protected] [--fresh] [--target DIR] [--json]"
+            "reins step done <session> <key> [--verdict V] [--target DIR] [--json]"
+            "reins step override <session> <tool> --reason TEXT [--target DIR]"
+            "reins step close <session> [--target DIR]" ]
         Options =
           [ "--spec TEXT", "next: workflow input spec; needed to start the run, and with a completed or aborted run it starts a new one (old runs/ moves to runs.archive/<run_id>/)"
             "--retry KEY", "next, human only (blocked from Bash while a session runs): a failed run KEY is reset to attempt 1 (its handoff moves to handoff.failed.<n>.json) and the engine resumed; a refused (rejected) run is issued again with a new file baseline, so a file you changed yourself no longer counts against the step. When protected files (.agents/, .specify/, .git/ hooks, the manifest, …) changed since the card was dispatched, nothing is retried and they are listed"
@@ -222,7 +222,7 @@ let commands: CommandHelp list =
             "close", "human only (blocked from Bash while a session runs): end a session, also an abandoned one: its run locks are released in the per-user state, its open gates and answers cleared, state.json set to status closed; the Bash guard goes off once no session holds an open run lock; a released run is never resumed (restart with --spec, which reopens the session: status in_progress, event session_reopened)"
             "--fresh", "next: a fresh orchestrator session after a checkpoint; the budget counts cards and handoffs from here on"
             "--verdict V", "done: the human's answer for a gate key (one of the gate's options); on Claude Code accepted only after the human replied with just that option word in the chat (recorded by hook prompt-submit; a run starts only with the hooks installed), else exit 1 and verdict_unattested; other hosts record it unattested"
-            "secret scan", "done of an agent card: gitleaks (>= 8.20.0) scans the files the step changed or created, its new commits and the session files it wrote, with the allowlist the human accepted (agentic-tool secrets accept), not the project files; a finding refuses the handoff when it is new since the card's dispatch commit (a line already in that file there does not count; the session files and new commits always count) (secret_detected: <file>:<line> (<rule>), attempt +1, event secret_detected; secret_remedy names the file:rule:line fingerprints for .gitleaksignore; secret_allowlist_changed when the files differ from the accepted copy); gitleaks missing or failing refuses without counting an attempt (secret_scan_unavailable / secret_scan_failed, event secret_scan_failed); step next does not start a run without gitleaks; a gitleaks:allow comment counts only when the line was already committed; Firebase client keys in google-services.json, GoogleService-Info.plist, firebase_options.dart are not refused unless orchestration.secrets.strict_firebase"
+            "secret scan", "done of an agent card: gitleaks (>= 8.20.0) scans the files the step changed or created, its new commits and the session files it wrote, with the allowlist the human accepted (reins secrets accept), not the project files; a finding refuses the handoff when it is new since the card's dispatch commit (a line already in that file there does not count; the session files and new commits always count) (secret_detected: <file>:<line> (<rule>), attempt +1, event secret_detected; secret_remedy names the file:rule:line fingerprints for .gitleaksignore; secret_allowlist_changed when the files differ from the accepted copy); gitleaks missing or failing refuses without counting an attempt (secret_scan_unavailable / secret_scan_failed, event secret_scan_failed); step next does not start a run without gitleaks; a gitleaks:allow comment counts only when the line was already committed; Firebase client keys in google-services.json, GoogleService-Info.plist, firebase_options.dart are not refused unless orchestration.secrets.strict_firebase"
             "work kind and evidence", "a card carries work_kind (feature | fix | refactor | docs) from the plan item, a [fix] marker in the task line or the step; no kind, or an invalid one, is treated as not fix and the card says so. For a fix task step done refuses a handoff whose top-level evidence object lacks symptom, reproduction, cause (file:line), mechanism, ruled_out, blast_radius.found_by or a test (ref, or none_reason). For any task it refuses a cited file:line that does not exist and a symbol absent from the code map (no map: a labelled word search of the files). A diagnose card (diagnose: true) is refused if a tracked file changed. Each refusal counts as an attempt; at the cap the run stops for the human with the refused evidence. Evidence checked without a fresh map is labelled in runs --report and in the review package"
             "reuse check", "next of an implement task in short, fast and full lists \"Possible existing code\" in the brief (path, symbol, why it matched; at most `code_intel.map.reuse_candidates`, default 5; from the code map, else the word search labelled `fallback`; it says so when nothing is found) and stores the shown candidates on the card. done refuses an implement handoff whose `outputs.reuse_check[]` lacks the task's item {task, decision: reuse | extend | new, reason: one line, path, symbol}, has another decision, an empty reason, or `reuse` or `extend` with no path or a path that does not exist (spec 016 FR-021)"
             "--reason TEXT", "override: why the failed tool may be skipped (recorded in a check_overridden event)"
@@ -231,41 +231,41 @@ let commands: CommandHelp list =
             "exit codes", "0 a result (also failed, aborted, over), 1 the tool refused to act or step done refused the handoff (recorded, reasons printed), 2 session lock not obtained"
             "AGENTIC_TOOL_TIMING=1", "environment, off by default: print one 'timing: <phase> <n> ms' line per measured phase on stderr (every command except hook; also inside the engine's readiness step, whose output the engine keeps)" ]
         Examples =
-          [ "Start the confirmed lane and get the first cards", "agentic-tool step next 20261117-fix-login --spec \"Fix token refresh race\""
-            "Next cards of a running session", "agentic-tool step next 20261117-fix-login"
-            "After a checkpoint, in the new orchestrator session", "agentic-tool step next 20261117-fix-login --fresh"
-            "Report a finished agent card", "agentic-tool step done 20261117-fix-login implement"
-            "Answer a gate (after the human replied approve in the chat)", "agentic-tool step done 20261117-fix-login review-spec --verdict approve"
-            "Waive a failed tool for one run", "agentic-tool step override 20261117-fix-login ast-grep --reason \"not on this machine\""
-            "Human retry of a failed step", "agentic-tool step next 20261117-fix-login --retry implement"
-            "Human ends an abandoned session (in a terminal)", "agentic-tool step close 20261117-fix-login" ] }
+          [ "Start the confirmed lane and get the first cards", "reins step next 20261117-fix-login --spec \"Fix token refresh race\""
+            "Next cards of a running session", "reins step next 20261117-fix-login"
+            "After a checkpoint, in the new orchestrator session", "reins step next 20261117-fix-login --fresh"
+            "Report a finished agent card", "reins step done 20261117-fix-login implement"
+            "Answer a gate (after the human replied approve in the chat)", "reins step done 20261117-fix-login review-spec --verdict approve"
+            "Waive a failed tool for one run", "reins step override 20261117-fix-login ast-grep --reason \"not on this machine\""
+            "Human retry of a failed step", "reins step next 20261117-fix-login --retry implement"
+            "Human ends an abandoned session (in a terminal)", "reins step close 20261117-fix-login" ] }
 
       { Name = "hook"
         Summary = "Host hook entry points (installed add-only into .claude/settings.json of every project with a claude host; not installed for copilot, gemini, opencode); reads the hook JSON on stdin."
         Usage =
-          [ "agentic-tool hook <session-start|pre-edit|pre-bash|pre-read|post-tool|prompt-submit>"
-            "agentic-tool hook git-pre-commit" ]
+          [ "reins hook <session-start|pre-edit|pre-bash|pre-read|post-tool|prompt-submit>"
+            "reins hook git-pre-commit" ]
         Options =
           [ "session-start", "silent until _code_agent/ holds a session; then print the tool status from .agents/tools.status.json and mark a fresh orchestrator session for open step-loop sessions (not on resume)"
-            "secrets", "always on (no session needed), silent unless it blocks; built-in patterns (private key, AWS, GitHub, GitLab, Slack, Stripe live, Google, npm, Azure storage/SAS, JWT, Anthropic, OpenAI, keyword = high-entropy literal), placeholders (xxx, <token>, changeme, ${VAR}, $(...), %VAR%) are not hits; messages name the rule, file and line, never the value; a gitleaks:allow comment counts only when the human wrote it (the line is already in the file), and orchestration.secrets.allow {patterns, paths} as last accepted with agentic-tool secrets accept (a blocking message adds a Note when the project files differ from that copy)"
+            "secrets", "always on (no session needed), silent unless it blocks; built-in patterns (private key, AWS, GitHub, GitLab, Slack, Stripe live, Google, npm, Azure storage/SAS, JWT, Anthropic, OpenAI, keyword = high-entropy literal), placeholders (xxx, <token>, changeme, ${VAR}, $(...), %VAR%) are not hits; messages name the rule, file and line, never the value; a gitleaks:allow comment counts only when the human wrote it (the line is already in the file), and orchestration.secrets.allow {patterns, paths} as last accepted with reins secrets accept (a blocking message adds a Note when the project files differ from that copy)"
             "pre-edit", "always: block (exit 2) an edit whose new text holds a new secret (one already in the file or in old_string does not count), an edit of .gitleaks.toml or .gitleaksignore, and a change of orchestration.secrets in the manifest. Only while an agent-step session is in progress: block (exit 2, reason on stderr) an Edit/Write/MultiEdit/NotebookEdit of a tracked file by the main session (no agent_id), even while a run is dispatched (never _code_agent/, specs/, .agents/, untracked or ignored files); while a wrong-workspace notice is pending, any tracked file outside _code_agent/ and .agents/; in the same states as pre-bash (also failed or aborted) an edit of the per-user run state or of a tool-owned _code_agent/ file (run.json, card.json, brief.md, events.jsonl, …)"
-            "pre-bash", "bind the gate cards of a session to the chat that runs agentic-tool step next <session>; only while the project has a run lock in the per-user state that the tool has not recorded completed, superseded or released (in progress, failed, aborted or refused; project files cannot switch this off): block (exit 2) a Bash command that runs agentic-tool hook, starts claude -p, names the per-user run state, or runs a human-only command (--retry, --accept-protected, step override, step close, workspace confirm, skills add/bind/remove/update, apply, update, install, sync); the message names agentic-tool step close <session> for an abandoned session; quoted text of echo, grep/rg and git commit -m is not counted (a heuristic on the command text)"
-            "pre-bash secrets", "always: block (exit 2) a command whose text holds a secret, one that prints secret material (cat/less/grep/… or < of a protected secret file, git show rev:<file>, git diff/log -p on one, printenv, bare env/set/export, echo $…TOKEN or $env:…TOKEN, gh auth token, az account get-access-token, az keyvault secret show, aws configure get …secret…, aws secretsmanager get-secret-value, kubectl get secret -o yaml|json, dotnet user-secrets list, docker compose config, security find-generic-password -w, git credential fill, …), git commit --no-verify or -c core.hooksPath, a write to a gitleaks allowlist file (redirect, cp/mv, sed -i, tee, …) and agentic-tool secrets accept; ordinary commands (git status, npm install, env FOO=1 cmd, grep -r token docs, echo $TOKENIZERS_PARALLELISM, git commit -uno) pass"
+            "pre-bash", "bind the gate cards of a session to the chat that runs reins step next <session>; only while the project has a run lock in the per-user state that the tool has not recorded completed, superseded or released (in progress, failed, aborted or refused; project files cannot switch this off): block (exit 2) a Bash command that runs reins hook, starts claude -p, names the per-user run state, or runs a human-only command (--retry, --accept-protected, step override, step close, workspace confirm, skills add/bind/remove/update, apply, update, install, sync); the message names reins step close <session> for an abandoned session; quoted text of echo, grep/rg and git commit -m is not counted (a heuristic on the command text)"
+            "pre-bash secrets", "always: block (exit 2) a command whose text holds a secret, one that prints secret material (cat/less/grep/… or < of a protected secret file, git show rev:<file>, git diff/log -p on one, printenv, bare env/set/export, echo $…TOKEN or $env:…TOKEN, gh auth token, az account get-access-token, az keyvault secret show, aws configure get …secret…, aws secretsmanager get-secret-value, kubectl get secret -o yaml|json, dotnet user-secrets list, docker compose config, security find-generic-password -w, git credential fill, …), git commit --no-verify or -c core.hooksPath, a write to a gitleaks allowlist file (redirect, cp/mv, sed -i, tee, …) and reins secrets accept; ordinary commands (git status, npm install, env FOO=1 cmd, grep -r token docs, echo $TOKENIZERS_PARALLELISM, git commit -uno) pass"
             "pre-read", "always: block (exit 2) Read of a protected secret file, and Grep/Glob whose path or glob targets one (.env, .env.*, .envrc, *.pem, *.crt, *.key, id_rsa*, .npmrc, credentials.json, *.tfvars, … ; *.example, *.sample, *.template, *.dist, *.pub stay readable); *.pem/*.crt/*.cer/*.key are blocked only with a private-key header; .env*, .envrc, .npmrc, .pypirc, *.tfvars are readable when git tracks them and no secret pattern is found; a link is judged by its name, every hop and its resolved target (settings.txt -> .env is blocked), the exceptions by the target; the accepted orchestration.secrets.protected_files and readable_files add globs"
             "git-pre-commit", "what the git pre-commit hook installed by apply/update runs: gitleaks git --pre-commit --staged on the staged changes, with the accepted allowlist (3-part file:rule:line fingerprints); exit 1 with file:line (rule) when it finds a secret, when gitleaks is missing, or when the scan fails; 0 when clean. apply leaves an existing hook in place and adds its block at the top; with core.hooksPath, husky, lefthook or pre-commit it writes nothing and prints a WARN with the line to add; verify reports it"
             "post-tool", "append {at, tool, layer?, ok} to runs/<key>/usage.jsonl of the dispatched run of the calling subagent (several: each, ambiguous: true); when the output of Bash, Read, Grep, WebFetch or an MCP tool holds what looks like a secret, append secret_seen {tool, rule} to each open session and add a warning for the model (the output itself is already in the conversation)"
             "prompt-submit", "silent until _code_agent/ holds a session; then add the workspace card to the message; in the human's own session (no agent_id) and with no legacy engine run in progress, run the wrong-workspace check; in the human's own session, record their answer to an open gate when the message is exactly an option word or alias (approve: approve, approved, yes, ok, lgtm, так, схвалюю; reject: reject, rejected, no, ні, відхиляю; plus orchestration.gate_words), optionally with the gate id and session, and nothing else; any other message withdraws a pending answer; one line per open gate says what was recorded; first of all, a message that holds what looks like a secret is blocked (decision block, the rule named, not the value; a gate answer word is never a hit)"
             "exit codes", "0 allow (also on an internal error, printed as one line), 2 block; pre-edit blocks on an internal error only when a required tool check failed" ]
         Examples =
-          [ "What Claude Code runs before an edit", "agentic-tool hook pre-edit"
-            "Try a payload by hand", "agentic-tool hook pre-edit < payload.json"
-            "Scan the staged changes like the git hook does", "agentic-tool hook git-pre-commit" ] }
+          [ "What Claude Code runs before an edit", "reins hook pre-edit"
+            "Try a payload by hand", "reins hook pre-edit < payload.json"
+            "Scan the staged changes like the git hook does", "reins hook git-pre-commit" ] }
 
       { Name = "workspace"
         Summary = "Wrong-workspace guard: print the workspace card, or confirm a pending wrong-workspace notice so edits and step next work again."
         Usage =
-          [ "agentic-tool workspace card [--target DIR]"
-            "agentic-tool workspace confirm [--reason TEXT] [--target DIR]" ]
+          [ "reins workspace card [--target DIR]"
+            "reins workspace confirm [--reason TEXT] [--target DIR]" ]
         Options =
           [ "card", "repo name, root, remote, workspace id, packs and open sessions with their ticket ids (at most 600 characters; the prompt-submit hook adds it to every message)"
             "confirm", "human only: clear .agents/workspace.notice.json, remember its tokens, append workspace_confirmed to every open session's events.jsonl"
@@ -273,30 +273,30 @@ let commands: CommandHelp list =
             targetOpt
             "exit codes", "0 done (also when no notice is pending), 1 bad arguments" ]
         Examples =
-          [ "Show the card", "agentic-tool workspace card"
-            "The message was meant for this project after all", "agentic-tool workspace confirm --reason \"task-12 is tracked upstream\"" ] }
+          [ "Show the card", "reins workspace card"
+            "The message was meant for this project after all", "reins workspace confirm --reason \"task-12 is tracked upstream\"" ] }
 
       { Name = "secrets"
         Summary = "Human only: put the edited secret allowlist (.gitleaks.toml, .gitleaksignore, orchestration.secrets) into effect."
-        Usage = [ "agentic-tool secrets accept [--target DIR]" ]
+        Usage = [ "reins secrets accept [--target DIR]" ]
         Options =
           [ "accept", "human only (always blocked from the agent's Bash): copy .gitleaks.toml (and a file its [extend] path names), .gitleaksignore and the orchestration.secrets section into the per-user state; every check (hooks, step done, git pre-commit, verify) uses that copy, never the project files; prints what changed by name and count (never a value) and appends a line to accept.log; WARN when .gitleaks.toml lacks [extend] useDefault = true. apply/update take the first copy only when none exists"
             targetOpt
             "fingerprints", ".gitleaksignore lines are file:rule:line (the secret_remedy line names them); a 4-part commit:file:rule:line line does not match step done or commit scans"
             "exit codes", "0 accepted, 1 no pipeline.manifest.json or the copy could not be written" ]
         Examples =
-          [ "After adding a false positive to .gitleaksignore", "agentic-tool secrets accept"
-            "Another project", "agentic-tool secrets accept --target ~/src/shop-api" ] }
+          [ "After adding a false positive to .gitleaksignore", "reins secrets accept"
+            "Another project", "reins secrets accept --target ~/src/shop-api" ] }
 
       { Name = "skills"
         Summary = "User skills and vendored upstream skills: add, bind, remove, list, outdated, update."
         Usage =
-          [ "agentic-tool skills add <path> [--all-roles | --roles a,b] [--class run_only|user_command] [--target DIR]"
-            "agentic-tool skills bind <skill> --roles a,b | --all-roles [--target DIR]"
-            "agentic-tool skills remove <skill> [--delete-source] [--target DIR]"
-            "agentic-tool skills list [--json] [--target DIR]"
-            "agentic-tool skills outdated [--source ID] [--target DIR]"
-            "agentic-tool skills update <source> [--accept COMMIT] [--target DIR]" ]
+          [ "reins skills add <path> [--all-roles | --roles a,b] [--class run_only|user_command] [--target DIR]"
+            "reins skills bind <skill> --roles a,b | --all-roles [--target DIR]"
+            "reins skills remove <skill> [--delete-source] [--target DIR]"
+            "reins skills list [--json] [--target DIR]"
+            "reins skills outdated [--source ID] [--target DIR]"
+            "reins skills update <source> [--accept COMMIT] [--target DIR]" ]
         Options =
           [ "add <path>", "check the skill folder (name, description, no clash with a catalog or vendored skill, size in est. tokens with a warning above 2000), copy it to .agents/custom/skills/<skill>/, store the binding in .agents/custom/skills.yml, then apply; the skill's own files are never edited"
             "--all-roles", "add, bind: every role, also agents added later (stored as *)"
@@ -307,27 +307,27 @@ let commands: CommandHelp list =
             "--delete-source", "remove: also delete the source folder"
             "list [--json]", "every skill with layer (catalog | vendored | project), class, roles (- for user_command) and location (host, or the agent folders holding copies)"
             "outdated", "list the newest upstream tag of each vendored source (reads the tags, nothing is downloaded) and write .agents/vendored.status.json for verify"
-            "update <source>", "fetch the newest tag into a temp folder, print the diff of the listed files, change files, pin, commit and hashes only after you type yes, or with --accept <commit> when there is no terminal; then run agentic-tool update"
+            "update <source>", "fetch the newest tag into a temp folder, print the diff of the listed files, change files, pin, commit and hashes only after you type yes, or with --accept <commit> when there is no terminal; then run reins update"
             "--accept COMMIT", "update: the commit the printed diff names; a different commit changes nothing (there is no --yes)"
             targetOpt
             "exit codes", "0 done, 1 refused (no terminal and no flags, name collision, missing name or description, unknown role, wrong --accept, declined update)" ]
         Examples =
-          [ "Add your skill for two roles", "agentic-tool skills add ./my-skill --roles implement,test"
-            "Add it for every role, also agents added later", "agentic-tool skills add ./my-skill --all-roles"
-            "A host command (slash command), no roles", "agentic-tool skills add ./deploy-notes --class user_command"
-            "Narrow the binding", "agentic-tool skills bind my-skill --roles test"
-            "Unbind, keep the source", "agentic-tool skills remove my-skill"
-            "See what is installed where", "agentic-tool skills list"
-            "Check upstream for newer vendored skills", "agentic-tool skills outdated"
-            "Review and take a newer upstream version", "agentic-tool skills update mattpocock-skills"
-            "The same from a script (commit from the printed diff)", "agentic-tool skills update mattpocock-skills --accept <commit>" ] }
+          [ "Add your skill for two roles", "reins skills add ./my-skill --roles implement,test"
+            "Add it for every role, also agents added later", "reins skills add ./my-skill --all-roles"
+            "A host command (slash command), no roles", "reins skills add ./deploy-notes --class user_command"
+            "Narrow the binding", "reins skills bind my-skill --roles test"
+            "Unbind, keep the source", "reins skills remove my-skill"
+            "See what is installed where", "reins skills list"
+            "Check upstream for newer vendored skills", "reins skills outdated"
+            "Review and take a newer upstream version", "reins skills update mattpocock-skills"
+            "The same from a script (commit from the printed diff)", "reins skills update mattpocock-skills --accept <commit>" ] }
 
       { Name = "owner"
         Summary = "Feature owner: check the feature dossier (dossier.md) against the ids the tool reads from spec.md, tasks.md and memory (spec 017 FR-013, FR-014, FR-016, FR-024)."
         Usage =
-          [ "agentic-tool owner check [--feature DIR] [--target DIR] [--write-hashes]"
-            "agentic-tool owner accept-unknown <session> <id> --reason TEXT [--feature DIR] [--target DIR]"
-            "agentic-tool owner approve-reason <session> <gate> --reason TEXT [--target DIR]" ]
+          [ "reins owner check [--feature DIR] [--target DIR] [--write-hashes]"
+            "reins owner accept-unknown <session> <id> --reason TEXT [--feature DIR] [--target DIR]"
+            "reins owner approve-reason <session> <gate> --reason TEXT [--target DIR]" ]
         Options =
           [ "--feature DIR", "feature directory (default: feature_directory of .specify/feature.json in the target)"
             targetOpt
@@ -340,24 +340,24 @@ let commands: CommandHelp list =
             "approve-reason", "HUMAN-ONLY (the pre-bash hook blocks it while an agent-step session is in progress): the human's reason to approve a gate (spec, plan, tasks or final) although the latest owner assessment marks a scenario `not met` (FR-018, Q-R9). Writes _code_agent/<session>/review/owner/reasons/<gate>.json (bound to the assessment run it was given for) and one `decision` entry (origin human). The gate then accepts `approve`; without the reason, or after a newer assessment, `approve` is refused and `reject` is never affected. Exit 1 when the reason is empty, the gate has no assessment, the assessment has no `not met`, or the memory rules refuse the entry"
             "assessments", "each accepted owner run keeps its own file `_code_agent/<session>/review/owner/<gate>/<run key>.json`, never overwritten; the gate card and the gate read the latest by acceptance time (Q-R12)" ]
         Examples =
-          [ "Check the current feature", "agentic-tool owner check"
-            "Record the hashes once the dossier is complete", "agentic-tool owner check --write-hashes"
-            "Another feature", "agentic-tool owner check --feature specs/017-local-review"
-            "Accept an unknown the human will not answer", "agentic-tool owner accept-unknown s1 AS-2.1 --reason \"out of scope for this release\""
-            "Approve over a scenario the owner marked not met", "agentic-tool owner approve-reason s1 tasks --reason \"AS-2.1 is covered by the next release\"" ] }
+          [ "Check the current feature", "reins owner check"
+            "Record the hashes once the dossier is complete", "reins owner check --write-hashes"
+            "Another feature", "reins owner check --feature specs/017-local-review"
+            "Accept an unknown the human will not answer", "reins owner accept-unknown s1 AS-2.1 --reason \"out of scope for this release\""
+            "Approve over a scenario the owner marked not met", "reins owner approve-reason s1 tasks --reason \"AS-2.1 is covered by the next release\"" ] }
 
       { Name = "review"
         Summary = "Local review (spec 017): build the review package of a session, print the reviewer card, store and read findings, give the human the must-verify summary and record the verdict. The tool never starts a host session."
         Usage =
-          [ "agentic-tool review open <session> [--base REV] [--head REV] [--task T###] [--feature DIR] [--tests FILE]... [--minor-cap N] [--target DIR]"
-            "agentic-tool review findings list <session> [--round N] [--json] [--target DIR]"
-            "agentic-tool review findings show <session> <id> [--round N] [--target DIR]"
-            "agentic-tool review findings add <session> --at FILE:LINE --severity S --claim TEXT --evidence TEXT --suggest TEXT [--round N] [--target DIR]"
-            "agentic-tool review triage <session> <finding> accept | reject --reason TEXT | discuss --message TEXT [--author NAME] [--round N] [--target DIR]"
-            "agentic-tool review submit <session> [--round N] [--lane short|fast|full] [--target DIR]"
-            "agentic-tool review verdict <session> approved | changes_requested [--round N] [--target DIR]"
-            "agentic-tool review verdict <session> --arv [--timeout SECONDS] [--round N] [--target DIR]"
-            "agentic-tool review lessons import [--target DIR]" ]
+          [ "reins review open <session> [--base REV] [--head REV] [--task T###] [--feature DIR] [--tests FILE]... [--minor-cap N] [--target DIR]"
+            "reins review findings list <session> [--round N] [--json] [--target DIR]"
+            "reins review findings show <session> <id> [--round N] [--target DIR]"
+            "reins review findings add <session> --at FILE:LINE --severity S --claim TEXT --evidence TEXT --suggest TEXT [--round N] [--target DIR]"
+            "reins review triage <session> <finding> accept | reject --reason TEXT | discuss --message TEXT [--author NAME] [--round N] [--target DIR]"
+            "reins review submit <session> [--round N] [--lane short|fast|full] [--target DIR]"
+            "reins review verdict <session> approved | changes_requested [--round N] [--target DIR]"
+            "reins review verdict <session> --arv [--timeout SECONDS] [--round N] [--target DIR]"
+            "reins review lessons import [--target DIR]" ]
         Options =
           [ "open", "writes the package (package.md, diff.patch) and the round state under _code_agent/<session>/review/round-<n>/, then prints the reviewer card for the human to paste into a new, separate chat. Parts: the base..head diff, the task, the evidence block and the map slice of the implement handoff, test results; a part that does not exist is stated as absent. The implementer's summary and brief are never put in it"
             "--base, --head", "revisions of the diff (default: merge base with main or master, and HEAD)"
@@ -379,46 +379,46 @@ let commands: CommandHelp list =
             "isolation", "partial: the card names the package as the only input, but a separate chat can still read the repository (core/enforcement.yml)"
             "exit codes", "0 done, 1 refused or not found, 2 bad arguments, 3 review verdict --arv timed out" ]
         Examples =
-          [ "Build the package and get the card", "agentic-tool review open s-2026-12-16"
-            "Give the human the must-verify summary", "agentic-tool review submit s-2026-12-16"
-            "Record the verdict without arv", "agentic-tool review verdict s-2026-12-16 approved"
-            "Record the verdict from arv", "agentic-tool review verdict s-2026-12-16 --arv --timeout 600"
-            "Include test output", "agentic-tool review open s-2026-12-16 --tests build/test.log"
-            "Write a finding (the reviewer)", "agentic-tool review findings add s-2026-12-16 --at src/a.fs:12 --severity major --claim \"null is not handled\" --evidence \"line 12 dereferences x; the diff adds no check\" --suggest \"match on x\""
-            "List findings", "agentic-tool review findings list s-2026-12-16" ] }
+          [ "Build the package and get the card", "reins review open s-2026-12-16"
+            "Give the human the must-verify summary", "reins review submit s-2026-12-16"
+            "Record the verdict without arv", "reins review verdict s-2026-12-16 approved"
+            "Record the verdict from arv", "reins review verdict s-2026-12-16 --arv --timeout 600"
+            "Include test output", "reins review open s-2026-12-16 --tests build/test.log"
+            "Write a finding (the reviewer)", "reins review findings add s-2026-12-16 --at src/a.fs:12 --severity major --claim \"null is not handled\" --evidence \"line 12 dereferences x; the diff adds no check\" --suggest \"match on x\""
+            "List findings", "reins review findings list s-2026-12-16" ] }
 
       { Name = "prior-work"
         Summary = "Prior-work gate (spec 016 FR-019): the human's answer when the requirements handoff judges the request a duplicate of earlier work, or in conflict with it. Human-only."
-        Usage = [ "agentic-tool prior-work answer <session> stop | extend | proceed [--target DIR]" ]
+        Usage = [ "reins prior-work answer <session> stop | extend | proceed [--target DIR]" ]
         Options =
           [ "answer", "writes `_code_agent/<session>/prior-work/answer.json` (answer, source cli, the decision entry, the earlier work cited, time) and one `decision` entry (origin human, scope feature or project, with a `cites` field naming the earlier work). The `prior-work` gate of the lane (short, fast, full; spike and micro have none) reads that file: approve passes on `extend` or `proceed`; `stop`, or no answer, refuses approve (the human replies reject to end the lane). The gate's own attestation (the human's reply in the chat) is unchanged. A later answer replaces the file and adds another entry"
             "when the gate opens", "only when `outputs.prior_work[]` of the requirements handoff holds a `duplicate` or `conflicts` verdict (and `prior_work_stop` is true). Every hit shown in the brief needs one item {path, verdict: duplicate | extends | conflicts | unrelated, reason: one line}; `step done` refuses an omitted hit, a bad verdict, an empty reason, and a stopping handoff that wrote a spec.md. After the answer the requirements step runs again and writes the spec"
-            "candidates", "`agentic-tool runs <session> --report` shows, per prior-work check, the hits shown and the candidates each provider returned (full-text today; `semantic` is reported as not configured) and the tier of the requirements run (strong)"
+            "candidates", "`reins runs <session> --report` shows, per prior-work check, the hits shown and the candidates each provider returned (full-text today; `semantic` is reported as not configured) and the tier of the requirements run (strong)"
             "human-only", "the pre-bash hook blocks this command from an agent's Bash (core/enforcement.yml, row prior-work-answer-by-human)"
             targetOpt
             "exit codes", "0 recorded, 1 refused (nothing written), 2 bad arguments" ]
         Examples =
-          [ "Proceed anyway", "agentic-tool prior-work answer s-2026-12-17 proceed"
-            "Stop the lane", "agentic-tool prior-work answer s-2026-12-17 stop" ] }
+          [ "Proceed anyway", "reins prior-work answer s-2026-12-17 proceed"
+            "Stop the lane", "reins prior-work answer s-2026-12-17 stop" ] }
 
       { Name = "gates"
         Summary = "Gate learning, stage 1 (spec 018 FR-001..FR-005): read the decision records the tool writes for every human gate answer, on every lane."
-        Usage = [ "agentic-tool gates decisions [--gate ID|KIND] [--since DATE] [--json] [--target DIR]" ]
+        Usage = [ "reins gates decisions [--gate ID|KIND] [--since DATE] [--json] [--target DIR]" ]
         Options =
           [ "decisions", "lists the decision records, newest last, with counts per gate. `--gate` takes a gate id (`review-spec`) or a gate kind (`spec`, `plan`, `tasks`, `review`, `prior_work`, `final`, `other`); `--since` keeps records at or after a date (`2026-12-18` or an ISO time, UTC); `--json` prints counts and every record"
             "what is recorded", "one record file per human answer: the gate verdict at `step done` (the human's reply in the chat, source `chat`, or `step done --verdict`, source `cli`; the attestation status is kept), `prior-work answer`, and `owner approve-reason`. Each holds the gate id and kind, lane, run key, session, feature, task, references and SHA-256 hashes of what the human saw (never a copy), the recommendations of the owner, the reviewer and the prior-work check at that moment, the answer, the reason and the time"
             "where", "the git common directory of the project (`.git/agentic/gate-decisions/records/` of the main checkout), shared by every worktree and kept when a worktree is removed; never committed. A project that is not a git repository uses `.agents/gate-decisions/records/`. A record is created once and never edited; a corrected prior-work answer or reason is a new record naming the one it supersedes"
             "reason", "the reason passes the secret scan before it is written: a hit is replaced by `[redacted:<rule>]` (`reason_redacted` true), and a reason that still has a hit is dropped"
-            "report", "`agentic-tool runs <session> --report` adds a `## Gate decisions` section with the counts per gate of the session"
+            "report", "`reins runs <session> --report` adds a `## Gate decisions` section with the counts per gate of the session"
             targetOpt
             "exit codes", "0 listed, 2 bad arguments" ]
         Examples =
-          [ "Everything", "agentic-tool gates decisions"
-            "One gate kind since a date, as JSON", "agentic-tool gates decisions --gate final --since 2026-12-18 --json" ] }
+          [ "Everything", "reins gates decisions"
+            "One gate kind since a date, as JSON", "reins gates decisions --gate final --since 2026-12-18 --json" ] }
 
       { Name = "map"
         Summary = "The code map (spec 014 FR-057, FR-060, increment E1): a commit-stamped index of symbols, callers and dependents built by codebase-memory-mcp, from which `step next` cuts a slice for implement cards. The map is never committed and never loaded whole."
-        Usage = [ "agentic-tool map build [--target DIR]"; "agentic-tool map status [--target DIR]" ]
+        Usage = [ "reins map build [--target DIR]"; "reins map status [--target DIR]" ]
         Options =
           [ "build", "removes the old map and indexes the project again (a clean build; it takes seconds on a project of this size), then writes the stamp: the commit (HEAD of this checkout or worktree), the provider version, the time. The map is stored in the per-user state (`<state>/runs/maps/<hash of the project path>/`), one per worktree, never in the project; `code_intel.map.path` may name another folder, which must be empty or hold an earlier map"
             "status", "prints the provider and its version, the store, the map commit, HEAD and `stale` when they differ (or the provider version is not the pinned one). Exit 0 in every case"
@@ -427,24 +427,24 @@ let commands: CommandHelp list =
             targetOpt
             "exit codes", "0 done or nothing to do, 1 the build failed, 2 bad arguments" ]
         Examples =
-          [ "Build the map", "agentic-tool map build"
-            "Is it stale?", "agentic-tool map status" ] }
+          [ "Build the map", "reins map build"
+            "Is it stale?", "reins map status" ] }
 
       { Name = "memory"
         Summary = "Session memory: entries (add, list, show, edit, delete, reindex), review of proposals, and import from existing chats (dry run, extraction card, collect)."
         Usage =
-          [ "agentic-tool memory add --type T --body TEXT [--scope S] [--scope-ref R] [--state S] [--origin O] [--author A] [--supersedes ID] [--session X] [--run X] [--commit X] [--target DIR]"
-            "agentic-tool memory add --session-handoff --session ID [--file PATH] [--commit SHA] [--cap N] [--target DIR]"
-            "agentic-tool memory list [--scope S] [--type T] [--state S] [--target DIR]"
-            "agentic-tool memory show <id> [--target DIR]"
-            "agentic-tool memory delete <id> [--force] [--target DIR]"
-            "agentic-tool memory edit <id> [--body TEXT] [--type T] [--scope S] [--scope-ref R] [--state S] [...]"
-            "agentic-tool memory reindex [--target DIR]"
-            "agentic-tool memory proposals [--target DIR]"
-            "agentic-tool memory accept|reject <id>... | --all [--target DIR]"
-            "agentic-tool memory import --dry-run [--host claude|copilot] [--target DIR]"
-            "agentic-tool memory import [--host claude|copilot] [--limit N] [--target DIR]"
-            "agentic-tool memory import --collect BATCH [--file PATH] [--target DIR]" ]
+          [ "reins memory add --type T --body TEXT [--scope S] [--scope-ref R] [--state S] [--origin O] [--author A] [--supersedes ID] [--session X] [--run X] [--commit X] [--target DIR]"
+            "reins memory add --session-handoff --session ID [--file PATH] [--commit SHA] [--cap N] [--target DIR]"
+            "reins memory list [--scope S] [--type T] [--state S] [--target DIR]"
+            "reins memory show <id> [--target DIR]"
+            "reins memory delete <id> [--force] [--target DIR]"
+            "reins memory edit <id> [--body TEXT] [--type T] [--scope S] [--scope-ref R] [--state S] [...]"
+            "reins memory reindex [--target DIR]"
+            "reins memory proposals [--target DIR]"
+            "reins memory accept|reject <id>... | --all [--target DIR]"
+            "reins memory import --dry-run [--host claude|copilot] [--target DIR]"
+            "reins memory import [--host claude|copilot] [--limit N] [--target DIR]"
+            "reins memory import --collect BATCH [--file PATH] [--target DIR]" ]
         Options =
           [ "entries", "one file per entry in .agents/memory/entries/<id>.md (front matter + body); the tool keeps .agents/memory git-ignored. type: decision | fact | dead_end | preference | open_question; scope: project | feature | session (feature and session need --scope-ref); state: accepted | proposed | rejected; origin: handoff | human | chat_import"
             "secrets", "an add or edit whose fields or body match a secret rule is refused; the rule id is named, the text is never shown"
@@ -466,12 +466,12 @@ let commands: CommandHelp list =
             "match", "a transcript belongs to the project when its recorded cwd (Claude also a relocated path) or git root is the project or inside it (worktrees count); others are skipped and counted"
             "exit codes", "0 listed, 1 bad arguments, unknown --host, or no --dry-run" ]
         Examples =
-          [ "What would be imported", "agentic-tool memory import --dry-run"
-            "Only Copilot chats of another project", "agentic-tool memory import --dry-run --host copilot --target ~/src/shop-api" ] }
+          [ "What would be imported", "reins memory import --dry-run"
+            "Only Copilot chats of another project", "reins memory import --dry-run --host copilot --target ~/src/shop-api" ] }
 
       { Name = "recall"
         Summary = "Full-text recall over the memory entries and the documents (spec, plan, tasks, glossary, ADR) of this project (spec 016); no model is called."
-        Usage = [ "agentic-tool recall <query> | --before-ask <question> [--question-id KEY] [--source S] [--scope project|feature|session] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]" ]
+        Usage = [ "reins recall <query> | --before-ask <question> [--question-id KEY] [--source S] [--scope project|feature|session] [--type T] [--limit N] [--all] [--feature REF] [--session REF] [--all-scopes] [--target DIR]" ]
         Options =
           [ "--source S", "only hits of that source: spec | plan | tasks | glossary | adr | run_handoff | session_handoff | entry (the two handoff sources are defined but not indexed yet)"
             "--scope, --type", "only entries of that scope or type (type: decision | fact | dead_end | preference | open_question); a document has neither, so these drop document hits"
@@ -489,27 +489,27 @@ let commands: CommandHelp list =
             targetOpt
             "output", "per hit, first line starts with [source]. Entry: [entry] id, type, scope, state, provenance, body. Document: [spec] path § heading, then the first words of the section"
             "index", "derived under .agents/memory/index; rebuilt on its own when missing or older than the entries" ]
-        Examples = [ "Before asking the human", "agentic-tool recall \"which database\" --type decision" ] }
+        Examples = [ "Before asking the human", "reins recall \"which database\" --type decision" ] }
 
       { Name = "toon"
         Summary = "Encode JSON as TOON (compact, token-efficient) for agent context."
-        Usage = [ "agentic-tool toon encode [--file PATH | --stdin] [--stats]" ]
+        Usage = [ "reins toon encode [--file PATH | --stdin] [--stats]" ]
         Options = [ "--file PATH | --stdin", "input JSON"; "--stats", "print size savings" ]
         Examples =
-          [ "Encode a file", "agentic-tool toon encode --file pipeline.manifest.json"
-            "Pipe and show savings", "az boards query --wiql \"...\" -o json | agentic-tool toon encode --stdin --stats" ] }
+          [ "Encode a file", "reins toon encode --file pipeline.manifest.json"
+            "Pipe and show savings", "az boards query --wiql \"...\" -o json | reins toon encode --stdin --stats" ] }
 
       { Name = "version"
         Summary = "Print the catalog version of the installed tool."
-        Usage = [ "agentic-tool version" ]
+        Usage = [ "reins version" ]
         Options = []
-        Examples = [ "Compare with the repo's catalog_version", "agentic-tool version" ] } ]
+        Examples = [ "Compare with the repo's catalog_version", "reins version" ] } ]
 
 let tryFind (name: string) =
     commands |> List.tryFind (fun c -> c.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
 
 let printCommand (c: CommandHelp) =
-    printfn "agentic-tool %s — %s" c.Name c.Summary
+    printfn "reins %s — %s" c.Name c.Summary
     printfn ""
     printfn "Usage:"
     for u in c.Usage do printfn "  %s" u
@@ -527,42 +527,42 @@ let printCommand (c: CommandHelp) =
         printfn "  %s" cmd
         printfn ""
 
-/// End-to-end recipes (`agentic-tool examples`).
+/// End-to-end recipes (`reins examples`).
 let printScenarios () =
     let scenario (title: string) (lines: string list) =
         printfn "== %s" title
         for l in lines do printfn "  %s" l
         printfn ""
-    printfn "agentic-tool examples — common workflows"
+    printfn "reins examples — common workflows"
     printfn ""
     scenario
         "New repo, Cursor + Claude Code"
         [ "cd ~/src/shop-api"
-          "agentic-tool install --host cursor,claude"
+          "reins install --host cursor,claude"
           "# in the IDE agent:  /pipeline-adapt mode=init"
-          "agentic-tool verify" ]
+          "reins verify" ]
     scenario
         "Adapt without the agent (scripted)"
-        [ "agentic-tool recommend --list"
-          "agentic-tool recommend --packs dotnet-minimal,postgres-ef --hosts cursor,claude --confidence high"
-          "agentic-tool update" ]
+        [ "reins recommend --list"
+          "reins recommend --packs dotnet-minimal,postgres-ef --hosts cursor,claude --confidence high"
+          "reins update" ]
     scenario
         "Tool upgraded — refresh a repo, keep all settings"
         [ "cd ~/src/ai-dev-pipeline && pwsh ./scripts/install-local.ps1"
-          "cd ~/src/shop-api && agentic-tool update"
+          "cd ~/src/shop-api && reins update"
           "ls .agents/.backup/   # snapshots of manifest + IDE/MCP settings" ]
     scenario
         "Add an IDE later"
-        [ "agentic-tool update --host cursor,claude,windsurf" ]
+        [ "reins update --host cursor,claude,windsurf" ]
     scenario
         "Change code search backend"
-        [ "agentic-tool update --code-search codesearch      # or: serena | mcp-codebase-search | none" ]
+        [ "reins update --code-search codesearch      # or: serena | mcp-codebase-search | none" ]
     scenario
         "Stack changed (new pack)"
         [ "# in the IDE agent:  /pipeline-adapt mode=update packs=dotnet-minimal,helm-k8s" ]
     scenario
         "Many repos at once"
-        [ "agentic-tool dashboard --smoke"
-          "for d in ~/src/*/; do [ -f \"$d/pipeline.manifest.json\" ] && agentic-tool update --target \"$d\"; done" ]
-    printfn "Per-command options and examples: agentic-tool help <command>   (or: agentic-tool <command> --help)"
+        [ "reins dashboard --smoke"
+          "for d in ~/src/*/; do [ -f \"$d/pipeline.manifest.json\" ] && reins update --target \"$d\"; done" ]
+    printfn "Per-command options and examples: reins help <command>   (or: reins <command> --help)"
     printfn "Docs: docs/reference/cli.md"

@@ -40,8 +40,8 @@ Example: `feature/33-speckit-branch-format`
 5. Do **not** rename Spec Kit feature directories to match the git branch.
 6. Do **not** auto-rename remotes that use a different scheme — report and ask the human.
 
-This skill is **always-on** (every lane in `agentic-tool lanes`) after
-`agentic-tool apply`. When the Spec Kit **branch-format** preset is installed, using
+This skill is **always-on** (every lane in `reins lanes`) after
+`reins apply`. When the Spec Kit **branch-format** preset is installed, using
 this skill for feature git branches is **mandatory**.
 
 ## Invoke

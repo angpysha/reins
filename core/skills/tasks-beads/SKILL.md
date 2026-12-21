@@ -33,7 +33,7 @@ projection**. Never use legacy **`bd`**.
 # Catalog / pipeline home
 $ASSERT = 'core/skills/tasks-beads/scripts/Assert-BeadsReady.ps1'
 
-# After agentic-tool apply
+# After reins apply
 # $ASSERT = '.agents/skills/tasks-beads/scripts/Assert-BeadsReady.ps1'
 # $ASSERT = '.agents/skills/tasks-beads/scripts/Assert-BeadsReady.ps1'
 

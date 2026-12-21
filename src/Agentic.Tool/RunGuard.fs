@@ -577,10 +577,10 @@ let decidePrompt (targets: OpenTarget list) (chat: string option) (now: DateTime
     let pendingOf (t: OpenTarget) = t.Pending |> Option.filter (fun a -> a.Verdict <> "")
     let lineFor (t: OpenTarget) =
         match records |> List.tryFind (fun (r, _) -> same r t), withdrawals |> List.tryFind (fun (w, _) -> same w t), pendingOf t with
-        | Some(_, v), _, _ -> $"agentic-tool: recorded your answer: {v} for {label t}"
-        | None, Some(_, v), _ -> $"agentic-tool: open gate: {label t} — your earlier answer ({v}) was withdrawn; {replyJust t.Open.Options}"
-        | None, None, Some a -> $"agentic-tool: recorded your answer: {a.Verdict} for {label t}"
-        | None, None, None -> $"agentic-tool: open gate: {label t} — nothing recorded from this message; {replyJust t.Open.Options}"
+        | Some(_, v), _, _ -> $"reins: recorded your answer: {v} for {label t}"
+        | None, Some(_, v), _ -> $"reins: open gate: {label t} — your earlier answer ({v}) was withdrawn; {replyJust t.Open.Options}"
+        | None, None, Some a -> $"reins: recorded your answer: {a.Verdict} for {label t}"
+        | None, None, None -> $"reins: open gate: {label t} — nothing recorded from this message; {replyJust t.Open.Options}"
     let touched (t: OpenTarget) =
         records |> List.exists (fun (r, _) -> same r t) || withdrawals |> List.exists (fun (w, _) -> same w t) || (pendingOf t).IsSome
     let shown, older = eligible |> List.partition (fun t -> isRecent t || touched t)
@@ -591,15 +591,15 @@ let decidePrompt (targets: OpenTarget list) (chat: string option) (now: DateTime
         [ for t in shown do yield lineFor t
           if not older.IsEmpty then
               let xs = older |> List.map (fun t -> $"{t.Open.Gate} (session {t.Session}, {ageText (issued t) now})")
-              yield $"""agentic-tool: older open gates, answered only by name (e.g. {example older.Head}): {String.Join(", ", xs)}"""
+              yield $"""reins: older open gates, answered only by name (e.g. {example older.Head}): {String.Join(", ", xs)}"""
           if ambiguous then
               let (t, _, _) = candidates.Head
-              yield $"agentic-tool: several gates opened in the last 24 hours; nothing was recorded. Name the session or the gate, e.g. {example t}"
+              yield $"reins: several gates opened in the last 24 hours; nothing was recorded. Name the session or the gate, e.g. {example t}"
           elif onlyOld then
               let (t, _, _) = matches.Head
-              yield $"agentic-tool: no gate card from the last 24 hours; nothing was recorded. Name the session or the gate, e.g. {example t}"
+              yield $"reins: no gate card from the last 24 hours; nothing was recorded. Name the session or the gate, e.g. {example t}"
           for t in elsewhere do
-              yield $"agentic-tool: gate {t.Open.Gate} (session {t.Session}) waits for an answer in the chat that runs that session; nothing recorded from this message" ]
+              yield $"reins: gate {t.Open.Gate} (session {t.Session}) waits for an answer in the chat that runs that session; nothing recorded from this message" ]
     { Records = records; Withdrawals = withdrawals; Lines = lines }
 
 /// The latest answer (or withdrawal) of a run's gate after its card was issued, from the chat the card is bound to
@@ -720,7 +720,7 @@ let legacyAllowed (marker: ProjectMarker option) (runId: string) (createdAt: str
         listed && before
 
 // ---------------------------------------------------------------------------
-// P3 (X5): the chat that drives a pipeline session. The pre-bash hook sees `agentic-tool step next <session>` in a
+// P3 (X5): the chat that drives a pipeline session. The pre-bash hook sees `reins step next <session>` in a
 // Bash call with the chat's `session_id` and writes `<state>/runs/<project-id>/<session>/chat.json`; the `step next`
 // that runs right after binds the gate card it issues to that chat. A binding older than `chatBindingSeconds` (the
 // orchestrator ran `step next` some other way) binds nothing.

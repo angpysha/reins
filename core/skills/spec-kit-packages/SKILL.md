@@ -17,14 +17,14 @@ This skill curates **install / update / catalog** commands only — not the full
 Pipeline package list: `speckit-tools/packages.yml` — used packages with
 `source: local | community | enterprise`.
 
-## Pipeline runner (`agentic-tool`)
+## Pipeline runner (`reins`)
 
 Prefer the catalog driver (merge-only; never prunes unlisted workspace packages):
 
 ```bash
-agentic-tool speckit-packages list [--target DIR] [--file PATH]
-agentic-tool speckit-packages install [--target DIR] [--file PATH] [--id ID]
-agentic-tool speckit-packages update [--target DIR] [--file PATH] [--id ID]
+reins speckit-packages list [--target DIR] [--file PATH]
+reins speckit-packages install [--target DIR] [--file PATH] [--id ID]
+reins speckit-packages update [--target DIR] [--file PATH] [--id ID]
 ```
 
 Default `--file` is `{AI_PIPELINE_HOME}/speckit-tools/packages.yml`.
@@ -103,12 +103,12 @@ specify workflow catalog remove <index>
 ```
 
 Pipeline lane packages live under `core/workflows/pipeline-*` and are also registered on
-`agentic-tool apply`.
+`reins apply`.
 
 ## Agent rules
 
 1. Prefer the pipeline **package list** `speckit-tools/packages.yml` when installing “used tools”.
-2. Never invent a parallel installer — always call `specify` (via `agentic-tool` when available).
+2. Never invent a parallel installer — always call `specify` (via `reins` when available).
 3. Local entries → `--dev` + path. Community → id from search/catalog. Enterprise → ensure
    catalog registered (`catalog add` / env) then install by id.
 4. **Merge only**: install/update listed packages; **do not** remove Spec Kit packages that are

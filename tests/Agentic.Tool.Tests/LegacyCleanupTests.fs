@@ -170,7 +170,7 @@ let ``legacy cleanup removes tool-made leftovers, moves edited run_only copies a
         Assert.False(exists ".agents/skills/ro") // tool-made run_only leftover
         Assert.False(exists ".agents/skills/rox") // moved, not deleted
         Assert.Equal("rox EDITED by me\n", File.ReadAllText(Path.Combine(proj, ".agents", "custom", "migrated", "rox", "SKILL.md")))
-        Assert.Contains(err, fun l -> l.Contains(".agents/skills/rox -> .agents/custom/migrated/rox/") && l.Contains("agentic-tool skills add") && l.Contains("name:"))
+        Assert.Contains(err, fun l -> l.Contains(".agents/skills/rox -> .agents/custom/migrated/rox/") && l.Contains("reins skills add") && l.Contains("name:"))
         Assert.True(exists ".agents/skills/uc") // wanted: apply refreshes it
         Assert.True(exists ".agents/skills/mine") // not a catalog name
         Assert.False(exists ".claude/skills/uc") // synced host: sync links it again
@@ -364,12 +364,12 @@ let ``D17 enforce puts the user's bytes back when only the formatting changed`` 
 let ``D4 a failed shell step shows its own FAIL line`` () =
     let state =
         Text.Json.Nodes.JsonNode.Parse(
-            """{"run_id":"r1","status":"failed","error":"Shell command exited with code 1.","step_results":{"specify-ready":{"type":"shell","status":"failed","error":"Shell command exited with code 1.","output":{"exit_code":1,"stdout":"ERROR unknown command: tools\nFAIL the agentic-tool binary on PATH has no 'tools' command\n","stderr":""}}}}"""
+            """{"run_id":"r1","status":"failed","error":"Shell command exited with code 1.","step_results":{"specify-ready":{"type":"shell","status":"failed","error":"Shell command exited with code 1.","output":{"exit_code":1,"stdout":"ERROR unknown command: tools\nFAIL the reins binary on PATH has no 'tools' command\n","stderr":""}}}}"""
         )
     let e = Steps.parseEngineState (state :?> Text.Json.Nodes.JsonObject)
     let text = Steps.failureText e
     Assert.Contains("Shell command exited with code 1.", text)
-    Assert.Contains("step 'specify-ready': FAIL the agentic-tool binary on PATH has no 'tools' command", text)
+    Assert.Contains("step 'specify-ready': FAIL the reins binary on PATH has no 'tools' command", text)
     Assert.Contains(text, Steps.nextLine "s1" (Steps.EngineFailed(None, text)))
 
 [<Fact>]
@@ -402,7 +402,7 @@ let ``D7 step done needs the index when the lock places modules`` () =
     match Steps.missingIndexRefusal "developer" [ item Placement.kindModule ] false with
     | Some msg ->
         Assert.Contains(".agents/agents/developer/modules/INDEX.md", msg)
-        Assert.Contains("agentic-tool update", msg)
+        Assert.Contains("reins update", msg)
     | None -> failwith "expected a refusal"
     Assert.True((Steps.missingIndexRefusal "developer" [ item Placement.kindModule ] true).IsNone)
     Assert.True((Steps.missingIndexRefusal "developer" [ item Placement.kindSkill ] false).IsNone)
@@ -414,7 +414,7 @@ let ``D9 apply then sync; a failed sync names the command`` () =
     Assert.Equal(0, SkillsCli.applyThenSync (fun () -> 0) (fun () -> synced.Value <- synced.Value + 1; 0) err.Add "/p")
     Assert.Equal(1, synced.Value)
     Assert.Equal(1, SkillsCli.applyThenSync (fun () -> 0) (fun () -> 1) err.Add "/p")
-    Assert.Contains(err, fun l -> l.Contains("agentic-tool sync --target"))
+    Assert.Contains(err, fun l -> l.Contains("reins sync --target"))
     Assert.Equal(2, SkillsCli.applyThenSync (fun () -> 2) (fun () -> failwith "no sync after a failed apply") err.Add "/p")
 
 [<Fact>]
@@ -444,7 +444,7 @@ let ``D8 and D12 project skill findings`` () =
         Assert.Contains("applies_to", uc.Message)
         let gone = found |> List.find (fun f -> f.Message.Contains("'gone'"))
         Assert.Equal(Verify.Warn, gone.Severity)
-        Assert.Contains("agentic-tool skills remove gone", gone.Message)
+        Assert.Contains("reins skills remove gone", gone.Message)
         Assert.True(SkillMeta.hasAppliesTo (Path.Combine(src, "uc", "SKILL.md"))))
 
 [<Fact>]
@@ -454,7 +454,7 @@ let ``D11 a catalog skill of a pack that is not enabled is not called hand-dropp
         let f = Assert.Single(Verify.hostDirFindingsWith (fun n -> n = "xcode-build") [] proj)
         Assert.Equal(Verify.Warn, f.Severity)
         Assert.DoesNotContain("hand-dropped", f.Message)
-        Assert.Contains("agentic-tool update", f.Message))
+        Assert.Contains("reins update", f.Message))
 
 [<Fact>]
 let ``D5 module and skill copies in shared folders are flagged`` () =

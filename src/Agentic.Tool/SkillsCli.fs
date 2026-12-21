@@ -1,6 +1,6 @@
 module Agentic.Tool.SkillsCli
 
-// `agentic-tool skills ...` (spec 014 increment C, T085 to T088; FR-078, FR-103 to FR-106; decisions Q-C7, Q-C12,
+// `reins skills ...` (spec 014 increment C, T085 to T088; FR-078, FR-103 to FR-106; decisions Q-C7, Q-C12,
 // Q-C14, Q-C15).
 //
 // User skills live in one project-layer folder, `.agents/custom/skills/<skill>/`; the binding (class and roles)
@@ -39,7 +39,7 @@ let projectSkillsDir (target: string) = Path.Combine(target, ".agents", "custom"
 let hostSkillsDir (target: string) = Path.Combine(target, ".agents", "skills")
 
 let private usageAdd =
-    "usage: agentic-tool skills add <path> [--all-roles | --roles a,b] [--class run_only|user_command]"
+    "usage: reins skills add <path> [--all-roles | --roles a,b] [--class run_only|user_command]"
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -151,7 +151,7 @@ let private entryRegex (name: string) =
     Regex("^\\s*-\\s*\\{\\s*name:\\s*[\"']?" + Regex.Escape name + "[\"']?\\s*[,}]")
 
 let private skillsFileHeader =
-    "# Project skills: bindings only (the skill folders are yours). Managed by agentic-tool skills add|bind|remove.\nversion: 1\nskills:\n"
+    "# Project skills: bindings only (the skill folders are yours). Managed by reins skills add|bind|remove.\nversion: 1\nskills:\n"
 
 let private writeText (path: string) (text: string) =
     PathSafety.SafeDir.CreateDirectory(Path.GetDirectoryName path |> Option.ofObj |> Option.defaultValue ".") |> ignore
@@ -252,7 +252,7 @@ let add (ctx: Ctx) (args: string list) : int =
         let entries = loadEntries ctx
         match entries |> List.tryFind (fun e -> e.Name = name) with
         | Some e when e.Layer = "project" ->
-            refuse [ $"a project skill named '{name}' already exists; change it with: agentic-tool skills bind {name} ..., or remove it first" ]
+            refuse [ $"a project skill named '{name}' already exists; change it with: reins skills bind {name} ..., or remove it first" ]
         | Some e -> refuse [ $"name collision: '{name}' is a {e.Layer} skill; rename your skill (no silent override)" ]
         | None -> ()
         let catalogDirs =
@@ -323,8 +323,8 @@ let private projectEntryOrRefuse (ctx: Ctx) (name: string) : SkillEntry =
     | None ->
         match entries |> List.tryFind (fun e -> e.Name = name) with
         | Some e ->
-            refuse [ $"'{name}' is a {e.Layer} skill: its class and roles come from the catalog; only project skills (agentic-tool skills add) can be changed here" ]
-        | None -> refuse [ $"unknown skill '{name}' (see: agentic-tool skills list)" ]
+            refuse [ $"'{name}' is a {e.Layer} skill: its class and roles come from the catalog; only project skills (reins skills add) can be changed here" ]
+        | None -> refuse [ $"unknown skill '{name}' (see: reins skills list)" ]
 
 /// `skills bind <skill> --roles a,b | --all-roles`: rewrite the binding, then apply.
 let bind (ctx: Ctx) (args: string list) : int =
@@ -332,11 +332,11 @@ let bind (ctx: Ctx) (args: string list) : int =
         let pos, vals, bools =
             match parseArgs [ "--roles" ] [ "--all-roles" ] args with
             | Ok x -> x
-            | Error e -> refuse [ e; "usage: agentic-tool skills bind <skill> --roles a,b | --all-roles" ]
+            | Error e -> refuse [ e; "usage: reins skills bind <skill> --roles a,b | --all-roles" ]
         let name =
             match pos with
             | [ n ] -> n
-            | _ -> refuse [ "usage: agentic-tool skills bind <skill> --roles a,b | --all-roles" ]
+            | _ -> refuse [ "usage: reins skills bind <skill> --roles a,b | --all-roles" ]
         let e = projectEntryOrRefuse ctx name
         if e.Class = classUserCommand then
             refuse [ $"'{name}' is a user_command skill: it takes no role binding (it lives in the host skill directory)" ]
@@ -369,11 +369,11 @@ let remove (ctx: Ctx) (args: string list) : int =
         let pos, _, bools =
             match parseArgs [] [ "--delete-source" ] args with
             | Ok x -> x
-            | Error e -> refuse [ e; "usage: agentic-tool skills remove <skill> [--delete-source]" ]
+            | Error e -> refuse [ e; "usage: reins skills remove <skill> [--delete-source]" ]
         let name =
             match pos with
             | [ n ] -> n
-            | _ -> refuse [ "usage: agentic-tool skills remove <skill> [--delete-source]" ]
+            | _ -> refuse [ "usage: reins skills remove <skill> [--delete-source]" ]
         let e = projectEntryOrRefuse ctx name
         let source = Path.Combine(projectSkillsDir ctx.Target, name)
         if not (editEntry ctx.Target name None) then
@@ -445,7 +445,7 @@ let list (ctx: Ctx) (args: string list) : int =
         ctx.Err e
         1
     | Ok(extra, _, _) when not extra.IsEmpty ->
-        ctx.Err "usage: agentic-tool skills list [--json]"
+        ctx.Err "usage: reins skills list [--json]"
         1
     | Ok(_, _, bools) ->
         let rs = rows ctx
@@ -474,13 +474,13 @@ let list (ctx: Ctx) (args: string list) : int =
 // ---------------------------------------------------------------------------
 
 let private usage =
-    [ "usage: agentic-tool skills <add|bind|remove|list|outdated|update> ..."
+    [ "usage: reins skills <add|bind|remove|list|outdated|update> ..."
       usageAdd
-      "       agentic-tool skills bind <skill> --roles a,b | --all-roles"
-      "       agentic-tool skills remove <skill> [--delete-source]"
-      "       agentic-tool skills list [--json]"
-      "       agentic-tool skills outdated [--source ID]"
-      "       agentic-tool skills update <source> [--accept <commit>]" ]
+      "       reins skills bind <skill> --roles a,b | --all-roles"
+      "       reins skills remove <skill> [--delete-source]"
+      "       reins skills list [--json]"
+      "       reins skills outdated [--source ID]"
+      "       reins skills update <source> [--accept <commit>]" ]
 
 /// Dispatch `skills <verb> ...`. `--target DIR` is taken out first; default is the current directory.
 let runWith
@@ -520,7 +520,7 @@ let runWith
         | "outdated" :: a ->
             match parseArgs [ "--source" ] [] a with
             | Ok([], vals, _) -> Vendored.outdated catalog target (Map.tryFind "--source" vals) now out err
-            | Ok _ -> err "usage: agentic-tool skills outdated [--source ID]"; 1
+            | Ok _ -> err "usage: reins skills outdated [--source ID]"; 1
             | Error e -> err e; 1
         | "update" :: a ->
             if List.contains "--yes" a then
@@ -529,7 +529,7 @@ let runWith
             else
                 match parseArgs [ "--accept" ] [] a with
                 | Ok([ id ], vals, _) -> Vendored.update catalog target id (Map.tryFind "--accept" vals) term now out err
-                | Ok _ -> err "usage: agentic-tool skills update <source> [--accept <commit>]"; 1
+                | Ok _ -> err "usage: reins skills update <source> [--accept <commit>]"; 1
                 | Error e -> err e; 1
         | _ ->
             for l in usage do err l
@@ -543,11 +543,11 @@ let applyThenSync (apply: unit -> int) (sync: unit -> int) (err: string -> unit)
         match sync () with
         | 0 -> 0
         | _ ->
-            err $"WARN the host sync after apply failed; the host skill directories are not updated yet; run: agentic-tool sync --target {quote target}"
+            err $"WARN the host sync after apply failed; the host skill directories are not updated yet; run: reins sync --target {quote target}"
             1
     | code -> code
 
-/// The real console entry (Program.fs). `sync target` runs the host sync (`agentic-tool sync`) after apply (D9).
+/// The real console entry (Program.fs). `sync target` runs the host sync (`reins sync`) after apply (D9).
 let runCli (sync: string -> int) (args: string list) : int =
     let applyFor (target: string) (catalog: string) =
         applyThenSync

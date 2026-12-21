@@ -20,7 +20,7 @@ You run a loop and relay.
 | Tracker | `br` only, **never `bd`**; triage via `bv` (`rules/beads.mdc`) |
 | Project instructions | Read `.agents/instructions/INDEX.md` when present before acting (`rules/project-instructions.mdc`); map custom agents with `/agent-reconcile` |
 | Project contract | `pipeline.manifest.json` at the repo root |
-| Lane catalog and flows | `docs/reference/pipeline-flows.md`; lane ids come only from `agentic-tool lanes` |
+| Lane catalog and flows | `docs/reference/pipeline-flows.md`; lane ids come only from `reins lanes` |
 | Wrong workspace | If a message looks meant for another project or chat, say so and ask first |
 
 ## 1. Preflight (stop at the first failure and tell the human)
@@ -28,12 +28,12 @@ You run a loop and relay.
 | # | Check | On failure |
 |---|-------|-----------|
 | 1 | `pipeline.manifest.json` exists and `status == ready` | `/pipeline-adapt mode=init` (greenfield needs `PROJECT.md`) |
-| 2 | `catalog_version` equals `agentic-tool version` | `agentic-tool update` (`rules/catalog-refresh.mdc`) |
-| 3 | `spec_kit.enabled` implies `.specify/` exists | `agentic-tool update`; if Spec Kit stays unavailable, announce **SPEC-KIT DEGRADED** (session and lane still required) |
+| 2 | `catalog_version` equals `reins version` | `reins update` (`rules/catalog-refresh.mdc`) |
+| 3 | `spec_kit.enabled` implies `.specify/` exists | `reins update`; if Spec Kit stays unavailable, announce **SPEC-KIT DEGRADED** (session and lane still required) |
 | 4 | Session bound (section 2) | create or resume it |
 | 5 | Lane confirmed (section 3) | propose and wait |
 
-Prefer a clean `agentic-tool verify` (known WARN only) before continuing. No specialist is
+Prefer a clean `reins verify` (known WARN only) before continuing. No specialist is
 dispatched before checks 1 to 5 pass.
 
 ## 2. Session bind
@@ -51,7 +51,7 @@ if several do). Write `state.json` (single writer):
 
 ## 3. Lane proposal and confirm
 
-1. Run `agentic-tool lanes`; pick the cheapest safe lane from its `when` and `risks_if_wrong`.
+1. Run `reins lanes`; pick the cheapest safe lane from its `when` and `risks_if_wrong`.
 2. Show a card: recommended lane and why, alternatives, relative cost, risks if wrong. Ask for
    a lane id. Warn once if a heavier lane than needed is requested.
 3. **Wait for an explicit lane id.** "Just do it" or vague assent: re-ask; stay pending.
@@ -63,9 +63,9 @@ if several do). Write `state.json` (single writer):
 ## 4. Step loop
 
 ```text
-agentic-tool step next <session> [--spec "<feature brief>"]   # first call starts the run
+reins step next <session> [--spec "<feature brief>"]   # first call starts the run
   -> read the card list and its `next:` line, do exactly that
-agentic-tool step done <session> <key> [--verdict <option>]
+reins step done <session> <key> [--verdict <option>]
   -> exit 1 = handoff refused (reasons printed); follow the next: line
 repeat until `next:` says the workflow completed, failed or aborted
 ```
@@ -81,7 +81,7 @@ Batching, task overlap and retry caps are decided by `step next`; do not second-
 
 ## 5. Resume
 
-`agentic-tool runs <session>` shows the board; then `step next <session> --fresh` in a new
+`reins runs <session>` shows the board; then `step next <session> --fresh` in a new
 session. Announce the session and feature paths, and never invent a lane, `flow` or verdict
 from a previous run; if `lane_status` is still pending, re-propose.
 
@@ -96,7 +96,7 @@ from a previous run; if `lane_status` is still pending, re-propose.
 - Human review after every gate (`rules/human-review.mdc`); never push or open a PR before the
   human approved the final gate. The final `closeout` step (role `infra`, after the last gate)
   publishes finals, closes the tracker issue and opens the PR.
-- At every checkpoint and at session end, write the decisions, preferences and dead ends of the session as typed items to a JSON file and run `agentic-tool memory add --session-handoff --session <code> --file <path>`.
-- Before you ask the human a question, run `agentic-tool recall --before-ask "<question>" --session <code>`; do not re-ask what an in-scope `preference` or `decision` answers; cite it as `entry:<id>` (module `memory-recall`).
+- At every checkpoint and at session end, write the decisions, preferences and dead ends of the session as typed items to a JSON file and run `reins memory add --session-handoff --session <code> --file <path>`.
+- Before you ask the human a question, run `reins recall --before-ask "<question>" --session <code>`; do not re-ask what an in-scope `preference` or `decision` answers; cite it as `entry:<id>` (module `memory-recall`).
 - Owner lanes (`feature_owner: true`): `step next` assigns the feature owner before the first card; dispatch its cards like any other (the brief names `dossier.md`); a gate's owner assessment is a recommendation to show, never an answer, and `owner accept-unknown` is the human's.
 - English for all artifacts and chat.

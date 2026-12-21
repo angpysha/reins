@@ -1,5 +1,5 @@
 # Tool requirements (spec 014 FR-066, FR-067, FR-074). Data only: no tool is hard-coded in source.
-# Consumed by `agentic-tool tools check` and `verify`. Packs and the project may override
+# Consumed by `reins tools check` and `verify`. Packs and the project may override
 # a tool by repeating its `id` in `packs/<p>/tools.yml` or `.agents/tools.yml` (project > pack > core).
 #
 # Per tool:
@@ -192,7 +192,7 @@ tools:
       macos-arm64: "npm install -g @teknologika/mcp-codebase-search"
 
   # Human review surface (spec 017 T036, decided 2026-12-16). Optional: without arv the human gives the review
-  # verdict with `agentic-tool review verdict`. The pipeline calls only `arv submit`, `arv wait` and `arv show`; it
+  # verdict with `reins review verdict`. The pipeline calls only `arv submit`, `arv wait` and `arv show`; it
   # never runs `arv init` and never installs arv's hooks (they gate every commit of the repository). Verified arv
   # 0.1.0 on macOS only; the other platforms are listed unverified, an absent arv is not an error for an optional tool.
   - id: arv
@@ -202,6 +202,6 @@ tools:
     version: { argv: [arv, --version], regex: '(\d+\.\d+\.\d+)' }
     probe: { argv: [arv, --help], expect_exit: 0 }
     fix:
-      windows-x64: "Install arv from its own repository (agentic-prs); optional, the verdict can be given with `agentic-tool review verdict`"
-      linux-x64: "Install arv from its own repository (agentic-prs); optional, the verdict can be given with `agentic-tool review verdict`"
-      macos-arm64: "Install arv from its own repository (agentic-prs) so that `arv` is on PATH; optional, the verdict can be given with `agentic-tool review verdict`"
+      windows-x64: "Install arv from its own repository (agentic-prs); optional, the verdict can be given with `reins review verdict`"
+      linux-x64: "Install arv from its own repository (agentic-prs); optional, the verdict can be given with `reins review verdict`"
+      macos-arm64: "Install arv from its own repository (agentic-prs) so that `arv` is on PATH; optional, the verdict can be given with `reins review verdict`"

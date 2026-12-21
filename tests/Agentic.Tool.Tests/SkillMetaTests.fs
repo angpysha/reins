@@ -241,7 +241,7 @@ let ``the micro agent workflow readiness step runs the installed script that exp
     Assert.Contains(".agents/scripts/tools-check.ps1", workflow)
     let script = File.ReadAllText(Path.Combine(root, "scripts", "tools-check.ps1"))
     Assert.Contains("is older than catalog", script)
-    Assert.Contains("agentic-tool update", script)
+    Assert.Contains("reins update", script)
     // apply installs it next to verify-pipeline.ps1
     Assert.Contains("\"tools-check\"", File.ReadAllText(Path.Combine(root, "src", "Agentic.Tool", "Apply.fs")))
 

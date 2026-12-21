@@ -11,7 +11,7 @@ Review done by the implementing orchestrator shares its reasoning and bias, and 
 ```mermaid
 sequenceDiagram
   participant I as Implementer session
-  participant T as agentic-tool
+  participant T as reins
   participant R as Reviewer session
   actor H as Human
   participant L as Lane (014)
@@ -31,13 +31,13 @@ sequenceDiagram
 ## Requirements
 
 - **FR-001**: A local, PR-style review between an agent and a human, with no remote git host. It is a separate tool and a separate session from the orchestrator and the implementer.
-- **FR-002**: `agentic-tool review open <session>` (proposed) builds the review package: base..head diff, task, evidence block (014 FR-052), map slice, test results. `review findings` and `review verdict` (proposed) read and write review state.
+- **FR-002**: `reins review open <session>` (proposed) builds the review package: base..head diff, task, evidence block (014 FR-052), map slice, test results. `review findings` and `review verdict` (proposed) read and write review state.
 - **FR-003**: The reviewer agent sees only the package, not the implementer's reasoning.
 - **FR-004**: A finding is structured: `file:line`, severity (`blocker` \| `major` \| `minor` \| `question`), claim, evidence, suggested change. A finding without location and evidence is rejected on write. A per-review cap limits `minor` findings.
 - **FR-005**: The human triages each finding: `accept` \| `reject` (reason required) \| `discuss` (a thread, like PR comments). Triage runs locally in the session UI (007) or the CLI.
 - **FR-006**: Accepted findings return to the lane as fix tasks in `br`, carrying the finding id.
 - **FR-007**: Rejected findings with reasons become session-memory entries (016) so the point is not raised again.
-- **FR-008** (owner, 2026-12-16): The verdict (`approved` \| `changes_requested`) is the human's and is a file, written only by the tool: from the human's verdict in `arv` when it is installed (the pipeline never installs arv's own hooks), or from `agentic-tool review verdict` otherwise. The lane's review gate (014 FR-054) resumes only on it.
+- **FR-008** (owner, 2026-12-16): The verdict (`approved` \| `changes_requested`) is the human's and is a file, written only by the tool: from the human's verdict in `arv` when it is installed (the pipeline never installs arv's own hooks), or from `reins review verdict` otherwise. The lane's review gate (014 FR-054) resumes only on it.
 - **FR-009**: Re-review covers only the delta since the last verdict.
 
 **Feature owner and feature reviewer** (owner, 2026-12-16)

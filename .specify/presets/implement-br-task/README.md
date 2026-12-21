@@ -7,7 +7,7 @@ in **`br`**, then refresh `tasks.md`. Prevents “forgot the tracker” implemen
 
 ```bash
 specify preset add --dev speckit-tools/presets/implement-br-task
-agentic-tool speckit-packages install --id implement-br-task
+reins speckit-packages install --id implement-br-task
 ```
 
 ## Operator steps

@@ -144,7 +144,7 @@ let ``card is compact and capped`` () =
 let ``notice text starts with WRONG-WORKSPACE? and names the confirm command`` () =
     let t = noticeText "shop-api" root [ { Kind = "ticket"; Token = "task-42"; Why = "x" } ]
     Assert.StartsWith("WRONG-WORKSPACE?", t)
-    Assert.Contains("agentic-tool workspace confirm", t)
+    Assert.Contains("reins workspace confirm", t)
     Assert.Contains("ask the human", t)
 
 [<Fact>]
@@ -157,7 +157,7 @@ let ``notice round trip: write, pending, confirm clears it and records the event
         Assert.False(noticePending dir)
         writeNotice dir DateTime.UtcNow [ { Kind = "ticket"; Token = "task-42"; Why = "x" } ]
         Assert.True(noticePending dir)
-        Assert.Contains("agentic-tool workspace confirm", (pendingMessage dir).Value)
+        Assert.Contains("reins workspace confirm", (pendingMessage dir).Value)
         let out = confirm dir (Some "it is ours") DateTime.UtcNow
         Assert.Contains("confirmed (task-42)", out)
         Assert.False(noticePending dir)

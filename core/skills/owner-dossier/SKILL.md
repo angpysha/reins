@@ -44,8 +44,8 @@ Never guess to avoid an `unknown`. Keep the dossier within its line budget (200 
 ## Check
 
 ```
-agentic-tool owner check                  # accepted | refused (missing ids) | stale
-agentic-tool owner check --write-hashes   # record the hashes of spec.md, plan.md, tasks.md and each id in ## Sources
+reins owner check                  # accepted | refused (missing ids) | stale
+reins owner check --write-hashes   # record the hashes of spec.md, plan.md, tasks.md and each id in ## Sources
 ```
 
 Run the check after every dossier change. Run `--write-hashes` only once the dossier covers the
@@ -59,11 +59,11 @@ Exit code 0 is accepted; 1 is refused or stale; 2 is a usage error.
 
 For every `unknown` in the dossier, in this order:
 
-1. `agentic-tool recall --before-ask "<question>"`: an in-scope `decision` or `preference` may already answer it. Cite it as `entry:<id>`.
+1. `reins recall --before-ask "<question>"`: an in-scope `decision` or `preference` may already answer it. Cite it as `entry:<id>`.
 2. If recall does not answer, ask the human, once, through the coordinator. Do not guess.
-3. Record the answer: put it in the handoff `memory[]` as a `decision` (or `preference`) entry, replace the `unknown:` text of that id in the dossier with the answer in your own words, run `agentic-tool owner check --write-hashes`.
+3. Record the answer: put it in the handoff `memory[]` as a `decision` (or `preference`) entry, replace the `unknown:` text of that id in the dossier with the answer in your own words, run `reins owner check --write-hashes`.
 
-You do not mark an unknown "accepted": only the human does (`agentic-tool owner accept-unknown <session> <id> --reason TEXT`, a human-only command). Your handoff is refused while an `unknown` is open and not accepted.
+You do not mark an unknown "accepted": only the human does (`reins owner accept-unknown <session> <id> --reason TEXT`, a human-only command). Your handoff is refused while an `unknown` is open and not accepted.
 
 ## Assessment
 

@@ -224,7 +224,7 @@ _code_agent/{YYYYMMDD-slug}/
 
 Session name example: `20260610-offline-cache` (date + short slug).
 
-**Checkpoint CLI vs Spec Kit fields:** `agentic-tool checkpoint` owns step/gate/artifact
+**Checkpoint CLI vs Spec Kit fields:** `reins checkpoint` owns step/gate/artifact
 commands; the coordinator writes Spec Kit bind fields into `state.json` at session start
 (document-only — no extra CLI subcommand required). See
 [agent-checkpoints.md](reference/agent-checkpoints.md).
@@ -401,9 +401,9 @@ $S gate $SESSION pass dev-gate task-142
 |---------|-----|
 | Coordinator lost context | `checkpoint resume {session}` |
 | Chat is huge / expensive | Stop pasting; use `save`/`link` + paths |
-| `agentic-tool` not found | `dotnet tool install -g Agentic.Tool` or set `AI_PIPELINE_HOME` |
+| `reins` not found | `dotnet tool install -g Reins` or set `AI_PIPELINE_HOME` |
 | Manifest `needs_adapt` | Run `/pipeline-adapt mode=init` first |
-| Gate scripts missing | `agentic-tool update` |
+| Gate scripts missing | `reins update` |
 | Wrong lane | Say an explicit lane id (*"use short"*) — coordinator updates `flow` after confirm |
 
 ---

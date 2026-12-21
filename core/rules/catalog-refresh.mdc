@@ -1,5 +1,5 @@
 ---
-description: Keep pipeline catalog assets (skills, agents, rules) in sync with the installed agentic-tool version
+description: Keep pipeline catalog assets (skills, agents, rules) in sync with the installed reins version
 alwaysApply: true
 ---
 
@@ -7,15 +7,15 @@ alwaysApply: true
 
 The tool package (`.agents/pipeline.home` → `VERSION`) is the **source of truth** for
 skills, agents, rules, and pack overlays. The repo copy under `.agents/` and host
-projections (`.cursor/`) must match the installed `agentic-tool` version.
+projections (`.cursor/`) must match the installed `reins` version.
 
 ## When to refresh
 
 Refresh **before SDLC work** when any of these is true:
 
-- `agentic-tool` was updated/reinstalled on this machine
-- `agentic-tool verify` warns **catalog stale**
-- `pipeline.manifest.json` → `catalog_version` ≠ `agentic-tool version`
+- `reins` was updated/reinstalled on this machine
+- `reins verify` warns **catalog stale**
+- `pipeline.manifest.json` → `catalog_version` ≠ `reins version`
 - A skill/agent/rule you need is missing or looks outdated
 
 ## Refresh workflow (mechanical)
@@ -23,10 +23,10 @@ Refresh **before SDLC work** when any of these is true:
 ```bash
 # 1. Update the global tool (developers — from ai-dev-pipeline repo)
 pwsh ./scripts/install-local.ps1
-# or: dotnet tool update -g Agentic.Tool
+# or: dotnet tool update -g Reins
 
 # 2. Refresh this repo (one command; settings-safe)
-agentic-tool update
+reins update
 ```
 
 `update` backs up `pipeline.manifest.json` + IDE/MCP settings to `.agents/.backup/<ts>/`,
@@ -42,5 +42,5 @@ additions: a new skill/agent under `.agents/` or a `## local overlay` section in
 
 ## Coordinator / adapt rule
 
-At session start, if `catalog_version` is behind `agentic-tool version`, **stop** and tell
-the human to run `agentic-tool update` before continuing SDLC work.
+At session start, if `catalog_version` is behind `reins version`, **stop** and tell
+the human to run `reins update` before continuing SDLC work.
