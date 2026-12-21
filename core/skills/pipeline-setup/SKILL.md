@@ -1,8 +1,8 @@
 ---
 name: pipeline-setup
 description: >-
-  Guided setup of this project with reins: detect, install or update, tools, old skills, indexes,
-  chat import offer, verify. Asks before every step with side effects. Invoke as /pipeline-setup.
+  Guided setup of this project with reins: detect, install or update, tools, old skills, chat history,
+  chat summary, indexes, code style, verify. Asks before every step with side effects. Invoke as /pipeline-setup.
 disable-model-invocation: true
 ---
 
@@ -41,18 +41,26 @@ For each entry of `old_skills` with `state: new`, one at a time, show: name, des
 If `skills add` ends with "Recommendation not found", the skill is registered but `apply` has not run: the project is not adapted yet; report `fail` with next command `/pipeline-adapt mode=init`, then `reins apply`.
 Record `--step old-skill-<name> --answer keep|catalog|skip --saw <path>/SKILL.md`. Skills already `kept_as_own` or `decided` are not asked again. Show contents by name, description and size only.
 
-## 5. Indexes
+## 5. Chat history
 
-Ask once, then run: `reins memory reindex`, then `reins map build`. Record `memory-reindex` and `code-map`. If `map build` says there is no provider, say "no code map", show the install line from step 3, and name the layers that remain (Serena query, ast-grep, Grep/Glob/Read). Report the project languages without map or query coverage from the `coverage` lines of `reins verify`.
+Detail: `modules/history-summary-style.md`, "Chat history". In short: `reins memory import --dry-run` (read-only, show it), yes, `reins memory import` (prints the extraction card), dispatch the card as ONE cheap-tier subagent exactly as it says, yes, `reins memory import --collect <batch>`, then `reins memory proposals` and the human accepts or rejects (`reins memory accept|reject <id>... | --all`). Record `chat-import`, `chat-import-collect`, `chat-accept`. Never run `--collect` or `accept` without a yes.
 
-## 6. Chat import offer
+## 6. Summary of past communication
 
-Only if `reins memory import --dry-run` exists and works: run it (read-only) and show what a real import would read. Ask. On yes: record `chat-import`, run `reins memory import`, give the human the extraction card, and run `--collect` only after they say yes again (`chat-import-collect`). On no: `skip`. If the command does not exist: `not-available-yet`.
+Detail: the module, "Summary". Only when entries are accepted. `reins memory summary` (preview), yes, `reins memory summary --write` (writes `.agents/instructions/chat-summary.md`, linked from `INDEX.md`; `--create-index` only after a yes). Record `chat-summary`, `chat-summary-index`. A refusal is `fail` with its next command.
 
-## 7. Verify and summary
+## 7. Indexes
+
+Ask once. Record `memory-reindex` and `code-map`. On yes run, in order: `reins memory reindex` (after the entries are accepted), then `reins map build`. If `map build` says there is no provider, say "no code map", show the install line from step 3, and name the layers that remain (Serena query, ast-grep, Grep/Glob/Read). Report the project languages without map or query coverage from the `coverage` lines of `reins verify`.
+
+## 8. Code style
+
+Detail: the module, "Code style". In short: yes, `reins setup style` (facts and a card), dispatch the card as ONE cheap-tier subagent, `reins setup style --collect <draft>`, show the draft, yes, `reins setup style --write`; an existing `code-style.md` is shown as a diff and replaced only after a second yes with `--overwrite`. Record `style`, `style-collect`, `style-write`, `style-overwrite`, `style-index`. Never edit a skill file.
+
+## 9. Verify and summary
 
 Run `reins verify`. Then print the summary:
-`reins setup summary --step detect=ok --step install=ok --step tools=skip --step old-skills=ok --step memory-reindex=ok --step code-map=skip --step chat-import=skip --step verify=ok`
+`reins setup summary --step detect=ok --step install=ok --step tools=skip --step old-skills=ok --step chat-import=ok --step chat-summary=ok --step memory-reindex=ok --step code-map=skip --step code-style=ok --step verify=ok`
 Use the real outcomes; `NAME=fail:<next command>` for each failure. Show its output to the human as is.
 
 Run again on a set-up project, every step reports in order and changes nothing.

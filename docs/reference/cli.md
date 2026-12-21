@@ -1023,16 +1023,20 @@ Setup agent support (spec 008 FR-009..FR-017): what the `/pipeline-setup` skill 
 reins setup detect [--folders a,b] [--json] [--target DIR]
 reins setup record --step S --answer A [--reason R] [--saw PATH] [--recommended T] [--target DIR]
 reins setup summary [--step NAME=STATUS[:NEXT]]... [--target DIR]
+reins setup style [--json] [--target DIR]
+reins setup style --collect FILE [--target DIR]
+reins setup style --write [--overwrite] [--create-index] [--target DIR]
 ```
 
 | Option | Meaning |
 |--------|---------|
 | `detect` | read-only report: hosts in use (and those outside v1: claude and copilot are covered, cursor is not), whether an install exists and its catalog version against the tool's, whether a lane session is in progress (then `install` and `update` are shown, never run), the folders the agent proposes (`.claude/skills`, `.github/skills`, `.agents/custom`, `.agents/custom/migrated`), and, for the folders passed with `--folders`, every old skill with name, description (shortened, secret-scanned), est. tokens, whether a catalog skill has the same name, and its state (`new`, `kept_as_own`, `decided`). Catalog copies and links are not old skills. Only folders inside the project are read: an absolute path, `..`, `~` or a link that leads out is refused; a user-level folder is never read |
 | `--json` | the same as one JSON object (hosts, install, lane_session, install_step, proposed_folders, scanned_folders, refused_folders, old_skills, old_skills_to_decide) |
-| `record` | one human decision of the setup into the gate decision store (spec 018, `reins gates decisions`): gate `setup-<step>`, gate kind `setup`, source `chat`, attestation `unattested` (the human answered in the chat; no hook attests it). Steps: folders, install, update, tools, memory-reindex, code-map, chat-import, chat-import-collect (answers yes \| no) and old-skill-<name> (answers keep \| catalog \| skip). `--saw` names a project file the human was shown (its hash is stored, never its text), `--recommended` is the one-line recommendation of the agent; the reason passes the secret scan. A new answer to the same step names the earlier record it supersedes |
-| `summary` | prints one line per step (detect, install, tools, old-skills, memory-reindex, code-map, chat-import, verify) as ok, fail, skip or not-available-yet; `--step NAME=STATUS[:NEXT]` reports a step, a `fail` needs the next command; a step nobody reported shows as skip. Exit 1 when a step failed |
+| `record` | one human decision of the setup into the gate decision store (spec 018, `reins gates decisions`): gate `setup-<step>`, gate kind `setup`, source `chat`, attestation `unattested` (the human answered in the chat; no hook attests it). Steps: folders, install, update, tools, memory-reindex, code-map, chat-import, chat-import-collect, chat-accept, chat-summary, chat-summary-index, style, style-collect, style-write, style-overwrite, style-index (answers yes \| no) and old-skill-<name> (answers keep \| catalog \| skip). `--saw` names a project file the human was shown (its hash is stored, never its text), `--recommended` is the one-line recommendation of the agent; the reason passes the secret scan. A new answer to the same step names the earlier record it supersedes |
+| `summary` | prints one line per step (detect, install, tools, old-skills, chat-import, chat-summary, memory-reindex, code-map, code-style, verify) as ok, fail, skip or not-available-yet; `--step NAME=STATUS[:NEXT]` reports a step, a `fail` needs the next command; a step nobody reported shows as skip. Exit 1 when a step failed |
+| `style` | the code-style step (spec 008 FR-021, FR-022), no model call: with no option it collects facts (languages by file extension, paths of .editorconfig and formatter or linter configs, naming and layout samples from the built code map or a plain scan, capped: 40 configs, 30 files, 60 symbols; paths and names only), writes them to the per-user state and prints a card for one cheap subagent. `--collect FILE` validates the draft (8000 bytes, 120 lines, the sections Languages, Naming, Layout, Formatting and Open questions, a `[source: ...]` on every rule that names a config path of the facts, `samples` or `languages`, no code block, no secret) and shows it; it writes nothing to the project. `--write` writes .agents/instructions/code-style.md and links it from INDEX.md (`--create-index` creates it); an existing file that differs is shown as a diff and kept unless `--overwrite` |
 | `--target DIR` | target repository (default: current directory) |
-| `exit codes` | 0 done, 1 a failed step (summary) or a refused record, 2 bad arguments |
+| `exit codes` | 0 done, 1 a failed step (summary), a refused record or a refused draft or write (style), 2 bad arguments |
 
 **Examples**
 
@@ -1135,6 +1139,7 @@ reins memory show <id> [--target DIR]
 reins memory delete <id> [--force] [--target DIR]
 reins memory edit <id> [--body TEXT] [--type T] [--scope S] [--scope-ref R] [--state S] [...]
 reins memory reindex [--target DIR]
+reins memory summary [--json] [--write] [--create-index] [--target DIR]
 reins memory proposals [--target DIR]
 reins memory accept|reject <id>... | --all [--target DIR]
 reins memory import --dry-run [--host claude|copilot] [--target DIR]
@@ -1145,6 +1150,7 @@ reins memory import --collect BATCH [--file PATH] [--target DIR]
 | Option | Meaning |
 |--------|---------|
 | `entries` | one file per entry in .agents/memory/entries/<id>.md (front matter + body); the tool keeps .agents/memory git-ignored. type: decision \| fact \| dead_end \| preference \| open_question; scope: project \| feature \| session (feature and session need --scope-ref); state: accepted \| proposed \| rejected; origin: handoff \| human \| chat_import |
+| `summary` | a mechanical summary (no model) of the accepted, not superseded entries: decisions, preferences, dead ends and open questions with counts, newest first (40 per group), each with its entry id, a short chat reference (host:first 8 characters of the chat id#turn) and date. `--json` prints it as JSON. `--write` regenerates .agents/instructions/chat-summary.md (marker line first; a file of that name without the marker is refused, never merged) and links it from .agents/instructions/INDEX.md, which `project-instructions` loads for every role; INDEX.md is created only with `--create-index`. A secret in the text refuses the write |
 | `secrets` | an add or edit whose fields or body match a secret rule is refused; the rule id is named, the text is never shown |
 | `body` | one or two sentences, at most 400 characters; a sentence ends at . ! or ? followed by a space and a capital letter or digit, so dots in paths, file names and versions do not count |
 | `location` | in a linked git worktree the memory is the main checkout's .agents/memory/, shared by all worktrees of the project; otherwise <target>/.agents/memory/. apply and update add .agents/memory/ to .gitignore |

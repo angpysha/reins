@@ -30,3 +30,13 @@ flowchart LR
 - [ ] T013 not done: run the new tests and the scratch flow on Windows — done when: CI on `windows-latest` is green for `SetupTests` (CI was not run from this branch)
 - [ ] T014 not done: a live run of `/pipeline-setup` in Claude Code and in Copilot against a scratch project — done when: the chat shows the commands, waits for each yes, and `gates decisions --gate setup` lists the answers
 - [ ] T015 not done: the wizard of FR-001 to FR-008 (doctor mode, pack confirmation, Spec Kit prerequisites, optional UI) — done when: a later increment plans it; the setup agent covers FR-009 to FR-017 only
+
+## Increment 2: history, summary, indexes, style (FR-018 to FR-022)
+
+- [ ] T016 Spec, plan, tasks — `specs/008-install-wizard/*` — done when: FR-018..FR-022 and SC-007 are in the spec
+- [ ] T017 `memory summary` and `InstructionsIndex` — `MemorySummary.fs`, `InstructionsIndex.fs`, `Program.fs` — done when: grouping, counts, chat reference, `--json`, `--write` with the INDEX row, the generated-marker refusal and the secret refusal pass tests
+- [ ] T018 `setup style` facts and card — `SetupStyle.fs`, `CodeMap.fs` (`mapSymbols`) — done when: languages, config paths and capped samples appear in the facts, from the map when built
+- [ ] T019 `setup style --collect` and `--write` — `SetupStyle.fs` — done when: no evidence, too big, secret and missing section are each refused, a diff is shown for an existing file and nothing is overwritten without `--overwrite`
+- [ ] T020 Skill and module — `core/skills/pipeline-setup/`, `core/skills/implement-code-standards/` — done when: steps run in the order history, summary, indexes, style, verify and V9, V12, V15, V17 are OK
+- [ ] T021 Tests — `tests/Agentic.Tool.Tests/SetupHistoryStyleTests.fs` — done when: all of the above and every decision in `gates decisions` pass
+- [ ] T022 Scratch run of a local pack with fake subagent outputs — none (a check)

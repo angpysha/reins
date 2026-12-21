@@ -6,6 +6,7 @@ module Agentic.Tool.Setup
 //   reins setup record  --step S --answer A [--reason R] [--saw PATH] [--recommended T] [--target DIR]
 //                                                                  one human decision into the 018 store (gate kind `setup`, source `chat`)
 //   reins setup summary [--step NAME=STATUS[:NEXT]]... [--target DIR]   the FR-015 summary
+//   reins setup style [--collect FILE | --write [--overwrite] [--create-index]] [--target DIR]   code-style step (SetupStyle.fs)
 //
 // Nothing here installs, updates or edits a skill: the skill runs `install`, `update --preserve-user`, `skills add`,
 // `memory reindex`, `map build` and `verify` itself, after the human's yes. Detect reads only inside the project
@@ -27,12 +28,14 @@ let setupHosts = [ "claude"; "copilot" ]
 let proposedFolders = [ ".claude/skills"; ".github/skills"; ".agents/custom"; ".agents/custom/migrated" ]
 
 /// The steps of the summary, in order (FR-015).
-let summarySteps = [ "detect"; "install"; "tools"; "old-skills"; "memory-reindex"; "code-map"; "chat-import"; "verify" ]
+let summarySteps = [ "detect"; "install"; "tools"; "old-skills"; "chat-import"; "chat-summary"; "memory-reindex"; "code-map"; "code-style"; "verify" ]
 
 let summaryStatuses = [ "ok"; "fail"; "skip"; "not-available-yet" ]
 
 /// Step names of a recorded decision, and the answers each may take.
-let private fixedDecisionSteps = [ "folders"; "install"; "update"; "tools"; "memory-reindex"; "code-map"; "chat-import"; "chat-import-collect" ]
+let private fixedDecisionSteps =
+    [ "folders"; "install"; "update"; "tools"; "memory-reindex"; "code-map"; "chat-import"; "chat-import-collect"
+      "chat-accept"; "chat-summary"; "chat-summary-index"; "style"; "style-collect"; "style-write"; "style-overwrite"; "style-index" ]
 let private oldSkillStep = Regex("^old-skill-[a-z0-9][a-z0-9._-]{0,63}$", RegexOptions.Compiled)
 let private skillAnswers = [ "keep"; "catalog"; "skip" ]
 let private yesNo = [ "yes"; "no" ]
@@ -414,6 +417,18 @@ let runCli (catalog: string) (cwd: string) (now: DateTime) (out: TextWriter) (er
         err.WriteLine usage
         2
     match argv with
+    | "style" :: rest ->
+        let rec target (xs: string list) (acc: string list) (t: string option) =
+            match xs with
+            | "--target" :: v :: r -> target r acc (Some v)
+            | x :: r -> target r (x :: acc) t
+            | [] -> t, List.rev acc
+        let t, styleArgs = target rest [] None
+        let root =
+            match t with
+            | Some t -> Path.GetFullPath(Path.Combine(cwd, t))
+            | None -> Runs.projectRootFrom cwd |> Option.defaultValue cwd
+        SetupStyle.run root now out err styleArgs
     | verb :: rest when List.contains verb [ "detect"; "record"; "summary" ] ->
         match parse [ "--target"; "--folders"; "--step"; "--answer"; "--reason"; "--saw"; "--recommended" ] rest with
         | Error e -> fail e
@@ -454,4 +469,4 @@ let runCli (catalog: string) (cwd: string) (now: DateTime) (out: TextWriter) (er
                     for l in lines do out.WriteLine l
                     if results |> List.exists (fun r -> r.Status = "fail") then 1 else 0
             | _ -> fail "unknown verb"
-    | _ -> fail "expected detect | record | summary"
+    | _ -> fail "expected detect | record | summary | style"
