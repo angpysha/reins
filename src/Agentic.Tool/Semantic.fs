@@ -444,19 +444,6 @@ let private shown (path: string) = path.Replace('\\', '/')
 
 let private scoreText (x: float) = x.ToString("0.00", Globalization.CultureInfo.InvariantCulture)
 
-let statusLines (project: string) (cfg: Config) : string list =
-    match status project cfg with
-    | Off -> [ "semantic: none (default): no semantic layer; candidates are full-text only"; "choose: `reins semantic use codesearch|mcp-codebase-search`" ]
-    | NoProvider why -> [ $"semantic provider: {cfg.Provider}"; $"semantic: unavailable ({why}); candidates are full-text only (DEGRADED: no semantic leads)" ]
-    | NotBuilt -> [ $"semantic provider: {cfg.Provider}"; "semantic: not built (run `reins semantic build`); candidates are full-text only" ]
-    | Built(s, head, stale) ->
-        [ $"semantic provider: {s.Provider} {s.ProviderVersion}".TrimEnd()
-          "semantic model: " + (if s.Model = "" then "not reported by the provider (default model)" else s.Model)
-          $"semantic commit: {s.Commit}" + (if s.Dirty then " (working tree had uncommitted changes)" else "")
-          "head commit: " + defaultArg head "unknown"
-          (if stale then "stale: the index was built at another commit or by another provider; leads are not used until `reins semantic build`"
-           else "fresh: index commit equals HEAD") ]
-
 // ---------------------------------------------------------------------------
 // Search: parsing the provider's JSON, leads
 // ---------------------------------------------------------------------------
@@ -538,7 +525,7 @@ let parseHits (project: string) (text: string) : Result<Hit list, string> =
             | None -> Ok []
         with ex -> Error $"unreadable JSON: {ex.Message}"
 
-let private searchRequest (name: string) (query: string) (limit: int) : string =
+let private mcpRequest (tool: string) (args: JsonObject) : string =
     let msg (id: int option) (m: string) (p: JsonObject) =
         let o = JsonObject()
         o["jsonrpc"] <- JsonValue.Create "2.0"
@@ -553,14 +540,20 @@ let private searchRequest (name: string) (query: string) (limit: int) : string =
     ci["name"] <- JsonValue.Create "reins"
     ci["version"] <- JsonValue.Create "1"
     init["clientInfo"] <- ci
+    let call = JsonObject()
+    call["name"] <- JsonValue.Create tool
+    call["arguments"] <- args
+    String.Join("\n", [ msg (Some 1) "initialize" init; msg None "notifications/initialized" (JsonObject()); msg (Some 2) "tools/call" call ]) + "\n"
+
+let private searchRequest (name: string) (query: string) (limit: int) : string =
     let args = JsonObject()
     args["query"] <- JsonValue.Create query
     args["codebaseName"] <- JsonValue.Create name
     args["maxResults"] <- JsonValue.Create limit
-    let call = JsonObject()
-    call["name"] <- JsonValue.Create "search_codebases"
-    call["arguments"] <- args
-    String.Join("\n", [ msg (Some 1) "initialize" init; msg None "notifications/initialized" (JsonObject()); msg (Some 2) "tools/call" call ]) + "\n"
+    mcpRequest "search_codebases" args
+
+/// The read-only `list_codebases` call: which codebases the provider has ingested (name, path, timestamps).
+let private listRequest () : string = mcpRequest "list_codebases" (JsonObject())
 
 /// Runs one search through the guarded argv. Needs a provider that resolves; the caller checks freshness.
 let search (project: string) (cfg: Config) (p: Provider) (query: string) (limit: int) : Result<Hit list, string> =
@@ -604,7 +597,7 @@ let leads (project: string) (query: string) (limit: int) : Leads =
             match status project cfg with
             | Off -> leadsOff
             | NoProvider why -> degraded "unavailable" $"semantic {cfg.Provider} is unavailable ({why}); no semantic leads"
-            | NotBuilt -> degraded "not-built" $"semantic {cfg.Provider} index not built (run `reins semantic build`); no semantic leads"
+            | NotBuilt -> degraded "not-built" $"semantic {cfg.Provider} index not built here (run `reins semantic status` to detect an index built elsewhere, or `reins semantic build --print` for the command); no semantic leads"
             | Built(s, _, true) -> { degraded "stale" $"semantic {cfg.Provider} index is STALE (built for another commit); no semantic leads" with Model = s.Model }
             | Built(s, _, false) ->
                 match resolveProvider project cfg with
@@ -643,10 +636,320 @@ let mergeReuse (l: Leads) (set: CodeMap.CandidateSet) (max: int) : CodeMap.Candi
         { set with Items = text @ sem; Found = set.Found + fresh.Length; Note = note }
 
 // ---------------------------------------------------------------------------
+// An index that already exists (read-only detection) and the manual build command
+// ---------------------------------------------------------------------------
+
+type IndexState =
+    | Fresh
+    | Stale
+    | ExistsUnknown
+    | Absent
+
+let stateText (s: IndexState) =
+    match s with
+    | Fresh -> "fresh"
+    | Stale -> "stale"
+    | ExistsUnknown -> "exists, freshness unknown"
+    | Absent -> "absent"
+
+let stateKey (s: IndexState) =
+    match s with
+    | Fresh -> "fresh"
+    | Stale -> "stale"
+    | ExistsUnknown -> "exists-unknown"
+    | Absent -> "absent"
+
+/// What the provider's own read calls say about this project. `Basis` says what the verdict rests on.
+/// `FromProvider`: fresh by the provider's timestamp while the reins stamp is missing or older (the stamp is then written).
+type Detection =
+    { State: IndexState
+      Basis: string
+      IndexName: string
+      IndexedAt: DateTimeOffset option
+      IndexModel: string
+      Head: string option
+      LastChange: DateTimeOffset option
+      TreeDirty: bool
+      StampCommit: string option
+      FromProvider: bool
+      Notes: string list }
+
+let private isoUtc (t: DateTimeOffset) = t.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ")
+
+let private parseTime (text: string) : DateTimeOffset option =
+    match DateTimeOffset.TryParse(text, Globalization.CultureInfo.InvariantCulture, Globalization.DateTimeStyles.AssumeUniversal) with
+    | true, t -> Some t
+    | _ -> None
+
+let private jsonString (o: JsonObject) (key: string) : string =
+    match o[key] with
+    | :? JsonValue as v -> (match v.TryGetValue<string>() with | true, x -> x | _ -> v.ToJsonString().Trim('"'))
+    | _ -> ""
+
+let private porcelainRx = Regex(@"^\s*[MADRCUT?!]{1,2}\s+(.+)$", RegexOptions.Compiled)
+
+/// The last change to tracked files: the HEAD commit time, or the write time of a tracked file with uncommitted changes, whichever is later.
+let private lastChange (project: string) : DateTimeOffset option * bool =
+    match Tools.resolveExecutable "git" with
+    | None -> None, false
+    | Some g ->
+        let commitTime =
+            match Tools.runArgvStdout g [ "log"; "-1"; "--format=%ct" ] project 15_000 with
+            | Some 0, o -> (match Int64.TryParse(o.Trim()) with | true, sec -> Some(DateTimeOffset.FromUnixTimeSeconds sec) | _ -> None)
+            | _ -> None
+        let changed =
+            match Tools.runArgvStdout g [ "status"; "--porcelain"; "-uno" ] project 15_000 with
+            | Some 0, o ->
+                o.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                |> Array.choose (fun l ->
+                    let m = porcelainRx.Match(l.TrimEnd('\r'))
+                    if not m.Success then None
+                    else
+                        let rest = m.Groups[1].Value
+                        let path = (match rest.LastIndexOf " -> " with | -1 -> rest | i -> rest.Substring(i + 4)).Trim('"')
+                        let full = Path.Combine(project, path)
+                        Some(if File.Exists full then Some(DateTimeOffset(File.GetLastWriteTimeUtc full, TimeSpan.Zero)) else None))
+                |> Array.toList
+            | _ -> []
+        let times = (commitTime :: (changed |> List.map id)) |> List.choose id
+        (if times.IsEmpty then None else Some(List.max times)), not changed.IsEmpty
+
+type private Found = { FName: string; FAt: DateTimeOffset option; FModel: string; FPartial: bool }
+
+/// codesearch: `.codesearch.db/` in the project, its own `metadata.json` (indexed_at, model_name, partial), confirmed by `stats`.
+let private findCodesearch (project: string) (p: Provider) : Found option =
+    let db = Path.Combine(project, ".codesearch.db")
+    if not (Directory.Exists db) then None
+    else
+        let _, statsOut = p.Run [ "codesearch"; "-q"; "stats" ] None 30_000
+        if statsOut.Contains "No database found" then None
+        else
+            let meta = Path.Combine(db, "metadata.json")
+            let at, model, partial =
+                try
+                    match JsonNode.Parse(File.ReadAllText meta) with
+                    | :? JsonObject as o ->
+                        parseTime (jsonString o "indexed_at"), jsonString o "model_name",
+                        (match o["partial"] with :? JsonValue as v -> (match v.TryGetValue<bool>() with | true, b -> b | _ -> false) | _ -> false)
+                    | _ -> None, "", false
+                with _ -> None, "", false
+            Some { FName = ""; FAt = at; FModel = model; FPartial = partial }
+
+let private samePath (a: string) (b: string) =
+    let n (x: string) = x.Replace('\\', '/').TrimEnd('/')
+    String.Equals(n a, n b, if OperatingSystem.IsLinux() then StringComparison.Ordinal else StringComparison.OrdinalIgnoreCase)
+
+/// mcp-codebase-search: `list_codebases` over stdio, matched to this project by path first, then by name (the reins stamp name or the worktree name).
+let private findMcp (project: string) (p: Provider) (stampName: string option) : Result<Found option, string> =
+    match p.Run [ "mcp-codebase-search" ] (Some(listRequest ())) 60_000 with
+    | Some 0, out ->
+        try
+            let body = unwrapMcp out
+            let start = body.IndexOf '{'
+            if start < 0 then Error "list_codebases gave no JSON"
+            else
+                let entries =
+                    match JsonNode.Parse(body.Substring start) with
+                    | :? JsonObject as o -> (match o["codebases"] with :? JsonArray as a -> a |> Seq.choose (fun x -> match x with :? JsonObject as e -> Some e | _ -> None) |> Seq.toList | _ -> [])
+                    | _ -> []
+                let full = Path.GetFullPath project
+                let names = [ yield indexName project; yield! Option.toList stampName ]
+                let byPath = entries |> List.tryFind (fun e -> jsonString e "path" <> "" && samePath (jsonString e "path") full)
+                let byName = entries |> List.tryFind (fun e -> List.contains (jsonString e "name") names)
+                match (match byPath with Some e -> Some e | None -> byName) with
+                | None -> Ok None
+                | Some e ->
+                    let times = [ jsonString e "lastIngested"; jsonString e "lastRescanChangedAt" ] |> List.choose (fun t -> if t = "" then None else parseTime t)
+                    Ok(Some { FName = jsonString e "name"; FAt = (if times.IsEmpty then None else Some(List.max times)); FModel = ""; FPartial = false })
+        with ex -> Error $"list_codebases unreadable: {ex.Message}"
+    | c, _ -> Error("list_codebases failed (exit " + exitText c + ")")
+
+/// Read-only: what exists for this project at the provider, and whether it is fresh. Never builds, never writes (see `syncStamp`).
+let detect (project: string) (cfg: Config) (p: Provider) : Detection =
+    let head = CodeMap.headCommit project
+    let change, dirty = lastChange project
+    let stamp = readStamp project |> Option.filter (fun s -> s.Provider = cfg.Provider)
+    let none : Detection =
+        { State = Absent; Basis = ""; IndexName = indexName project; IndexedAt = None; IndexModel = ""; Head = head; LastChange = change
+          TreeDirty = dirty; StampCommit = stamp |> Option.map (fun s -> s.Commit); FromProvider = false; Notes = [] }
+    let found, readNote =
+        if cfg.Provider = codesearchName then findCodesearch project p, None
+        else
+            match findMcp project p (stamp |> Option.map (fun s -> s.Name)) with
+            | Ok f -> f, None
+            | Error e -> None, Some e
+    match found, readNote with
+    | None, Some why ->
+        // the provider could not be asked: say so; a reins stamp is the only trace
+        match stamp with
+        | Some s -> { none with State = ExistsUnknown; Basis = $"only the reins stamp (commit {s.Commit}); the provider's list could not be read: {why}" }
+        | None -> { none with State = Absent; Basis = $"the provider's list could not be read: {why}" }
+    | None, None ->
+        let where = if cfg.Provider = codesearchName then "no .codesearch.db in the project (or `codesearch stats` finds no database)" else "list_codebases has no codebase with this project's path or name"
+        { none with Basis = where; Notes = (if stamp.IsSome then [ "a reins stamp exists but the index is gone; it is ignored" ] else []) }
+    | Some f, _ ->
+        let name = if f.FName <> "" then f.FName else none.IndexName
+        let model = if f.FModel <> "" then f.FModel else (match stamp with Some s -> s.Model | None -> "")
+        let withIdx (st: IndexState) (basis: string) (fromProvider: bool) : Detection =
+            { none with State = st; Basis = basis; IndexName = name; IndexedAt = f.FAt; IndexModel = model; FromProvider = fromProvider }
+        let providerWord = if cfg.Provider = codesearchName then ".codesearch.db/metadata.json indexed_at" else "list_codebases lastIngested"
+        let stampFresh = (match stamp, head with | Some s, Some h -> s.Commit = h && s.Name = name | _ -> false)
+        if f.FPartial then withIdx Stale "the provider marks the index as partial (.codesearch.db/metadata.json)" false
+        elif stampFresh then withIdx Fresh $"reins stamp: built at HEAD {head.Value}" false
+        else
+            match f.FAt, change with
+            | Some t, Some lc when t >= lc -> withIdx Fresh $"provider timestamp: {providerWord} {isoUtc t} is not older than the last change to tracked files {isoUtc lc}" true
+            | Some t, Some lc -> withIdx Stale $"provider timestamp: {providerWord} {isoUtc t} is older than the last change to tracked files {isoUtc lc}" false
+            | _ ->
+                match stamp with
+                | Some s -> withIdx Stale ("reins stamp: built at commit " + s.Commit + ", HEAD is " + defaultArg head "unknown") false
+                | None -> withIdx ExistsUnknown "the index exists but neither the provider nor a reins stamp gives a time or commit" false
+
+/// After an index built outside `reins semantic build` was found fresh by the provider's timestamp, the reins stamp is written from
+/// that check (commit = HEAD), so `step next` can use the leads. Returns the lines to show. Writes nothing for any other state.
+let syncStamp (project: string) (cfg: Config) (p: Provider) (d: Detection) : string list =
+    match d.State, d.Head with
+    | Fresh, Some head when d.FromProvider ->
+        let stamp : Stamp =
+            { Commit = head
+              Provider = cfg.Provider
+              ProviderVersion = defaultArg (p.Version()) ""
+              Model = d.IndexModel
+              BuiltAt = (match d.IndexedAt with Some t -> isoUtc t | None -> DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"))
+              Name = d.IndexName
+              Dirty = d.TreeDirty }
+        writeStamp project stamp
+        $"reins stamp: written from this check (the index was built outside `reins semantic build`; commit {head})" :: ignoreIndex project cfg.Provider
+    | _ -> []
+
+type OsKind =
+    | Windows
+    | MacOs
+    | Linux
+
+let osName (o: OsKind) = match o with Windows -> "windows" | MacOs -> "macos" | Linux -> "linux"
+let currentOs () = if OperatingSystem.IsWindows() then Windows elif OperatingSystem.IsMacOS() then MacOs else Linux
+
+/// What the human runs, for one OS: the shell, the lines (a `cd` into the project, then the provider's own command), and notes.
+type BuildCommand = { Os: OsKind; Shell: string; Directory: string; Lines: string list; Notes: string list }
+
+let private quoteFor (os: OsKind) (text: string) =
+    match os with
+    | Windows -> "'" + text.Replace("'", "''") + "'"
+    | _ -> "'" + text.Replace("'", "'\\''") + "'"
+
+/// The exact command of a manual build. `existing`: the name of an index of this project that already exists (mcp-codebase-search:
+/// the build then rescans that codebase). The path is shown with `/` on every OS. Runs nothing.
+let buildCommand (os: OsKind) (project: string) (cfg: Config) (existing: string option) : BuildCommand =
+    let dir = (Path.GetFullPath project).Replace('\\', '/')
+    let dir = if dir.Length > 1 then dir.TrimEnd('/') else dir
+    let cd = match os with Windows -> "Set-Location -LiteralPath " + quoteFor os dir | _ -> "cd " + quoteFor os dir
+    let shell = match os with Windows -> "PowerShell" | _ -> "sh (bash or zsh)"
+    let cmd, notes =
+        if cfg.Provider = codesearchName then
+            "codesearch -q index .",
+            [ "The index goes to `.codesearch.db/` in the project; `reins semantic status` adds it to .gitignore once it confirms the build." ]
+        else
+            let name = defaultArg existing (indexName project)
+            let rescan = if existing.IsSome then " --rescan" else ""
+            $"mcp-codebase-ingest --path {quoteFor os dir} --name {name}{rescan}",
+            [ "The index lives in the provider's own folder under your home; nothing is written to the project." ]
+    let common =
+        [ "A large project can take more than 8 minutes and 3 GB of memory or more (measured with codesearch on a large repository)."
+          "Run it yourself in your own terminal: it has no time limit there (`reins semantic build` stops after code_intel.semantic.build_timeout_minutes, default " + string cfg.BuildTimeoutMinutes + ")."
+          "When it has finished, run `reins semantic status` to confirm." ]
+    { Os = os; Shell = shell; Directory = dir; Lines = [ cd; cmd ]; Notes = notes @ common }
+
+let printLines (b: BuildCommand) (provider: string) : string list =
+    [ yield $"semantic build for {provider}: run these lines in your own terminal ({b.Shell}, {osName b.Os}); reins runs nothing here"
+      for l in b.Lines do yield "  " + l
+      for n in b.Notes do yield "note: " + n ]
+
+let private printJson (b: BuildCommand) (provider: string) : string =
+    let o = JsonObject()
+    o["provider"] <- JsonValue.Create provider
+    o["os"] <- JsonValue.Create(osName b.Os)
+    o["shell"] <- JsonValue.Create b.Shell
+    o["directory"] <- JsonValue.Create b.Directory
+    let a = JsonArray()
+    for l in b.Lines do a.Add(JsonValue.Create l)
+    o["commands"] <- a
+    let n = JsonArray()
+    for l in b.Notes do n.Add(JsonValue.Create l)
+    o["notes"] <- n
+    o["runs_nothing"] <- JsonValue.Create true
+    o.ToJsonString(JsonSerializerOptions(WriteIndented = true))
+
+/// The setup agent's branch for a state: fresh skips the build; every other state shows the printed command to the human.
+let setupAction (s: IndexState) : string * string =
+    match s with
+    | Fresh -> "skip-existing", "reins setup record --step semantic-build --answer skip-existing"
+    | _ -> "manual-build", "reins semantic build --print"
+
+let private statusJson (project: string) (cfg: Config) (kind: string) (why: string) (d: Detection option) (written: bool) : string =
+    let o = JsonObject()
+    o["provider"] <- JsonValue.Create cfg.Provider
+    o["state"] <- JsonValue.Create(match d with Some x -> stateKey x.State | None -> kind)
+    match d with
+    | None -> if why <> "" then o["reason"] <- JsonValue.Create why
+    | Some x ->
+        o["state_text"] <- JsonValue.Create(stateText x.State)
+        o["basis"] <- JsonValue.Create x.Basis
+        o["index_name"] <- JsonValue.Create x.IndexName
+        x.IndexedAt |> Option.iter (fun t -> o["indexed_at"] <- JsonValue.Create(isoUtc t))
+        if x.IndexModel <> "" then o["model"] <- JsonValue.Create x.IndexModel
+        x.Head |> Option.iter (fun h -> o["head"] <- JsonValue.Create h)
+        x.StampCommit |> Option.iter (fun c -> o["stamp_commit"] <- JsonValue.Create c)
+        x.LastChange |> Option.iter (fun t -> o["last_change"] <- JsonValue.Create(isoUtc t))
+        o["stamp_written"] <- JsonValue.Create written
+        let action, cmd = setupAction x.State
+        o["setup_action"] <- JsonValue.Create action
+        o["next"] <- JsonValue.Create cmd
+        let n = JsonArray()
+        for l in x.Notes do n.Add(JsonValue.Create l)
+        o["notes"] <- n
+    o.ToJsonString(JsonSerializerOptions(WriteIndented = true))
+
+/// `semantic status`: read-only against the provider; the only write is the reins stamp of an index built outside reins that is fresh.
+let statusRun (project: string) (cfg: Config) (json: bool) (out: TextWriter) : int =
+    let emit (kind: string) (lines: string list) (why: string) =
+        if json then out.WriteLine(statusJson project cfg kind why None false)
+        else for l in lines do out.WriteLine l
+        0
+    if cfg.Provider = "none" then
+        emit "off" [ "semantic: none (default): no semantic layer; candidates are full-text only"; "choose: `reins semantic use codesearch|mcp-codebase-search`" ] "provider is none"
+    else
+        match resolveProvider project cfg with
+        | Error why ->
+            emit "unavailable" [ $"semantic provider: {cfg.Provider}"; $"semantic: unavailable ({why}); candidates are full-text only (DEGRADED: no semantic leads)" ] why
+        | Ok p ->
+            let d = detect project cfg p
+            let extra = syncStamp project cfg p d
+            if json then out.WriteLine(statusJson project cfg "" "" (Some d) (not extra.IsEmpty))
+            else
+                let version = defaultArg (p.Version()) ""
+                out.WriteLine(($"semantic provider: {cfg.Provider} {version}").TrimEnd())
+                out.WriteLine $"semantic index: {stateText d.State}"
+                out.WriteLine $"basis: {d.Basis}"
+                if cfg.Provider = mcpName && d.State <> Absent then out.WriteLine $"index name: {d.IndexName}"
+                d.IndexedAt |> Option.iter (fun t -> out.WriteLine $"indexed at: {isoUtc t} (by the provider)")
+                if d.State <> Absent then out.WriteLine("semantic model: " + (if d.IndexModel = "" then "not reported by the provider (default model)" else d.IndexModel))
+                out.WriteLine("head commit: " + defaultArg d.Head "unknown")
+                d.LastChange |> Option.iter (fun t -> out.WriteLine $"last change to tracked files: {isoUtc t}")
+                for n in d.Notes do out.WriteLine $"note: {n}"
+                for l in extra do out.WriteLine l
+                match d.State with
+                | Fresh -> out.WriteLine "next: nothing to build; leads come from this index"
+                | Stale -> out.WriteLine "next: the index is older than the project: `reins semantic build --print` shows the command for you to run in your own terminal, then `reins semantic status` again"
+                | ExistsUnknown -> out.WriteLine "next: freshness cannot be read: `reins semantic build --print` shows the command for you to run if you want a rebuild, then `reins semantic status` again"
+                | Absent -> out.WriteLine "next: `reins semantic build --print` shows the command for you to run in your own terminal, then `reins semantic status` again"
+            0
+
+// ---------------------------------------------------------------------------
 // CLI: reins semantic build | status | search <query> [--limit N] [--json] | use <provider>
 // ---------------------------------------------------------------------------
 
-let private usage = "usage: reins semantic build | status | coverage | use none|codesearch|mcp-codebase-search | search <query> [--limit N] [--json] [--target DIR]"
+let private usage = "usage: reins semantic build [--print [--os windows|macos|linux] [--json]] | status [--json] | coverage | use none|codesearch|mcp-codebase-search | search <query> [--limit N] [--json] [--target DIR]"
 
 let private jsonLines (items: Hit list) (model: string) (provider: string) : string =
     let o = JsonObject()
@@ -668,10 +971,11 @@ let runCli (project: string) (out: TextWriter) (err: TextWriter) (args: string l
     let cfg, problems = readConfigChecked project
     for pr in problems do err.WriteLine $"WARN {pr}"
     match args with
-    | [ "status" ] ->
-        for l in statusLines project cfg do out.WriteLine l
-        for l in coverageLines project cfg.Provider do out.WriteLine l
-        0
+    | "status" :: rest when rest = [] || rest = [ "--json" ] ->
+        let json = (rest = [ "--json" ])
+        let code = statusRun project cfg json out
+        if not json then for l in coverageLines project cfg.Provider do out.WriteLine l
+        code
     | [ "coverage" ] ->
         let langs = CodeMap.projectLanguages project
         out.WriteLine("project languages: " + (if langs.IsEmpty then "none recognised" else String.Join(", ", langs |> List.map (fun (l, n) -> $"{l} ({n})"))))
@@ -690,6 +994,39 @@ let runCli (project: string) (out: TextWriter) (err: TextWriter) (args: string l
         | Error e ->
             err.WriteLine $"ERROR semantic use: {e}"
             1
+    | "build" :: rest when List.contains "--print" rest ->
+        let rec parse (xs: string list) (os: OsKind) (json: bool) : (OsKind * bool) option =
+            match xs with
+            | [] -> Some(os, json)
+            | "--print" :: r -> parse r os json
+            | "--json" :: r -> parse r os true
+            | "--os" :: v :: r ->
+                (match v with
+                 | "windows" -> parse r Windows json
+                 | "macos" -> parse r MacOs json
+                 | "linux" -> parse r Linux json
+                 | _ -> None)
+            | _ -> None
+        match parse rest (currentOs ()) false with
+        | None ->
+            err.WriteLine usage
+            2
+        | Some(os, json) ->
+            if cfg.Provider = "none" then
+                out.WriteLine "semantic: nothing to print: code_intel.semantic.provider is none"
+                0
+            else
+                // read-only: an index of this project that already exists (its name, for a rescan) is looked up through the provider's list
+                let existing =
+                    match resolveProvider project cfg with
+                    | Ok p when cfg.Provider = mcpName ->
+                        let d = detect project cfg p
+                        if d.State = Absent then None else Some d.IndexName
+                    | _ -> None
+                let b = buildCommand os project cfg existing
+                if json then out.WriteLine(printJson b cfg.Provider)
+                else for l in printLines b cfg.Provider do out.WriteLine l
+                0
     | [ "build" ] ->
         match resolveProvider project cfg with
         | Error why ->

@@ -41,6 +41,9 @@ let private skillAnswers = [ "keep"; "catalog"; "skip" ]
 let private yesNo = [ "yes"; "no" ]
 /// Step `semantic`: the human's choice of the semantic provider (spec 014 plan item 2); none is the default.
 let private semanticAnswers = Semantic.providerNames
+/// Step `semantic-build` (the build is the human's, run by hand): yes = the human will run the printed command, no = declined,
+/// skip-existing = a fresh index was found, nothing to build, done = the human ran it and `semantic status` was checked again.
+let private semanticBuildAnswers = [ "yes"; "no"; "skip-existing"; "done" ]
 
 /// Gate id of a decision step in the 018 store.
 let gateOf (step: string) = "setup-" + step
@@ -326,6 +329,7 @@ let private detectText (d: Detect) : string list =
 let answersOf (step: string) : string list option =
     if oldSkillStep.IsMatch step then Some skillAnswers
     elif step = "semantic" then Some semanticAnswers
+    elif step = "semantic-build" then Some semanticBuildAnswers
     elif List.contains step fixedDecisionSteps then Some yesNo
     else None
 

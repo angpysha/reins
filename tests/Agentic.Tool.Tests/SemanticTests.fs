@@ -25,6 +25,9 @@ let private commit (dir: string) (msg: string) =
 let private manifestWith (provider: string) =
     $"""{{"code_intel":{{"semantic":{{"provider":"{provider}"}}}}}}"""
 
+/// The project of the running test: the fake provider writes its index there (as the real one does).
+let private currentProject = new Threading.AsyncLocal<string>()
+
 let private withProject (manifest: string) (f: string -> unit) =
     let root = Path.Combine(Path.GetTempPath(), "agentic-sem-" + Guid.NewGuid().ToString("N"))
     let dir = Path.Combine(root, "proj")
@@ -35,14 +38,14 @@ let private withProject (manifest: string) (f: string -> unit) =
         File.WriteAllText(Path.Combine(dir, "src", "Billing.fs"), "module Billing\nlet renderInvoicePdf x = x\nlet other = 1\n")
         File.WriteAllText(Path.Combine(dir, "src", "Mail.fs"), "module Mail\nlet sendReceipt x = x\n")
         commit dir "first"
+        currentProject.Value <- dir
         Registry.withStateDirectory (Path.Combine(root, "userstate")) (fun () -> f dir)
     finally
         deleteTree root
 
 let private codesearchJson = """{"query":"q","results":[{"path":"src/Billing.fs","start_line":2,"end_line":2,"score":0.81},{"path":"src/Mail.fs","start_line":2,"score":0.5},{"path":"../outside.fs","start_line":1,"score":0.4}]}"""
 
-let private mcpAnswer =
-    let inner = """{"results":[{"filePath":"src/Billing.fs","startLine":2,"endLine":3,"similarityScore":0.92},{"filePath":"src/Mail.fs","startLine":2,"endLine":2,"similarityScore":0.61}],"totalResults":2}"""
+let private mcpWrap (inner: string) =
     let content = JsonObject()
     content["type"] <- JsonValue.Create "text"
     content["text"] <- JsonValue.Create inner
@@ -56,10 +59,35 @@ let private mcpAnswer =
     resp["result"] <- result
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n" + resp.ToJsonString() + "\n"
 
+let private mcpAnswer =
+    mcpWrap """{"results":[{"filePath":"src/Billing.fs","startLine":2,"endLine":3,"similarityScore":0.92},{"filePath":"src/Mail.fs","startLine":2,"endLine":2,"similarityScore":0.61}],"totalResults":2}"""
+
+let private iso (t: DateTimeOffset) = t.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+
+/// Shaped from the real `list_codebases` of mcp-codebase-search 0.1.15 (name, path, chunkCount, lastIngested, lastModified, status).
+let private listAnswer (codebases: (string * string * string) list) =
+    let items =
+        codebases
+        |> List.map (fun (name, path, ingested) ->
+            let ts = if ingested = "" then "" else $""","lastIngested":"{ingested}","lastModified":"{ingested}" """
+            $"""{{"name":"{name}","path":{System.Text.Json.JsonSerializer.Serialize path},"chunkCount":12,"fileCount":2,"status":"active"{ts}}}""")
+    mcpWrap ("""{"codebases":[""" + String.Join(",", items) + "]}")
+
+/// What the real codesearch keeps in `.codesearch.db/metadata.json` (seen on a real index: indexed_at, model_name, partial).
+let private writeDb (dir: string) (at: DateTimeOffset) (partial: bool) =
+    let db = Path.Combine(dir, ".codesearch.db")
+    Directory.CreateDirectory db |> ignore
+    let p = if partial then "true" else "false"
+    File.WriteAllText(Path.Combine(db, "metadata.json"), $"""{{"dimensions":384,"indexed_at":"{at.ToString("o")}","model_name":"sentence-transformers/all-MiniLM-L6-v2 (quantized)","partial":{p},"total_chunks":3}}""")
+
 /// A fake provider. `Calls` keeps (argv, stdin) of every call that passed the guard, `Refused` the others.
 type private Fake(name: string, ?installed: bool, ?searchFails: bool) =
     member val Calls: (string list * string option) list = [] with get, set
     member val Refused: string list list = [] with get, set
+    /// What `list_codebases` returns: (name, path, lastIngested iso or ""). An ingest adds or refreshes the entry.
+    member val Codebases: (string * string * string) list = [] with get, set
+    member val ListFails = false with get, set
+    member val StatsNoDb = false with get, set
     member this.Provider: Semantic.Provider =
         { Name = name
           Installed = defaultArg installed true
@@ -72,10 +100,16 @@ type private Fake(name: string, ?installed: bool, ?searchFails: bool) =
                 else
                     this.Calls <- this.Calls @ [ argv, stdin ]
                     match argv with
+                    | [ "codesearch"; "-q"; "stats" ] -> Some 0, (if this.StatsNoDb then "No database found!\n" else "Database Statistics\nIndexed: Yes\n")
                     | [ "codesearch"; "-q"; "index"; "." ] ->
+                        if not (isNull currentProject.Value) then writeDb currentProject.Value (DateTimeOffset.UtcNow.AddMinutes 1.0) false
                         Some 0, "Codesearch Indexer\n Project: x\n Model: sentence-transformers/all-MiniLM-L6-v2 (quantized) (384 dims)\nDone\n"
                     | "codesearch" :: _ :: "search" :: _ -> if defaultArg searchFails false then Some 1, "" else Some 0, codesearchJson
-                    | "mcp-codebase-ingest" :: _ -> Some 0, "Ingested 2 files\n"
+                    | "mcp-codebase-ingest" :: _ :: path :: _ :: n :: _ ->
+                        this.Codebases <- (this.Codebases |> List.filter (fun (x, _, _) -> x <> n)) @ [ n, path, iso (DateTimeOffset.UtcNow.AddMinutes 1.0) ]
+                        Some 0, "Ingested 2 files\n"
+                    | [ "mcp-codebase-search" ] when (match stdin with Some t -> t.Contains "list_codebases" | None -> false) ->
+                        if this.ListFails then Some 1, "" else Some 0, listAnswer this.Codebases
                     | [ "mcp-codebase-search" ] -> Some 0, mcpAnswer
                     | _ -> Some 0, "" }
 
@@ -164,11 +198,14 @@ let ``codesearch build records the model, ignores the index and goes stale after
             Assert.Contains(".codesearch.db/", Apply.ignoreEntries)
             let _, s1, _ = runCli dir [ "status" ]
             Assert.Contains("semantic model: sentence-transformers/all-MiniLM-L6-v2 (quantized)", s1)
-            Assert.Contains("fresh: index commit equals HEAD", s1)
+            Assert.Contains("semantic index: fresh", s1)
+            Assert.Contains("reins stamp: built at HEAD", s1)
             File.WriteAllText(Path.Combine(dir, "src", "New.fs"), "module New\n")
             commit dir "second"
+            // the fake stamps its index a minute ahead (robust against whole-second commit times): put the provider's time before the commit
+            writeDb dir (DateTimeOffset.UtcNow.AddHours -1.0) false
             let _, s2, _ = runCli dir [ "status" ]
-            Assert.Contains("stale:", s2)
+            Assert.Contains("semantic index: stale", s2)
             Assert.Empty(fake.Refused)))
 
 [<Fact>]
@@ -203,7 +240,7 @@ let ``no provider chosen, absent binary, never built: said plainly, exit 0`` () 
     withProject (manifestWith "codesearch") (fun dir ->
         Semantic.withProvider (Fake("codesearch")).Provider (fun () ->
             let _, s, _ = runCli dir [ "status" ]
-            Assert.Contains("not built", s)))
+            Assert.Contains("semantic index: absent", s)))
 
 // ---------------------------------------------------------------------------
 // Search parsing
@@ -499,7 +536,7 @@ let ``a build past the manifest limit fails with the reason and the next command
             Assert.Contains("Next: raise the limit and run `reins semantic build` again, or `reins semantic use none`", err)
             Assert.Equal(600_000, snd seen[0])
             let _, status, _ = runCli dir [ "status" ]
-            Assert.Contains("not built", status)))
+            Assert.Contains("semantic index: absent", status)))
 
 [<Fact>]
 let ``the build limit is a manifest value, default 10, and a bad value is reported`` () =
@@ -563,3 +600,292 @@ let ``the setup skill keeps its size, names the step and its module`` () =
     for needle in [ "--step semantic"; "reins tools check"; "reins semantic use"; "reins semantic build"; "none" ] do Assert.Contains(needle, skill)
     let m = File.ReadAllText(Path.Combine(root, "core", "skills", "pipeline-setup", "modules", "semantic-index.md")).Replace("\r\n", "\n")
     for needle in [ "local Rust binary"; "npm package"; "Offline"; "default"; "--step semantic-build" ] do Assert.Contains(needle, m)
+
+// ---------------------------------------------------------------------------
+// E3c: an index that already exists (status), the manual build command (--print), the setup branch
+// ---------------------------------------------------------------------------
+
+let private json (out: string) = JsonNode.Parse(out).AsObject()
+let private jstr (o: JsonObject) (k: string) = o[k].GetValue<string>()
+let private now = DateTimeOffset.UtcNow
+let private never (fake: Fake) =
+    // status and print never build
+    Assert.DoesNotContain(fake.Calls, fun (a, _) -> a |> List.contains "index" || a.Head = "mcp-codebase-ingest")
+    Assert.Empty fake.Refused
+
+[<Fact>]
+let ``codesearch status: absent, fresh, stale, partial and unknown, each with its basis, and never a build`` () =
+    // absent: no .codesearch.db
+    withProject (manifestWith "codesearch") (fun dir ->
+        let fake = Fake("codesearch")
+        Semantic.withProvider fake.Provider (fun () ->
+            let _, out, _ = runCli dir [ "status" ]
+            Assert.Contains("semantic index: absent", out)
+            Assert.Contains("no .codesearch.db", out)
+            Assert.Equal("absent", jstr (json (let _, o, _ = runCli dir [ "status"; "--json" ] in o)) "state")
+            never fake))
+    // absent: the folder exists but the provider says there is no database
+    withProject (manifestWith "codesearch") (fun dir ->
+        let fake = Fake("codesearch")
+        fake.StatsNoDb <- true
+        writeDb dir (now.AddMinutes 1.0) false
+        Semantic.withProvider fake.Provider (fun () ->
+            Assert.Contains("semantic index: absent", (let _, o, _ = runCli dir [ "status" ] in o))))
+    // fresh by the provider's timestamp: built outside reins, no stamp yet
+    withProject (manifestWith "codesearch") (fun dir ->
+        let fake = Fake("codesearch")
+        writeDb dir (now.AddMinutes 1.0) false
+        Semantic.withProvider fake.Provider (fun () ->
+            let _, out, _ = runCli dir [ "status" ]
+            Assert.Contains("semantic index: fresh", out)
+            Assert.Contains("basis: provider timestamp: .codesearch.db/metadata.json indexed_at", out)
+            Assert.Contains("is not older than the last change to tracked files", out)
+            Assert.Contains("semantic model: sentence-transformers/all-MiniLM-L6-v2 (quantized)", out)
+            never fake))
+    // stale by the provider's timestamp
+    withProject (manifestWith "codesearch") (fun dir ->
+        let fake = Fake("codesearch")
+        writeDb dir (DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero)) false
+        Semantic.withProvider fake.Provider (fun () ->
+            let _, out, _ = runCli dir [ "status" ]
+            Assert.Contains("semantic index: stale", out)
+            Assert.Contains("is older than the last change to tracked files", out)
+            Assert.Contains("reins semantic build --print", out)
+            Assert.Equal("manual-build", jstr (json (let _, o, _ = runCli dir [ "status"; "--json" ] in o)) "setup_action")
+            never fake))
+    // stale: the provider marks the index partial, whatever its time
+    withProject (manifestWith "codesearch") (fun dir ->
+        let fake = Fake("codesearch")
+        writeDb dir (now.AddMinutes 1.0) true
+        Semantic.withProvider fake.Provider (fun () ->
+            let _, out, _ = runCli dir [ "status" ]
+            Assert.Contains("semantic index: stale", out)
+            Assert.Contains("partial", out)))
+    // stale by the reins stamp: built by reins at an older commit, no readable provider time
+    withProject (manifestWith "codesearch") (fun dir ->
+        let fake = Fake("codesearch")
+        Semantic.withProvider fake.Provider (fun () ->
+            runCli dir [ "build" ] |> ignore
+            File.Delete(Path.Combine(dir, ".codesearch.db", "metadata.json"))
+            File.WriteAllText(Path.Combine(dir, "src", "New.fs"), "module New\n")
+            commit dir "second"
+            let _, out, _ = runCli dir [ "status" ]
+            Assert.Contains("semantic index: stale", out)
+            Assert.Contains("basis: reins stamp: built at commit", out)))
+    // exists, freshness unknown: a database folder, no metadata, no stamp
+    withProject (manifestWith "codesearch") (fun dir ->
+        let fake = Fake("codesearch")
+        Directory.CreateDirectory(Path.Combine(dir, ".codesearch.db")) |> ignore
+        Semantic.withProvider fake.Provider (fun () ->
+            let _, out, _ = runCli dir [ "status" ]
+            Assert.Contains("semantic index: exists, freshness unknown", out)
+            let j = json (let _, o, _ = runCli dir [ "status"; "--json" ] in o)
+            Assert.Equal("exists-unknown", jstr j "state")
+            Assert.Equal("manual-build", jstr j "setup_action")
+            Assert.False(File.Exists(Semantic.stampPath dir), "no stamp is written when freshness is not known")
+            never fake))
+
+[<Fact>]
+let ``mcp-codebase-search status: absent, fresh by path under another name, stale, unknown, and an unreadable list`` () =
+    let me (dir: string) = Path.GetFullPath(dir).Replace('\\', '/')
+    // absent: the list holds only another project
+    withProject (manifestWith "mcp-codebase-search") (fun dir ->
+        let fake = Fake("mcp-codebase-search")
+        fake.Codebases <- [ "other-proj", "/somewhere/else", iso now ]
+        Semantic.withProvider fake.Provider (fun () ->
+            let _, out, _ = runCli dir [ "status" ]
+            Assert.Contains("semantic index: absent", out)
+            Assert.Contains("list_codebases has no codebase with this project's path or name", out)
+            Assert.Equal("absent", jstr (json (let _, o, _ = runCli dir [ "status"; "--json" ] in o)) "state")
+            never fake))
+    // fresh: ingested earlier under the human's own name, matched by path; the stamp is written with that name
+    withProject (manifestWith "mcp-codebase-search") (fun dir ->
+        let fake = Fake("mcp-codebase-search")
+        fake.Codebases <- [ "my-old-name", me dir, iso (now.AddMinutes 1.0) ]
+        Semantic.withProvider fake.Provider (fun () ->
+            let _, out, _ = runCli dir [ "status" ]
+            Assert.Contains("semantic index: fresh", out)
+            Assert.Contains("basis: provider timestamp: list_codebases lastIngested", out)
+            Assert.Contains("index name: my-old-name", out)
+            Assert.Contains("reins stamp: written from this check", out)
+            let stamp = (Semantic.readStamp dir).Value
+            Assert.Equal("my-old-name", stamp.Name)
+            Assert.Equal(CodeMap.headCommit dir |> Option.get, stamp.Commit)
+            // the leads now search that name
+            let leads = Semantic.leads dir "invoice" 5
+            Assert.Equal("fresh", leads.State)
+            let search = fake.Calls |> List.filter (fun (a, i) -> a = [ "mcp-codebase-search" ] && (defaultArg i "").Contains "search_codebases" && true) |> List.head |> snd |> Option.get
+            Assert.Contains("\"codebaseName\":\"my-old-name\"", search.Replace(" ", ""))
+            never fake))
+    // fresh, matched by the worktree name when the path differs
+    withProject (manifestWith "mcp-codebase-search") (fun dir ->
+        let fake = Fake("mcp-codebase-search")
+        fake.Codebases <- [ Semantic.indexName dir, "/moved/away", iso (now.AddMinutes 1.0) ]
+        Semantic.withProvider fake.Provider (fun () ->
+            Assert.Contains("semantic index: fresh", (let _, o, _ = runCli dir [ "status" ] in o))))
+    // stale: the provider's own time is older than the last change
+    withProject (manifestWith "mcp-codebase-search") (fun dir ->
+        let fake = Fake("mcp-codebase-search")
+        fake.Codebases <- [ "p", me dir, "2020-01-01T00:00:00.000Z" ]
+        Semantic.withProvider fake.Provider (fun () ->
+            let _, out, _ = runCli dir [ "status" ]
+            Assert.Contains("semantic index: stale", out)
+            Assert.Contains("is older than the last change to tracked files", out)
+            Assert.False(File.Exists(Semantic.stampPath dir))
+            never fake))
+    // exists, freshness unknown: listed, with no time
+    withProject (manifestWith "mcp-codebase-search") (fun dir ->
+        let fake = Fake("mcp-codebase-search")
+        fake.Codebases <- [ "p", me dir, "" ]
+        Semantic.withProvider fake.Provider (fun () ->
+            let j = json (let _, o, _ = runCli dir [ "status"; "--json" ] in o)
+            Assert.Equal("exists-unknown", jstr j "state")
+            Assert.Equal("p", jstr j "index_name")
+            never fake))
+    // the list cannot be read: absent, and the reason is said (nothing is invented)
+    withProject (manifestWith "mcp-codebase-search") (fun dir ->
+        let fake = Fake("mcp-codebase-search")
+        fake.ListFails <- true
+        Semantic.withProvider fake.Provider (fun () ->
+            let _, out, _ = runCli dir [ "status" ]
+            Assert.Contains("semantic index: absent", out)
+            Assert.Contains("the provider's list could not be read", out)))
+
+[<Fact>]
+let ``status of none and of a provider that is not installed says so in json too`` () =
+    withProject "{}" (fun dir ->
+        Assert.Equal("off", jstr (json (let _, o, _ = runCli dir [ "status"; "--json" ] in o)) "state"))
+    withProject (manifestWith "codesearch") (fun dir ->
+        Semantic.withProvider (Fake("codesearch", installed = false)).Provider (fun () ->
+            let j = json (let _, o, _ = runCli dir [ "status"; "--json" ] in o)
+            Assert.Equal("unavailable", jstr j "state")
+            Assert.Contains("not installed", jstr j "reason")))
+
+[<Fact>]
+let ``an index built outside reins gets the reins stamp from the status check, and the leads work`` () =
+    withProject (manifestWith "codesearch") (fun dir ->
+        let fake = Fake("codesearch")
+        writeDb dir (now.AddMinutes 1.0) false
+        Semantic.withProvider fake.Provider (fun () ->
+            Assert.Equal("not-built", (Semantic.leads dir "invoice" 5).State)
+            let _, out, _ = runCli dir [ "status" ]
+            Assert.Contains("reins stamp: written from this check", out)
+            let stamp = (Semantic.readStamp dir).Value
+            Assert.Equal(CodeMap.headCommit dir |> Option.get, stamp.Commit)
+            Assert.Equal("codesearch", stamp.Provider)
+            Assert.Equal("sentence-transformers/all-MiniLM-L6-v2 (quantized)", stamp.Model)
+            Assert.Equal("1.7.9", stamp.ProviderVersion)
+            let ignored = Tools.runArgv (Tools.resolveExecutable "git").Value [ "check-ignore"; "-q"; "--no-index"; "--"; ".codesearch.db/x" ] dir 10_000
+            Assert.Equal(Some 0, ignored.ExitCode)
+            // a second check changes nothing and says the stamp is the basis
+            let _, again, _ = runCli dir [ "status" ]
+            Assert.DoesNotContain("written from this check", again)
+            Assert.Contains("basis: reins stamp: built at HEAD", again)
+            Assert.Equal("fresh", (Semantic.leads dir "invoice" 5).State)
+            never fake))
+
+[<Fact>]
+let ``build --print gives the exact command for each provider and OS and runs nothing`` () =
+    let cases =
+        [ "windows", "PowerShell", "Set-Location -LiteralPath"
+          "macos", "sh (bash or zsh)", "cd '"
+          "linux", "sh (bash or zsh)", "cd '" ]
+    for provider in [ "codesearch"; "mcp-codebase-search" ] do
+        for os, shell, cd in cases do
+            withProject (manifestWith provider) (fun dir ->
+                let fake = Fake(provider)
+                Semantic.withProvider fake.Provider (fun () ->
+                    let code, out, _ = runCli dir [ "build"; "--print"; "--os"; os ]
+                    Assert.Equal(0, code)
+                    let lines = out.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                    Assert.Contains($"run these lines in your own terminal ({shell}, {os}); reins runs nothing here", lines[0])
+                    let shownDir = Path.GetFullPath(dir).Replace('\\', '/')
+                    Assert.DoesNotContain("\\", lines[1])
+                    Assert.Equal((if os = "windows" then $"  Set-Location -LiteralPath '{shownDir}'" else $"  cd '{shownDir}'"), lines[1])
+                    Assert.StartsWith("  " + cd.Substring(0, 2), lines[1])
+                    if provider = "codesearch" then
+                        Assert.Equal("  codesearch -q index .", lines[2])
+                        Assert.Contains(".codesearch.db/", out)
+                    else
+                        Assert.Equal($"  mcp-codebase-ingest --path '{shownDir}' --name {Semantic.indexName dir}", lines[2])
+                    Assert.Contains("8 minutes", out)
+                    Assert.Contains("no time limit", out)
+                    Assert.Contains("reins semantic status", out)
+                    never fake))
+    // an existing mcp codebase is reused: its name and --rescan
+    withProject (manifestWith "mcp-codebase-search") (fun dir ->
+        let fake = Fake("mcp-codebase-search")
+        fake.Codebases <- [ "my-old-name", Path.GetFullPath(dir).Replace('\\', '/'), "2020-01-01T00:00:00.000Z" ]
+        Semantic.withProvider fake.Provider (fun () ->
+            let _, out, _ = runCli dir [ "build"; "--print"; "--os"; "linux" ]
+            Assert.Contains("--name my-old-name --rescan", out)
+            never fake))
+    // json form, none, a bad option
+    withProject (manifestWith "codesearch") (fun dir ->
+        Semantic.withProvider (Fake("codesearch")).Provider (fun () ->
+            let j = json (let _, o, _ = runCli dir [ "build"; "--print"; "--json"; "--os"; "linux" ] in o)
+            Assert.Equal("linux", jstr j "os")
+            Assert.True(j["runs_nothing"].GetValue<bool>())
+            Assert.Equal(2, j["commands"].AsArray().Count)
+            let bad, _, err = runCli dir [ "build"; "--print"; "--os"; "plan9" ]
+            Assert.Equal(2, bad)
+            Assert.Contains("usage:", err)))
+    withProject "{}" (fun dir ->
+        let code, out, _ = runCli dir [ "build"; "--print" ]
+        Assert.Equal(0, code)
+        Assert.Contains("nothing to print", out))
+
+[<Fact>]
+let ``a path with a quote is quoted for each shell`` () =
+    let cfg : Semantic.Config = { Provider = "codesearch"; BuildTimeoutMinutes = 10 }
+    let unix = Semantic.buildCommand Semantic.Linux "/tmp/it's here" cfg None
+    Assert.Equal("cd '/tmp/it'\\''s here'", unix.Lines[0])
+    let win = Semantic.buildCommand Semantic.Windows "/tmp/it's here" cfg None
+    Assert.Equal("Set-Location -LiteralPath '/tmp/it''s here'", win.Lines[0])
+
+[<Fact>]
+let ``setup branch: a fresh index skips the build, every other state shows the manual command`` () =
+    let table =
+        [ Semantic.Fresh, "skip-existing"
+          Semantic.Stale, "manual-build"
+          Semantic.ExistsUnknown, "manual-build"
+          Semantic.Absent, "manual-build" ]
+    for (st, action) in table do
+        Assert.Equal(action, fst (Semantic.setupAction st))
+    Assert.Equal("reins semantic build --print", snd (Semantic.setupAction Semantic.Absent))
+    // the branch as the tool reports it, for each state (codesearch)
+    let actionFor (setup: string -> unit) (dir: string) =
+        setup dir
+        Semantic.withProvider (Fake("codesearch")).Provider (fun () ->
+            jstr (json (let _, o, _ = runCli dir [ "status"; "--json" ] in o)) "setup_action")
+    withProject (manifestWith "codesearch") (fun dir -> Assert.Equal("skip-existing", actionFor (fun d -> writeDb d (now.AddMinutes 1.0) false) dir))
+    withProject (manifestWith "codesearch") (fun dir -> Assert.Equal("manual-build", actionFor (fun d -> writeDb d (DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero)) false) dir))
+    withProject (manifestWith "codesearch") (fun dir -> Assert.Equal("manual-build", actionFor (fun d -> Directory.CreateDirectory(Path.Combine(d, ".codesearch.db")) |> ignore) dir))
+    withProject (manifestWith "codesearch") (fun dir -> Assert.Equal("manual-build", actionFor ignore dir))
+    // the answers of `semantic-build`
+    let root = Path.Combine(Path.GetTempPath(), "agentic-sem-setup2-" + Guid.NewGuid().ToString("N"))
+    try
+        let project = Path.Combine(root, "project")
+        Directory.CreateDirectory project |> ignore
+        Registry.withStateDirectory (Path.Combine(root, "state")) (fun () ->
+            let rec' (answer: string) =
+                let o, e = new StringWriter(), new StringWriter()
+                Setup.runCli root project (DateTime(2026, 12, 22, 9, 0, 0, DateTimeKind.Utc)) o e [ "record"; "--step"; "semantic-build"; "--answer"; answer ]
+            for a in [ "yes"; "no"; "skip-existing"; "done" ] do Assert.Equal(0, rec' a)
+            Assert.Equal(1, rec' "fresh"))
+    finally
+        deleteTree root
+
+[<Fact>]
+let ``the setup skill and module: the human builds, the agent shows the print command and never runs the build`` () =
+    let rec up (d: string) = if File.Exists(Path.Combine(d, "core", "skills", "pipeline-setup", "SKILL.md")) then d else up (Path.GetDirectoryName d)
+    let root = up (AppContext.BaseDirectory)
+    let read (parts: string list) = File.ReadAllText(Path.Combine(root :: parts |> List.toArray)).Replace("\r\n", "\n")
+    let skill = read [ "core"; "skills"; "pipeline-setup"; "SKILL.md" ]
+    let m = read [ "core"; "skills"; "pipeline-setup"; "modules"; "semantic-index.md" ]
+    Assert.True(skill.Split('\n').Length <= 80, "SKILL.md stays within its cap")
+    for needle in [ "reins semantic status"; "reins semantic build --print"; "skip-existing"; "you never run `reins semantic build`"; "wait" ] do Assert.Contains(needle, skill)
+    for needle in [ "semantic-build=skip(existing)"; "`fresh`"; "`stale`"; "exists, freshness unknown"; "`absent`"; "reins semantic build --print"; "the human, by hand"; "never runs it"; "--answer done"; "--answer skip-existing" ] do Assert.Contains(needle, m)
+    // the old way (ask, then run the build) is gone
+    Assert.DoesNotContain("on yes `reins semantic build`", skill)
+    Assert.DoesNotContain("On yes run `reins semantic build`", m)

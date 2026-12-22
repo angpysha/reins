@@ -581,18 +581,27 @@ rules:
     rule: "Spec 014 plan item 2, spec 016 T024: when the human has chosen a semantic provider (code_intel.semantic.provider) and its index is fresh, the implement brief's \"Possible existing code\" and the prior-work candidates list its hits labelled [semantic] next to the full-text ones; a semantic hit is a lead, and an evidence block that rests on it alone (found_by: semantic, or a citation with source: semantic and no confirmed_by) is refused"
     source: "owner decision 2026-12-22, spec 014 FR-051, FR-055"
     enforcement: partial
-    gap: "whether the agent confirmed a lead with an exact search is its own claim (confirmed_by is a word, only the file:line is checked); the default is no provider; a stale, unbuilt or absent index gives no leads and is labelled, not rebuilt; codesearch does not index F# files; mcp-codebase-search ingest and search were not run against the real package (its model is not cached); the recall verb is not merged"
+    gap: "whether the agent confirmed a lead with an exact search is its own claim (confirmed_by is a word, only the file:line is checked); the default is no provider; a stale, unbuilt or absent index gives no leads and is labelled, not rebuilt (`semantic status` finds an index built outside reins and writes the stamp); codesearch does not index F# files; mcp-codebase-search ingest and search were not run against the real package (its model is not cached); the recall verb is not merged"
     enforced_by:
       - "reins step next (Semantic.leads merged into the reuse check and the prior-work check; card.semantic and metrics.code_intel.semantic)"
       - "reins step done (semantic_only and unconfirmed_semantic refuse the evidence block)"
       - "reins runs --report (section Code intelligence names the semantic provider and a degraded state)"
   - id: semantic-provider-guarded
-    rule: "The semantic provider is run only through a fixed argument list (codesearch index, stats, search; mcp-codebase-ingest; the mcp-codebase-search server for search and list only); its install, setup, serve, clear, hooks, config and model verbs are never run, and each provider uses its default model"
+    rule: "The semantic provider is run only through a fixed argument list (codesearch index, stats, search; mcp-codebase-ingest; the mcp-codebase-search server for search and list_codebases only); its install, setup, serve, clear, hooks, config and model verbs are never run, and each provider uses its default model"
     source: "owner decision 2026-12-22 (same rule as CodeMap.allowedArgv)"
     enforcement: partial
     gap: "the guard is in the tool's own calls; an agent can still run the provider's binary itself in its shell unless a host hook blocks it"
     enforced_by:
       - "reins semantic (Semantic.allowedArgv refuses every other argv before a program starts; tested for both providers)"
+  - id: setup-semantic-build-is-human
+    rule: "FR-023 (spec 008): the semantic index is built by the human, by hand, in their own terminal; the setup agent shows `reins semantic build --print`, waits, and confirms with `reins semantic status`, and never runs `reins semantic build` or the provider's indexer; a fresh existing index is skipped (`semantic-build` answer skip-existing)"
+    source: "owner decision 2026-12-22, spec 008 FR-023"
+    enforcement: instruction
+    gap: "the agent not running the build is an instruction in the setup skill and its module; the tool cannot tell who started `reins semantic build`, and the agent has a shell. Tool-enforced parts: `semantic build --print` runs nothing, `semantic status` never builds (it only reads through the guarded calls and writes the reins stamp), the status states and the skip/manual branch are tested"
+    enforced_by:
+      - "core/skills/pipeline-setup/SKILL.md and modules/semantic-index.md (text)"
+      - "reins semantic status (Semantic.detect: read-only; states fresh, stale, exists-unknown, absent)"
+      - "reins semantic build --print (Semantic.buildCommand: prints, runs nothing)"
   - id: review-brief-task-diff-evidence
     rule: "FR-054, Validation 6: the review package holds the task, the diff and the evidence of the reviewed task (not another task's), and never the implementer's summary or brief"
     source: "spec 014 FR-054, spec 017 FR-001, plan E Validation 6"
