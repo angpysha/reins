@@ -1,3 +1,5 @@
+> Note: the command is now `reins` (this record keeps the old name `agentic-tool`).
+
 # Native `/pipeline-adapt` skill with strict parameters + `agentic-tool recommend`
 
 "Run .agents adapt" was a free-form prompt: agents hand-wrote the recommendation JSON and could

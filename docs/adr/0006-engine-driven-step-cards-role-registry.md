@@ -1,3 +1,5 @@
+> Note: the command is now `reins` (this record keeps the old name `agentic-tool`).
+
 # Engine-driven step cards, role registry and discovered lanes
 
 Lanes and agents were static: five lane ids and ten agent names were repeated across tool

@@ -28,13 +28,13 @@ let setupHosts = [ "claude"; "copilot" ]
 let proposedFolders = [ ".claude/skills"; ".github/skills"; ".agents/custom"; ".agents/custom/migrated" ]
 
 /// The steps of the summary, in order (FR-015).
-let summarySteps = [ "detect"; "install"; "tools"; "old-skills"; "chat-import"; "chat-summary"; "memory-reindex"; "code-map"; "semantic"; "code-style"; "verify" ]
+let summarySteps = [ "detect"; "prereq"; "install"; "packs"; "tools"; "old-skills"; "chat-import"; "chat-summary"; "memory-reindex"; "code-map"; "semantic"; "code-style"; "verify" ]
 
 let summaryStatuses = [ "ok"; "fail"; "skip"; "not-available-yet" ]
 
 /// Step names of a recorded decision, and the answers each may take.
 let private fixedDecisionSteps =
-    [ "folders"; "install"; "update"; "tools"; "memory-reindex"; "code-map"; "semantic-build"; "chat-import"; "chat-import-collect"
+    [ "folders"; "prereq"; "install"; "update"; "packs"; "tools"; "memory-reindex"; "code-map"; "semantic-build"; "chat-import"; "chat-import-collect"
       "chat-accept"; "chat-summary"; "chat-summary-index"; "style"; "style-collect"; "style-write"; "style-overwrite"; "style-index" ]
 let private oldSkillStep = Regex("^old-skill-[a-z0-9][a-z0-9._-]{0,63}$", RegexOptions.Compiled)
 let private skillAnswers = [ "keep"; "catalog"; "skip" ]
@@ -408,11 +408,64 @@ let summaryLines (results: StepResult list) : string list =
       yield (if fails = 0 then "result: no failed step" else $"result: {fails} failed step(s); run the next command of each, then run the setup again") ]
 
 // ---------------------------------------------------------------------------
+// A written summary that survives a failure (FR-008): `.agents/setup-summary.md` for the human, `.agents/setup-state.json`
+// for the next run. `summary --write` merges what the run reported over the earlier state, so a rerun continues from the
+// failed step: a step it does not report keeps its earlier status, a reported step replaces it.
+// ---------------------------------------------------------------------------
+
+let statePath (root: string) = Path.Combine(root, ".agents", "setup-state.json")
+let summaryPath (root: string) = Path.Combine(root, ".agents", "setup-summary.md")
+
+/// The steps of the last written summary (empty when none or unreadable).
+let readState (root: string) : StepResult list =
+    try
+        if not (File.Exists(statePath root)) then []
+        else
+            match JsonNode.Parse(File.ReadAllText(statePath root)) with
+            | :? JsonObject as o ->
+                match o["steps"] with
+                | :? JsonArray as a ->
+                    [ for n in a do
+                          match n with
+                          | :? JsonObject as x ->
+                              let g (k: string) = match x[k] with :? JsonValue as v -> (match v.TryGetValue<string>() with | true, t when not (isNull t) -> t | _ -> "") | _ -> ""
+                              if List.contains (g "step") summarySteps && List.contains (g "status") summaryStatuses then
+                                  yield { Step = g "step"; Status = g "status"; Next = g "next" }
+                          | _ -> () ]
+                | _ -> []
+            | _ -> []
+    with _ -> []
+
+/// What this run reported over what the earlier run left: unreported steps keep their earlier status.
+let mergeState (earlier: StepResult list) (reported: StepResult list) : StepResult list =
+    let now = reported |> List.map (fun r -> r.Step) |> Set.ofList
+    let carried = earlier |> List.filter (fun r -> not (now.Contains r.Step)) |> List.map (fun r -> if r.Status = "fail" then r else { r with Next = "earlier run" })
+    reported @ carried
+
+let writeState (root: string) (results: StepResult list) (lines: string list) : unit =
+    let o = JsonObject()
+    o["version"] <- JsonValue.Create 1
+    let a = JsonArray()
+    for s in summarySteps do
+        match results |> List.tryFind (fun r -> r.Step = s) with
+        | Some r ->
+            let x = JsonObject()
+            x["step"] <- JsonValue.Create r.Step
+            x["status"] <- JsonValue.Create r.Status
+            x["next"] <- JsonValue.Create(fst (Secrets.redact r.Next))
+            a.Add x
+        | None -> ()
+    o["steps"] <- a
+    PathSafety.createDir (Path.Combine(root, ".agents"))
+    PathSafety.SafeFile.WriteAllText(statePath root, o.ToJsonString jsonOptions + "\n")
+    PathSafety.SafeFile.WriteAllText(summaryPath root, String.Join("\n", lines) + "\n")
+
+// ---------------------------------------------------------------------------
 // CLI
 // ---------------------------------------------------------------------------
 
 let private usage =
-    "usage: reins setup detect [--folders a,b] [--json] | setup record --step S --answer A [--reason R] [--saw PATH] [--recommended T] | setup summary [--step NAME=STATUS[:NEXT]]... [--target DIR]"
+    "usage: reins setup detect [--folders a,b] [--json] | setup record --step S --answer A [--reason R] [--saw PATH] [--recommended T] | setup summary [--step NAME=STATUS[:NEXT]]... [--write] | setup prereq|packs|doctor [--json] [--target DIR]"
 
 /// `--flag value` pairs (repeatable flags keep every value), bare `--json`, and the unknown rest.
 let private parse (valued: string list) (args: string list) : Result<Map<string, string list> * bool, string> =
@@ -420,6 +473,7 @@ let private parse (valued: string list) (args: string list) : Result<Map<string,
         match xs with
         | [] -> Ok(m, json)
         | "--json" :: r -> go r m true
+        | "--write" :: r -> go r (Map.add "--write" [ "1" ] m) json
         | f :: v :: r when List.contains f valued -> go r (Map.add f ((Map.tryFind f m |> Option.defaultValue []) @ [ v ]) m) json
         | [ f ] when List.contains f valued -> Error $"missing value for {f}"
         | a :: _ -> Error $"unexpected argument '{a}'"
@@ -477,10 +531,15 @@ let runCli (catalog: string) (cwd: string) (now: DateTime) (out: TextWriter) (er
                 match parsed |> List.tryPick (fun r -> match r with Error e -> Some e | _ -> None) with
                 | Some e -> fail e
                 | None ->
-                    let results = parsed |> List.choose (fun r -> match r with Ok x -> Some x | _ -> None)
+                    let reported = parsed |> List.choose (fun r -> match r with Ok x -> Some x | _ -> None)
+                    let write = Map.containsKey "--write" m
+                    let results = if write then mergeState (readState root) reported else reported
                     // FR-016: the summary carries no secret: the commands are scanned like any text the tool writes
                     let lines = summaryLines results |> List.map (fun l -> let red, _ = Secrets.redact l in red)
                     for l in lines do out.WriteLine l
+                    if write then
+                        writeState root results lines
+                        out.WriteLine "written: .agents/setup-summary.md, .agents/setup-state.json (a rerun continues from the failed step)"
                     if results |> List.exists (fun r -> r.Status = "fail") then 1 else 0
             | _ -> fail "unknown verb"
     | _ -> fail "expected detect | record | summary | style"

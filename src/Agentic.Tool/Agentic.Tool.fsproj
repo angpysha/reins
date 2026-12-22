@@ -98,6 +98,7 @@
     <Compile Include="MemorySummary.fs" />
     <Compile Include="SetupStyle.fs" />
     <Compile Include="Setup.fs" />
+    <Compile Include="SetupDoctor.fs" />
     <Compile Include="Help.fs" />
     <Compile Include="Program.fs" />
     <None Include="../../README.md" Pack="true" PackagePath="\" Link="README.md" />

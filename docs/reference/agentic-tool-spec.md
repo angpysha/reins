@@ -9,7 +9,7 @@ parent: docs/install.md
 
 Specification for the distributable installer CLI and the bootstrap flow that turns any
 repository into an agent-orchestrated SDLC project. This document is the contract for the
-tool; local development uses `bin/agentic-tool.ps1` (PowerShell Core wrapper).
+tool; local development uses `bin/reins.ps1` (PowerShell Core wrapper).
 
 > Naming: `reins` is the **working name**. Candidates: `reins`,
 > `agentic-helper`, `aidp` (ai-dev-pipeline). Final name is decided before first publish;

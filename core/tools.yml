@@ -40,6 +40,30 @@ tools:
       linux-x64: "uv tool install specify-cli --from git+https://github.com/github/spec-kit.git"
       macos-arm64: "uv tool install specify-cli --from git+https://github.com/github/spec-kit.git"
 
+  # Prerequisites that `reins setup prereq` reports before install (spec 008 FR-001, FR-006). git is required by every lane;
+  # uv only runs the install line of `specify`.
+  - id: git
+    kind: vcs
+    need: { default: required }
+    platforms: [windows-x64, linux-x64, macos-arm64]
+    version: { argv: [git, --version], regex: '(\d+\.\d+\.\d+)' }
+    probe: { argv: [git, --version], expect_exit: 0 }
+    fix:
+      windows-x64: "winget install --id Git.Git"
+      linux-x64: "Install git with the package manager of the distribution (for example: sudo apt install git)"
+      macos-arm64: "brew install git (or: xcode-select --install)"
+
+  - id: uv
+    kind: script-runtime
+    need: { default: optional }
+    platforms: [windows-x64, linux-x64, macos-arm64]
+    version: { argv: [uv, --version], regex: '(\d+\.\d+\.\d+)' }
+    probe: { argv: [uv, --version], expect_exit: 0 }
+    fix:
+      windows-x64: "winget install --id astral-sh.uv"
+      linux-x64: "See https://docs.astral.sh/uv/getting-started/installation/"
+      macos-arm64: "brew install uv"
+
   - id: br
     kind: tracker-cli
     applies_if: "tracker.type=beads"

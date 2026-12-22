@@ -28,7 +28,7 @@ brew install powershell
 
 | Task | Command |
 |------|---------|
-| Tool from source | `pwsh ./bin/agentic-tool.ps1` |
+| Tool from source | `pwsh ./bin/reins.ps1` |
 | Build + pack + install | `pwsh ./scripts/build-tool.ps1 -Pack -Install` |
 | Sync | `pwsh .agents/scripts/sync-to-host.ps1 -AgentHost cursor,claude` |
 | Verify | `pwsh .agents/scripts/verify-pipeline.ps1 .` |
