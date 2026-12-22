@@ -299,6 +299,31 @@ Overlay path: `packs/<pack>/workflows/overlays/<workflow-id>/<pack>-<name>.yml` 
   9. Remove the `query` provider → run record shows `query: unavailable`, `report.md` marks degraded mode; the evidence cites fallback results.
   10. `verify` on a project with an F# file and no Serena → reports the language gap.
 
+### F. Own semantic model, quantization and multi-index (future, owner 2026-12-22)
+
+No code yet. This records the owner's direction so that the runs before it collect the data it needs.
+
+- **Entry**: E3 (optional semantic layer: `codesearch` or `mcp-codebase-search`, leads only, `[semantic]` label, model name in the run record) is on main; real lane runs on the owner's projects have produced labelled pairs (item 2).
+- **Goal**: the owner trains an embedding model of their own, based on Qwen with LoRA adapters per language (F#, C# and others the projects use, where the stock providers are weak: `codesearch` does not index `.fs` at all). reins serves it as a third semantic provider and measures it against the stock ones.
+- **Scope**:
+  1. **Own provider.** A `custom` value of `code_intel.semantic.provider` that talks to a local embedding endpoint (for example Ollama, llama.cpp server or an HTTP service the owner runs) plus a local vector store. The manifest names the endpoint, the model, the adapter set and the store; reins calls it through a guarded request list like the other providers and never starts, installs or downloads a model itself. Model, adapter and quantization are written to the run record.
+  2. **Training and evaluation data from the pipeline itself**, collected from the runs before F, never sent anywhere:
+     - positive pair: a query (task text, brief query, recall question) and the code a later step confirmed with an exact `file:line` in accepted evidence (014 E2);
+     - negative: a `[semantic]` lead the run did not use, or evidence refused by `step done`;
+     - reuse labels: the candidates of 016 T037 with the handoff's `reuse | extend | new` decision;
+     - structural pairs from the code map (callers, callees, dependents) for adapter tuning.
+     The export is a local file the owner reviews; secrets are scanned out (016 redaction); no chat text and no names of other projects.
+  3. **Quantization** on two levels: the model (int8 or 4-bit, for example GGUF Q4/Q8 or AWQ, so that embedding runs on CPU or Apple silicon) and the vectors in the store (int8, binary or product quantization, with a coarse search then rescoring on full vectors). Every quantized variant is measured against the full-precision one on the same queries (item 6).
+  4. **Multi-index**, all four kinds:
+     - by language: one LoRA adapter and one index per language; a query goes to the indexes of the languages the task touches (from the card's files or the map);
+     - by granularity: symbols, files, and chunks or doc comments, cut on the map's symbol boundaries rather than fixed line windows;
+     - by repository: several of the owner's projects in one search, each hit labelled with its repository; a hit from another repository is a lead only and never evidence for this one;
+     - hybrid ranking: semantic plus full-text recall plus the map, merged by rank fusion (for example reciprocal rank fusion), each hit keeping the label of the source that found it.
+  5. **Rules that stay**: a semantic hit is a lead only and is confirmed by exact search (E2 evidence checks); a stale or absent index is labelled, never silently used; the brief budget holds.
+  6. **Evaluation harness** (the spike method of E1): the same query set against `codesearch`, `mcp-codebase-search` and each own-model variant (adapter, quantization, index kind), scored by recall and precision against the confirmed pairs of item 2 and the map; numbers recorded in research.md with model, adapter, quantization, index size, build time and query latency.
+- **Exit**: the own provider serves leads in a real lane run; research.md holds a comparison table across providers and variants; the owner picks the default per language from the numbers.
+- **Open questions**: Q19, Q20, Q21, Q22 (see Open questions).
+
 ## Traceability
 
 | Req | Inc | Contract | Req | Inc | Contract |
@@ -420,3 +445,7 @@ Every FR fits an increment. Two can be placed only partly:
 - **Q17** Vendor ponytail (https://github.com/DietrichGebert/ponytail, MIT) as a module for the implement role, or take only its ideas: reuse ladder as a required handoff field, `shortcut:` markers counted in the diff, "what was skipped" as a required handoff field? Proposal: ideas only, enforced by handoff fields.
 - **Q18** Escalation (FR-091): what is the default N (proposal: 2), and does the refusal count and the escalated tier apply per step or per run (proposal: per step)?
 - **Q7** SPEC-KIT DEGRADED: plan serves only top-level linear steps from lane metadata. Control-flow blocks become a human gate card. Is that acceptable?
+- **Q19** (increment F) Which embedding endpoint protocol to support first (Ollama, llama.cpp server, a plain HTTP service).
+- **Q20** (increment F) Where the multi-repository index lives (per-user state, like the map) and which projects join it.
+- **Q21** (increment F) The minimum number of confirmed query-to-code pairs before training an adapter is worth it.
+- **Q22** (increment F) Whether the pair export is a CLI verb (`reins semantic pairs --export`) or part of the run report.
