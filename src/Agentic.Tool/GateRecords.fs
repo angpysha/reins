@@ -21,7 +21,9 @@ type Saw = { Ref: string; Sha256: string }
 
 type Decision =
     { Id: string
-      /// `gate_verdict` (the answer at the gate), `prior_work_answer` (stop|extend|proceed), `approve_reason` or `setup_decision` (spec 008 FR-017).
+      /// `gate_verdict` (the answer at the gate), `prior_work_answer` (stop|extend|proceed), `approve_reason`, `setup_decision` (spec 008 FR-017),
+      /// `gate_abandoned` (a gate that never got a verdict: the human gave none; `answer` says how it ended, never approve or reject) or
+      /// `owner_request` (the human's decision on a change the feature owner wants, spec 017 T028).
       Record: string
       /// The gate step id (`review-spec`, `prior-work`, ...).
       Gate: string
@@ -49,7 +51,7 @@ type Decision =
       /// The id of the record this one replaces; empty for none.
       Supersedes: string }
 
-let recordKinds = [ "gate_verdict"; "prior_work_answer"; "approve_reason"; "setup_decision" ]
+let recordKinds = [ "gate_verdict"; "prior_work_answer"; "approve_reason"; "setup_decision"; "gate_abandoned"; "owner_request" ]
 
 /// FR-001 gate kind from the gate step id. Ids are lane data; this only reads the part after `review-`.
 let gateKindOf (gateId: string) : string =
@@ -307,6 +309,10 @@ let latestFor (root: string) (kind: string) (session: string) (gate: string) : D
 /// A gate verdict already recorded for this engine run and gate (a repeated `step done` on a run with no ledger).
 let verdictRecorded (root: string) (engineRun: string) (gate: string) : bool =
     engineRun <> "" && (readAll root |> fst |> List.exists (fun d -> d.Record = "gate_verdict" && d.EngineRun = engineRun && d.Gate = gate))
+
+/// A gate left without a verdict for this engine run and gate was already recorded as abandoned (T015).
+let abandonedRecorded (root: string) (engineRun: string) (gate: string) : bool =
+    engineRun <> "" && (readAll root |> fst |> List.exists (fun d -> d.Record = "gate_abandoned" && d.EngineRun = engineRun && d.Gate = gate))
 
 /// SHA-256 of a project file as a `Saw`, the path shown with `/`. None when the file does not exist.
 let sawFile (root: string) (path: string) : Saw option =

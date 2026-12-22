@@ -178,3 +178,135 @@ let discuss (project: string) (session: string) (round: int option) (findingId: 
                 let r2 = ReviewStore.addThreadMessage r findingId { Author = who; At = Runs.utcStamp now; Text = message.Trim() }
                 ReviewStore.writeRound project session r2
                 Ok((ReviewStore.threadOf r2 findingId).Length)
+
+// ---------------------------------------------------------------------------
+// Owner requests (spec 017 T028, FR-020): the changes the feature owner wants, triaged like findings
+// ---------------------------------------------------------------------------
+// A `wanted_changes` row of an owner assessment is not a finding of a review round (it has no line in the diff and the
+// owner's files may lie outside it), so it is listed and triaged here under its own id (`OR-<gate>-<n>`). The human
+// accepts it (a fix task through the same tracker path), rejects it with a reason (a 016 `decision` entry) or discusses
+// it. Each decision is also a record of the 018 store (kind `owner_request`).
+
+/// An id of an owner request (`OR-final-1`), not of a finding (`F-1`).
+let isRequestId (id: string) : bool = id.StartsWith("OR-", StringComparison.Ordinal)
+
+let private findRequest (project: string) (session: string) (id: string) : Result<Owner.OwnerRequest, string> =
+    match Owner.ownerRequests project session |> List.tryFind (fun r -> r.Id = id) with
+    | Some r -> Ok r
+    | None ->
+        let known = Owner.ownerRequests project session |> List.map (fun r -> r.Id)
+        Error(if known.IsEmpty then $"no owner request {id}: the latest owner assessments of session '{session}' want no change" else $"""no owner request {id} (known: {String.Join(", ", known)})""")
+
+let private requestNotDecided (project: string) (session: string) (r: Owner.OwnerRequest) : Result<Owner.RequestState, string> =
+    let st = Owner.requestState project session r
+    match st.Triage with
+    | Some t -> Error $"{r.Id} is already triaged ({t.Decision}ed); a decision is not changed here"
+    | None -> Ok st
+
+/// Spec 018: the decision as a record of the store. A failed write never undoes the decision; the note says so.
+let private recordRequest (project: string) (session: string) (now: DateTime) (r: Owner.OwnerRequest) (answer: string) (reason: string) : string =
+    let sug = if r.Suggest = "" then "" else $" (suggested: {r.Suggest})"
+    let d =
+        { GateRecords.basic project now session "owner_request" (Owner.gateIdOf r.Gate) (GateRecords.laneOfSession project session) with
+            Saw = (GateRecords.sawFile project (Path.Combine(project, r.Assessment)) |> Option.orElse (GateRecords.sawFile project r.Assessment) |> Option.toList)
+            Recommendations = [ $"owner ({r.Gate}, run {r.Run}) wants a change in {r.File}: {r.Claim}{sug}" ]
+            Answer = answer
+            Reason = reason }
+    match GateRecords.write project d with
+    | Ok _ -> ""
+    | Error e -> $"; WARN the decision record could not be written ({e})"
+
+let acceptRequest (project: string) (session: string) (id: string) (now: DateTime) (creator: CreateTask option) (trackerNote: string) : Result<ReviewStore.TriageRecord * string, string> =
+    match findRequest project session id |> Result.bind (fun r -> requestNotDecided project session r |> Result.map (fun st -> r, st)) with
+    | Error e -> Error e
+    | Ok(r, st) ->
+        let title = $"Owner request {r.Id} ({r.Gate} gate) {r.File}: {flat r.Claim}"
+        let title = if title.Length > 200 then title.Substring(0, 197) + "..." else title
+        let notes = $"Change the feature owner wants ({r.Id}), assessment {r.Assessment} (run {r.Run}), session {session}. File: {r.File}. Claim: {flat r.Claim} Suggested change: {flat r.Suggest}"
+        let taskId, note =
+            match creator with
+            | None -> None, $"no fix task created ({trackerNote}); {r.Id} is an open fix item in the review state"
+            | Some c ->
+                match (try c title notes with ex -> Error ex.Message) with
+                | Ok tid -> Some tid, $"fix task {tid} created for {r.Id}"
+                | Error e -> None, $"no fix task created (tracker call failed: {e}); {r.Id} is an open fix item in the review state"
+        let t: ReviewStore.TriageRecord =
+            { Decision = "accept"; Reason = None; At = Runs.utcStamp now; Task = taskId; OpenFix = taskId.IsNone; MemoryEntry = None }
+        Owner.writeRequestState project session r { st with Triage = Some t }
+        let warn = recordRequest project session now r "accept" ""
+        Ok(t, note + warn)
+
+let rejectRequest (project: string) (session: string) (id: string) (now: DateTime) (reason: string) : Result<ReviewStore.TriageRecord * string, string> =
+    if String.IsNullOrWhiteSpace reason then
+        Error "reject needs a reason: --reason TEXT"
+    else
+        match findRequest project session id |> Result.bind (fun r -> requestNotDecided project session r |> Result.map (fun st -> r, st)) with
+        | Error e -> Error e
+        | Ok(r, st) ->
+            let feature = Memory.currentFeature project None
+            let scope, scopeRef = match feature with Some d -> "feature", d | None -> "project", ""
+            let eid = newEntryId now
+            let entry: Memory.Entry =
+                { Fields =
+                    [ yield "id", eid
+                      yield "type", "decision"
+                      yield "scope", scope
+                      if scopeRef <> "" then yield "scope_ref", scopeRef
+                      yield "state", "accepted"
+                      yield "origin", "human"
+                      yield "author", "human"
+                      yield "date", now.ToString("yyyy-MM-dd")
+                      yield "session", session ]
+                    |> Map.ofList
+                  Body = entryBody reason r.File r.Claim }
+            let problems = Memory.validate { entry with Body = flat reason }
+            if not problems.IsEmpty then
+                Error $"the reason is not accepted as a memory entry: {problems.Head}"
+            else
+                match Memory.tryWriteEntry project entry with
+                | Error e -> Error $"the reason is not accepted as a memory entry: {e}"
+                | Ok() ->
+                    if File.Exists(Memory.indexFile project) then Memory.reindexAll project |> ignore
+                    let t: ReviewStore.TriageRecord =
+                        { Decision = "reject"; Reason = Some(flat reason); At = Runs.utcStamp now; Task = None; OpenFix = false; MemoryEntry = Some eid }
+                    Owner.writeRequestState project session r { st with Triage = Some t }
+                    let warn = recordRequest project session now r "reject" reason
+                    let where' = if scopeRef = "" then scope else scope + " " + scopeRef
+                    Ok(t, $"rejected {r.Id}; memory entry {eid} ({where'}){warn}")
+
+let discussRequest (project: string) (session: string) (id: string) (now: DateTime) (author: string) (message: string) : Result<int, string> =
+    if String.IsNullOrWhiteSpace message then
+        Error "discuss needs a message: --message TEXT"
+    else
+        match findRequest project session id with
+        | Error e -> Error e
+        | Ok r ->
+            let st = Owner.requestState project session r
+            let who = if String.IsNullOrWhiteSpace author then "human" else flat author
+            let st2 = { st with Thread = st.Thread @ [ { Author = who; At = Runs.utcStamp now; Text = message.Trim() } ] }
+            Owner.writeRequestState project session r st2
+            Ok st2.Thread.Length
+
+/// The lines of `review triage <session> list`: the open blocker, major and other findings of the latest round with their
+/// triage state, then the owner requests with theirs.
+let listLines (project: string) (session: string) : string list =
+    let statusOf (t: ReviewStore.TriageRecord option) (thread: int) =
+        let s =
+            match t with
+            | Some t when t.Decision = "accept" -> (match t.Task with Some id -> $"accepted, fix task {id}" | None -> "accepted, open fix item")
+            | Some t -> "rejected: " + defaultArg t.Reason ""
+            | None -> "open"
+        if thread > 0 then $"{s}; thread {thread} message(s)" else s
+    [ match ReviewStore.latestRound project session with
+      | Ok r ->
+          yield $"review {r.ReviewId} round {r.Round}: {r.Findings.Length} finding(s)"
+          let tri = ReviewStore.triageOf r
+          for f in r.Findings do
+              yield $"  {f.Id}  {f.Severity,-8} {f.File}:{f.Line}  {f.Claim}  [{statusOf (Map.tryFind f.Id tri) (ReviewStore.threadOf r f.Id).Length}]"
+      | Error _ -> yield "no review round"
+      let reqs = Owner.ownerRequests project session
+      yield $"owner requests: {reqs.Length} (changes the feature owner wants; they are not diff findings)"
+      for q in reqs do
+          let st = Owner.requestState project session q
+          let sug = if q.Suggest = "" then "" else $" (suggested: {q.Suggest})"
+          yield $"  {q.Id}  owner ({q.Gate} gate) {q.File}  {q.Claim}{sug}  [{statusOf st.Triage st.Thread.Length}]" ]

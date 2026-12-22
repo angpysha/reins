@@ -2574,14 +2574,32 @@ let ownerGateOfGateStep (workflow: YamlMappingNode option) (gateStepId: string) 
             |> List.tryPick (fun m -> OwnerLane.ownerGateOf m)
             |> Option.map (fun g -> g, (Lanes.tryScalar gateStep "verdict_file") |> Option.exists (fun v -> v <> "prior_work"))
 
-/// Spec 017 FR-018 (Q-R9): `approve` at an owner gate over a `not met` scenario needs the human's reason, given with
-/// `owner approve-reason`. `reject`, a gate already answered and a gate with no owner step are not asked.
+/// The gate whose reason an `approve` at gate step `gateStepId` needs (spec 017 Q-R9, spec 018 T012): the owner gate of
+/// the step, or `prior-work` for a gate that reads the prior-work answer. None for any other gate.
+let reasonGateOfGateStep (workflow: YamlMappingNode option) (gateStepId: string) : string option =
+    match ownerGateOfGateStep workflow gateStepId with
+    | Some(gate, _) -> Some gate
+    | None ->
+        let isPriorWork =
+            match workflow with
+            | None -> false
+            | Some wf ->
+                let top = match Lanes.trySequence wf "steps" with Some s -> [ for c in s.Children do match c with :? YamlMappingNode as m -> yield m | _ -> () ] | None -> []
+                // the prior-work gate sits inside an `if`: look through nested steps too
+                let rec all (ms: YamlMappingNode list) : YamlMappingNode list =
+                    ms @ (ms |> List.collect (fun m -> [ "then"; "else"; "steps" ] |> List.collect (fun k -> match Lanes.trySequence m k with Some sq -> all [ for c in sq.Children do match c with :? YamlMappingNode as x -> yield x | _ -> () ] | None -> [])))
+                all top |> List.exists (fun m -> Lanes.tryScalar m "id" = Some gateStepId && Lanes.tryScalar m "type" = Some "gate" && Lanes.tryScalar m "verdict_file" = Some "prior_work")
+        if isPriorWork then Some "prior-work" else None
+
+/// `approve` against a recommendation needs the human's reason, given with `owner approve-reason`: over a `not met`
+/// scenario (spec 017 FR-018, Q-R9), an open blocker or major finding at the final gate, or earlier work judged duplicate
+/// or conflicts (spec 018 T012). `reject`, a gate already answered and a gate with no reason gate are not asked.
 let ownerGateRefusal (workflow: YamlMappingNode option) (gateStepId: string) (recorded: string option) (answer: string) (project: string) (session: string) (key: string) : string option =
     if recorded.IsSome || answer = "reject" then None
     else
-        match ownerGateOfGateStep workflow gateStepId with
+        match reasonGateOfGateStep workflow gateStepId with
         | None -> None
-        | Some(gate, _) -> Owner.reasonRefusal gate (Owner.latestAssessment project session gate) (Owner.readReason project session gate) session key
+        | Some gate -> Owner.againstRefusal project session gate key
 
 /// Spec 017 FR-011 (T031): a handoff with an assessment is written by an owner run that did not produce what it
 /// assesses; any other role's handoff carries no assessment. A refusal names the run.
@@ -3302,6 +3320,16 @@ let private recordAbort (sdir: string) (now: DateTime) (engine: EngineState) (ca
     | [] -> ()
     | evs -> Runs.appendEvents sdir evs
 
+/// Spec 018 T015: the engine run was aborted while a gate had no verdict in the ledger: that gate is recorded as
+/// abandoned (never as a reject the human did not give). Once per run and gate; never throws.
+let private recordAbandonedOnAbort (project: string) (session: string) (now: DateTime) (engine: EngineState) =
+    if engine.Status = "aborted" then
+        try
+            match RunGuard.read project session engine.RunId with
+            | Ok(Some l) -> GateCapture.recordAbandoned project now session l "engine_aborted" |> ignore
+            | _ -> ()
+        with _ -> ()
+
 // ---------------------------------------------------------------------------
 // `step next`
 // ---------------------------------------------------------------------------
@@ -3536,6 +3564,7 @@ let next (opts: NextOptions) (now: DateTime) : Result<NextResult, Refusal> =
         | _ -> None
     recordSkips sdir now engine workflow
     recordAbort sdir now engine None
+    recordAbandonedOnAbort project opts.Session now engine
     let ctx: Context =
         { Project = project
           SessionDir = sdir
@@ -4112,6 +4141,7 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
                         ([ engineResumed now after (pendingCards after (readCards sdir)).Length ]
                          @ (gateRejectedEvent (Runs.utcStamp now) key gateId v after.Status |> Option.toList))
                     recordAbort sdir now after (Some key)
+                    recordAbandonedOnAbort project opts.Session now after
                     syncTwin runId after
                     match completionRefusal after with
                     | Some msg -> refused msg
@@ -4709,6 +4739,12 @@ let renderDone (asJson: bool) (d: DoneResult) : string =
 /// without the session folder (an agent may have deleted it); never recreates it.
 let closeSession (project: string) (session: string) (now: DateTime) : string =
     let released = RunGuard.openLocksOf project session
+    // Spec 018 T015: a gate still open when the human closes the session is recorded as abandoned, before its answers are cleared.
+    let abandoned =
+        [ for r in released do
+              match RunGuard.read project session r with
+              | Ok(Some l) -> yield! (try GateCapture.recordAbandoned project now session l "closed" with _ -> [])
+              | _ -> () ]
     for r in released do
         RunGuard.markEnded project session r RunGuard.endedReleased now |> ignore
         clearRunAnswers project session r
@@ -4721,10 +4757,12 @@ let closeSession (project: string) (session: string) (now: DateTime) : string =
             writeJson statePath s
             let p = JsonObject()
             p["released"] <- strArray released
+            p["gates_abandoned"] <- JsonValue.Create(abandoned.Length)
             Runs.appendEvents sdir [ { At = Runs.utcStamp now; Type = "session_closed"; Agent = Some "human"; Payload = p } ]
             true
         | None -> false
     let runs = if released.IsEmpty then "no open run lock" else $"""released run lock(s): {String.Join(", ", released)}"""
+    let runs = if abandoned.IsEmpty then runs else runs + $"; {abandoned.Length} open gate(s) recorded as abandoned (reins gates decisions)"
     let state = if marked then $"{rel project statePath} status: closed" else "no state.json to mark (the session folder is gone or unreadable)"
     let left = RunGuard.openLocks project
     let guard =

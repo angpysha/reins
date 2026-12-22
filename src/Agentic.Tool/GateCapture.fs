@@ -79,9 +79,11 @@ let recordVerdict
         let ownerPart = match owner with Some(g, _) -> ownerSaw project session g | None -> [], []
         let reviewPart = match owner with Some(_, true) -> reviewerSaw project session | _ -> [], []
         let priorPart = if priorWork then priorWorkSaw project session else [], []
+        // Spec 018 T012: the reason of the human for an answer against a recommendation (owner gates and the prior-work gate).
+        let reasonGate = match owner with Some(g, _) -> Some g | None -> if priorWork then Some "prior-work" else None
         let reason =
-            match owner with
-            | Some(g, _) -> Owner.readReason project session g |> Option.map (fun r -> r.Text) |> Option.defaultValue ""
+            match reasonGate with
+            | Some g -> Owner.readReason project session g |> Option.map (fun r -> r.Text) |> Option.defaultValue ""
             | None -> ""
         let answerNote =
             if priorWork then
@@ -100,3 +102,28 @@ let recordVerdict
                 Source = sourceOfAttestation attestation
                 Attestation = attestation }
         write project d |> Result.map Some
+
+/// Spec 018 T015: a gate that ended without a verdict reaching the ledger. `how`: `closed` (the human ran `step close`
+/// with the gate open) or `engine_aborted` (the engine run was aborted while the gate was open). The record is a
+/// `gate_abandoned`, its answer `<how>_unanswered`, or `<how>_answer_not_passed` when the prompt-submit hook had seen a
+/// chat word that never reached `step done`; it is never `approve` or `reject`, because the gate did not decide. Once per
+/// engine run and gate. Returns the ids written; a failed write is skipped (never blocks the close).
+let recordAbandoned (project: string) (now: DateTime) (session: string) (lock: RunGuard.RunLock) (how: string) : string list =
+    let answers = RunGuard.readAnswers project session lock.RunId
+    [ for og in RunGuard.openGatesOf lock do
+          if not (verdictRecorded project lock.RunId og.Gate) && not (abandonedRecorded project lock.RunId og.Gate) then
+              let word = RunGuard.attestationFor lock answers og.Gate
+              let note =
+                  match word with
+                  | Some a -> [ $"the chat word '{a.Verdict}' was seen by the hook but never passed to step done" ]
+                  | None -> []
+              let d =
+                  { baseDecision project now session "gate_abandoned" og.Gate lock.WorkflowId with
+                      EngineRun = lock.RunId
+                      Saw = featureFiles project
+                      Recommendations = [ (if how = "closed" then "the human closed the run with this gate open; no verdict reached the gate ledger" else "the engine run ended while this gate was open; no verdict reached the gate ledger") ] @ note
+                      Answer = how + (if word.IsSome then "_answer_not_passed" else "_unanswered")
+                      Attestation = "not_applicable" }
+              match write project d with
+              | Ok _ -> yield d.Id
+              | Error _ -> () ]
