@@ -12,7 +12,7 @@ let private usage =
     "usage: reins review open <session> [--base REV] [--head REV] [--task T###] [--feature DIR] [--tests FILE]... [--minor-cap N] [--target DIR]\n"
     + "       reins review findings list <session> [--round N] [--json] [--target DIR]\n"
     + "       reins review findings show <session> <id> [--round N] [--target DIR]\n"
-    + "       reins review triage <session> <finding> accept | reject --reason TEXT | discuss --message TEXT [--author NAME] [--round N] [--target DIR]\n"
+    + "       reins review triage <session> list | <finding|OR-id> accept | reject --reason TEXT | discuss --message TEXT [--author NAME] [--round N] [--target DIR]\n"
     + "       reins review submit <session> [--round N] [--lane short|fast|full] [--target DIR]\n"
     + "       reins review verdict <session> approved | changes_requested [--round N] [--target DIR]\n"
     + "       reins review verdict <session> --arv [--timeout SECONDS] [--round N] [--target DIR]\n"
@@ -321,6 +321,17 @@ let runFull (arvOverride: ReviewArv.Arv option) (trackerOverride: (ReviewTriage.
                         err.WriteLine $"review triage: {e}"
                         1
                 match t3 with
+                | [ session; "list" ] ->
+                    for l in ReviewTriage.listLines project session do out.WriteLine l
+                    0
+                | [ session; fid; "accept" ] when ReviewTriage.isRequestId fid ->
+                    let creator, note = trackerOverride |> Option.defaultWith (fun () -> ReviewTriage.detectTracker project)
+                    ReviewTriage.acceptRequest project session fid now creator note |> Result.map snd |> finish
+                | [ session; fid; "reject" ] when ReviewTriage.isRequestId fid -> ReviewTriage.rejectRequest project session fid now (defaultArg reason "") |> Result.map snd |> finish
+                | [ session; fid; "discuss" ] when ReviewTriage.isRequestId fid ->
+                    ReviewTriage.discussRequest project session fid now (defaultArg author "human") (defaultArg message "")
+                    |> Result.map (fun n -> $"thread {fid}: {n} message(s); the request stays open")
+                    |> finish
                 | [ session; fid; "accept" ] ->
                     let creator, note = trackerOverride |> Option.defaultWith (fun () -> ReviewTriage.detectTracker project)
                     ReviewTriage.accept project session c.Round fid now creator note |> Result.map snd |> finish
@@ -329,7 +340,7 @@ let runFull (arvOverride: ReviewArv.Arv option) (trackerOverride: (ReviewTriage.
                     ReviewTriage.discuss project session c.Round fid now (defaultArg author "human") (defaultArg message "")
                     |> Result.map (fun n -> $"thread {fid}: {n} message(s); the finding stays open")
                     |> finish
-                | _ -> fail $"review triage: expected <session> <finding> accept | reject | discuss\n{usage}"
+                | _ -> fail $"review triage: expected <session> list | <session> <finding|OR-id> accept | reject | discuss\n{usage}"
         | "findings" :: sub :: rest ->
             match common rest { Target = None; Round = None; Json = false; Rest = [] } with
             | Error e -> fail $"review findings: {e}\n{usage}"

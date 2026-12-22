@@ -310,7 +310,7 @@ rules:
     gap: "`review verdict` is a command the tool cannot tie to a run: it takes the runs of the session in progress as the possible writers, and judges them by role (requirements, design, planning, implement, test, infra, docs, security produce the assessed artifacts) and by their closed records, so an agent that runs it outside a recorded run, or after its own run ended, is not seen; provenance is only what a handoff lists in artifacts[], a file a run changed without listing it is not traced to the run; the human can run any verb. The gate still needs the human's own answer"
     enforced_by: ["reins step done (independence: names the run for an owner run that produced what it assesses, or for a non-owner run whose handoff carries an assessment)", "reins review verdict (independence: refused while a producing run is in progress)"]
   - id: owner-approve-over-not-met-reason
-    rule: "`approve` at an owner gate whose latest assessment marks a scenario `not met` needs the human's reason, given with `reins owner approve-reason` (a file in the run records bound to the assessed run, and a `decision` entry); a newer assessment needs a new reason; `reject` needs none"
+    rule: "`approve` at an owner gate whose latest assessment marks a scenario `not met` needs the human's reason, given with `reins owner approve-reason` (a file in the run records bound to the assessed run, and a `decision` entry); a newer assessment needs a new reason; `reject` needs none. The general rule for every recommendation is gate-answer-against-recommendation-reason"
     source: "spec 017 FR-018, T032, Q-R9"
     enforcement: partial
     gap: "approve-reason is blocked from an agent's Bash by the pre-bash hook while an agent-step session is in progress, on a host with hooks (Claude Code) only; an agent on another host can write the reason. The reason file and the human's own reply at the gate are separate: the reply is still the gate's attested answer"
@@ -325,8 +325,8 @@ rules:
     rule: "The feature owner changes nothing but dossier.md and its own assessment; a change it wants is a finding for the human"
     source: "spec 017 FR-020, T028"
     enforcement: partial
-    gap: "the card declares only dossier.md and step done refuses a diff outside it (file_outside_declared_set, naming the file), but that check reads the git diff since dispatch: with no git, or a file another run changed in the meantime, it is skipped or excused; the owner agent's own text is an instruction. A change the owner wants is a `wanted_changes` row of its assessment (validated, stored, shown on the gate card for the human); it is not a review finding of a round, so `review triage` does not list it"
-    enforced_by: ["reins step done (declared set of the owner card = dossier.md)", "reins step done (outputs.assessment.wanted_changes shape)", "core/agents/feature-owner.md (text)"]
+    gap: "the card declares only dossier.md and step done refuses a diff outside it (file_outside_declared_set, naming the file), but that check reads the git diff since dispatch: with no git, or a file another run changed in the meantime, it is skipped or excused; the owner agent's own text is an instruction. A change the owner wants is a `wanted_changes` row of its assessment (validated, stored, shown on the gate card for the human) and an owner request `OR-<gate>-<n>` in `review triage` (accept makes a fix task, reject needs a reason, discuss keeps a thread; each decision is a 018 record); it is not a diff finding of a round, and the triage is the human's by instruction only (see review-triage-human-only)"
+    enforced_by: ["reins step done (declared set of the owner card = dossier.md)", "reins step done (outputs.assessment.wanted_changes shape)", "reins review triage (owner requests: list, accept, reject, discuss)", "core/agents/feature-owner.md (text)"]
   - id: review-metrics-in-report
     rule: "FR-021: the run report counts knowledge-check refusals, unknowns found, questions asked of the human, scenarios not met and human overrides, from the session events"
     source: "spec 017 FR-021, T035"
@@ -621,7 +621,7 @@ rules:
     enforced_by:
       - "reins review open (ReviewPackage: reads only evidence (top-level or outputs.evidence) and outputs.map_slice of the reviewed task's implement run)"
   - id: gate-decision-recorded
-    rule: "Every human gate answer leaves one decision record in the project's git common directory: the gate verdict accepted by `step done` (any lane, any gate), the `prior-work answer` and the `owner approve-reason`, each with gate id and kind, lane, run key, session, feature, task, references and hashes of what the human saw, the agents' recommendations, the answer, the reason, the source (chat or cli), the attestation status and the time"
+    rule: "Every human gate answer leaves one decision record in the project's git common directory: the gate verdict accepted by `step done` (any lane, any gate), the `prior-work answer`, the `owner approve-reason`, and the triage of an owner request, each with gate id and kind, lane, run key, session, feature, task, references and hashes of what the human saw, the agents' recommendations, the answer, the reason, the source (chat or cli), the attestation status and the time"
     source: "spec 018 FR-001, Q5, Q6, Q7 (T004, T005, T006)"
     enforcement: partial
     gap: "`step done` writes the record right after the gate ledger entry, but no test runs a gate through the spec-kit engine (`specify workflow resume`), so that wiring is tested only up to GateCapture.recordVerdict; a record that cannot be written never blocks the gate (a `gate_decision_record_failed` guard event is logged instead); the source `chat` means the prompt-submit hook attested the word, a CLI answer on a host without the hook is `cli` and cannot be told from a pasted chat word; the references name the files the gate judges, not what the coordinator actually showed; the store is a plain directory the human or an agent with file access can delete or add to"
@@ -629,7 +629,25 @@ rules:
       - "reins step done (GateCapture.recordVerdict after the gate ledger entry)"
       - "reins prior-work answer (one record per answer)"
       - "reins owner approve-reason (one record per answer)"
+      - "reins review triage (accept and reject of an owner request: one record each)"
       - "reins gates decisions (reads them; runs --report counts them per gate)"
+  - id: gate-answer-against-recommendation-reason
+    rule: "`approve` against what the agents recommended needs the human's reason, given with `reins owner approve-reason <session> <gate> --reason TEXT`: over a `not met` scenario of the owner assessment (gate spec, plan, tasks, final), over an open blocker or major finding of the latest review round that the human has not rejected (gate final), over earlier work judged duplicate or conflicts (gate prior-work). The reason file names what it was given for (assessment run, round and finding ids, prior work paths), so changed facts need a new reason; `reject` needs none. The reason becomes one `decision` entry (origin human, scope feature or project) and one decision record"
+    source: "spec 018 FR-002, FR-004 (T012, T013); spec 017 FR-018, Q-R9"
+    enforcement: partial
+    gap: "the refusal is in `step done`; the verb is human-only by the pre-bash hook (reins and agentic-tool, with a path or .exe) while an agent-step session is in progress, on a host with hooks (Claude Code) only, so an agent on another host can write the reason; `step done` was not run against the spec-kit engine in a test (018 T014, 017 T020 are another session's), the refusal is tested through `Steps.ownerGateRefusal`; the prior-work gate asks the reason for every approve, `extend` and `proceed` alike, because the gate exists only when a verdict is duplicate or conflicts; the memory entry is written when the reason is given, not when the gate is answered, so a human who gives a reason and then rejects leaves an entry that says approve; an open finding is one the human did not reject at triage, whether or not a fix task exists; the answer is judged against the facts at the gate, not against what the coordinator showed"
+    enforced_by:
+      - "reins step done (Steps.ownerGateRefusal, Owner.againstRefusal: the refusal names the command)"
+      - "reins hook pre-bash (owner approve-reason is a human-only command)"
+      - "reins owner approve-reason (Owner.approveReason: reason required, something to approve over, entry after the secret scan)"
+  - id: gate-abandoned-recorded
+    rule: "A gate that never got a verdict is recorded as `gate_abandoned`, with its answer saying how it ended (`closed_unanswered`, `closed_answer_not_passed`, `engine_aborted_unanswered`, `engine_aborted_answer_not_passed`), never as approve or reject: a run closed by `step close` with a gate open, and an engine run seen aborted by `step next` or `step done` while a gate had no verdict in the ledger"
+    source: "spec 018 FR-001 (T015)"
+    enforcement: partial
+    gap: "only what reins sees: a gate whose run lock is gone, a run closed or aborted outside reins, an engine that rejects without reins running again, and a session folder deleted before `step close` leave no record; a chat word the hook saw but `step done` never took is kept as a note in the recommendations, not as the answer; a legacy run with no lock is not covered"
+    enforced_by:
+      - "reins step close (GateCapture.recordAbandoned before the answers are cleared)"
+      - "reins step next, reins step done (an aborted engine run with an open gate)"
   - id: gate-decision-store-shared
     rule: "Decision records live in the main checkout through git's common directory (`.git/agentic/gate-decisions/records/`), shared by every worktree of the project, kept when a worktree is removed, and never committed; a project that is not a git repository uses `.agents/gate-decisions/records/`"
     source: "spec 018 FR-003, Q7 (T002)"
