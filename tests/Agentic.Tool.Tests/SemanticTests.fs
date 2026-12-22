@@ -842,10 +842,12 @@ let ``build --print gives the exact command for each provider and OS and runs no
 [<Fact>]
 let ``a path with a quote is quoted for each shell`` () =
     let cfg : Semantic.Config = { Provider = "codesearch" }
+    // the command shows the full path, so on a Windows host "/tmp" gains the current drive ("D:/tmp")
+    let root = Path.GetFullPath("/tmp").Replace('\\', '/')
     let unix = Semantic.buildCommand Semantic.Linux "/tmp/it's here" cfg None
-    Assert.Equal("cd '/tmp/it'\\''s here'", unix.Lines[0])
+    Assert.Equal($"cd '{root}/it'\\''s here'", unix.Lines[0])
     let win = Semantic.buildCommand Semantic.Windows "/tmp/it's here" cfg None
-    Assert.Equal("Set-Location -LiteralPath '/tmp/it''s here'", win.Lines[0])
+    Assert.Equal($"Set-Location -LiteralPath '{root}/it''s here'", win.Lines[0])
 
 [<Fact>]
 let ``setup branch: a fresh index skips the build, every other state shows the manual command`` () =
