@@ -55,7 +55,7 @@ Ask once. Record `memory-reindex` and `code-map`. On yes run, in order: `reins m
 
 ## 8. Semantic index (optional)
 
-Detail: `modules/semantic-index.md`. Show both providers and "none" (the default), one line each, ask which. Record `--step semantic --answer none|codesearch|mcp-codebase-search`. On a provider: `reins tools check` (show its install line, never install without a yes), `reins semantic use <provider>`, then ask and record `--step semantic-build`; on yes `reins semantic build`. Leads only: a semantic hit is never evidence. `none`: change nothing, mark the step `skip`.
+Detail: `modules/semantic-index.md`. Run `reins semantic coverage` and show it first: the project languages and, per provider, the ones it does not index (WARNING lines). Then show both providers and "none" (the default), one line each, ask which. Record `--step semantic --answer none|codesearch|mcp-codebase-search`. On a provider: `reins tools check` (show its install line, never install without a yes), `reins semantic use <provider>`, then ask and record `--step semantic-build`; on yes `reins semantic build`. Leads only: a semantic hit is never evidence. `none`: change nothing, mark the step `skip`.
 
 ## 9. Code style
 

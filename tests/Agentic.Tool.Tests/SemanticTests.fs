@@ -439,6 +439,88 @@ let ``the report names the semantic layer: fresh as leads only, anything else as
     Assert.DoesNotContain("leads only", stale)
 
 // ---------------------------------------------------------------------------
+// Language coverage and the build time limit (owner decisions 2026-12-22)
+// ---------------------------------------------------------------------------
+
+[<Fact>]
+let ``coverage names the languages each provider does not index before the choice`` () =
+    withProject "{}" (fun dir ->
+        File.WriteAllText(Path.Combine(dir, "tool.py"), "def f(): pass\n")
+        File.WriteAllText(Path.Combine(dir, "App.cs"), "class A {}\n")
+        commit dir "more"
+        let code, out, _ = runCli dir [ "coverage" ]
+        Assert.Equal(0, code)
+        Assert.Contains("project languages: fsharp (2)", out)
+        // codesearch: F# is not indexed (checked by hand); Python is; C# is not verified
+        Assert.Contains("WARNING: codesearch does not index: fsharp (2 files)", out)
+        Assert.Contains("codesearch covers: python (1 files).", out)
+        Assert.Contains("codesearch support is not verified for: csharp (1 files).", out)
+        // mcp-codebase-search: README lists C# and Python, not F#
+        Assert.Contains("WARNING: mcp-codebase-search does not index: fsharp (2 files)", out)
+        Assert.Contains("mcp-codebase-search covers: csharp (1 files), python (1 files).", out)
+        // `use` prints the same warning, `none` prints none
+        let _, used, _ = runCli dir [ "use"; "codesearch" ]
+        Assert.Contains("WARNING: codesearch does not index: fsharp", used)
+        let _, none, _ = runCli dir [ "use"; "none" ]
+        Assert.DoesNotContain("WARNING", none)
+        Assert.DoesNotContain("WARNING", String.Join("\n", Semantic.coverageLines dir "none")))
+
+[<Fact>]
+let ``setup record stores the language gap of the chosen provider with the answer`` () =
+    withProject "{}" (fun dir ->
+        let now = DateTime(2026, 12, 22, 9, 0, 0, DateTimeKind.Utc)
+        let reasonOf (answer: string) =
+            match Setup.record dir now "semantic" answer "my words" [] "" with
+            | Ok _ -> (GateRecords.latestFor dir "setup_decision" "setup" (Setup.gateOf "semantic")).Value.Reason
+            | Error e -> failwith e
+        let r = reasonOf "codesearch"
+        Assert.Contains("my words", r)
+        Assert.Contains("WARNING: codesearch does not index: fsharp (2 files)", r)
+        Assert.DoesNotContain("WARNING", reasonOf "none"))
+
+let private timingOut (seen: ResizeArray<string list * int>) : Semantic.Provider =
+    { Name = "codesearch"
+      Installed = true
+      Version = fun () -> Some "1.7.9"
+      Run =
+        fun argv _ ms ->
+            seen.Add(argv, ms)
+            None, "" }
+
+[<Fact>]
+let ``a build past the manifest limit fails with the reason and the next command and records nothing`` () =
+    withProject (manifestWith "codesearch") (fun dir ->
+        let seen = ResizeArray()
+        Semantic.withProvider (timingOut seen) (fun () ->
+            let code, _, err = runCli dir [ "build" ]
+            Assert.Equal(1, code)
+            Assert.Contains("did not finish within 10 minutes and was stopped", err)
+            Assert.Contains("code_intel.semantic.build_timeout_minutes", err)
+            Assert.Contains("Next: raise the limit and run `reins semantic build` again, or `reins semantic use none`", err)
+            Assert.Equal(600_000, snd seen[0])
+            let _, status, _ = runCli dir [ "status" ]
+            Assert.Contains("not built", status)))
+
+[<Fact>]
+let ``the build limit is a manifest value, default 10, and a bad value is reported`` () =
+    Assert.Equal(10, (Semantic.readConfig (Path.GetTempPath())).BuildTimeoutMinutes)
+    withProject """{"code_intel":{"semantic":{"provider":"codesearch","build_timeout_minutes":3}}}""" (fun dir ->
+        let seen = ResizeArray()
+        Semantic.withProvider (timingOut seen) (fun () ->
+            let _, _, err = runCli dir [ "build" ]
+            Assert.Contains("within 3 minutes", err)
+            Assert.Equal(180_000, snd seen[0])))
+    for bad in [ "0"; "500"; "\"ten\"" ] do
+        withProject ($"""{{"code_intel":{{"semantic":{{"provider":"codesearch","build_timeout_minutes":{bad}}}}}}}""") (fun dir ->
+            let cfg, problems = Semantic.readConfigChecked dir
+            Assert.Equal(10, cfg.BuildTimeoutMinutes)
+            Assert.Equal("codesearch", cfg.Provider)
+            Assert.Contains("build_timeout_minutes", String.Join("\n", problems)))
+    let rec up (d: string) = if File.Exists(Path.Combine(d, "pipeline.manifest.template.json")) then d else up (Path.GetDirectoryName d)
+    let template = Path.Combine(up AppContext.BaseDirectory, "pipeline.manifest.template.json")
+    Assert.Contains("\"build_timeout_minutes\": 10", File.ReadAllText template)
+
+// ---------------------------------------------------------------------------
 // The setup step
 // ---------------------------------------------------------------------------
 

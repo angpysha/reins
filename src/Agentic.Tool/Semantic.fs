@@ -36,9 +36,13 @@ let describe (name: string) : string =
 // Manifest key: code_intel.semantic.provider
 // ---------------------------------------------------------------------------
 
-type Config = { Provider: string }
+/// `BuildTimeoutMinutes`: `code_intel.semantic.build_timeout_minutes` (default 10, 1..120).
+type Config = { Provider: string; BuildTimeoutMinutes: int }
+
+let defaultBuildTimeoutMinutes = 10
 
 let readConfigChecked (project: string) : Config * string list =
+    let none = { Provider = "none"; BuildTimeoutMinutes = defaultBuildTimeoutMinutes }
     let node =
         match Settings.tryParseObject (Path.Combine(project, "pipeline.manifest.json")) with
         | Some root ->
@@ -47,16 +51,25 @@ let readConfigChecked (project: string) : Config * string list =
             | _ -> None
         | None -> None
     match node with
-    | None -> { Provider = "none" }, []
+    | None -> none, []
     | Some s ->
+        let minutes, minutesProblems =
+            match s["build_timeout_minutes"] with
+            | null -> defaultBuildTimeoutMinutes, []
+            | :? JsonValue as v ->
+                match v.TryGetValue<int>() with
+                | true, m when m >= 1 && m <= 120 -> m, []
+                | _ -> defaultBuildTimeoutMinutes, [ "code_intel.semantic.build_timeout_minutes must be a whole number from 1 to 120; using " + string defaultBuildTimeoutMinutes ]
+            | _ -> defaultBuildTimeoutMinutes, [ "code_intel.semantic.build_timeout_minutes must be a number; using " + string defaultBuildTimeoutMinutes ]
+        let none = { none with BuildTimeoutMinutes = minutes }
         match s["provider"] with
         | :? JsonValue as v ->
             match v.TryGetValue<string>() with
-            | true, p when List.contains (p.Trim()) providerNames -> { Provider = p.Trim() }, []
+            | true, p when List.contains (p.Trim()) providerNames -> { none with Provider = p.Trim() }, minutesProblems
             | true, p ->
-                { Provider = "none" }, [ "code_intel.semantic.provider is '" + p + "'; allowed: " + String.Join(" | ", providerNames) ]
-            | _ -> { Provider = "none" }, [ "code_intel.semantic.provider must be a string" ]
-        | _ -> { Provider = "none" }, []
+                none, ("code_intel.semantic.provider is '" + p + "'; allowed: " + String.Join(" | ", providerNames)) :: minutesProblems
+            | _ -> none, "code_intel.semantic.provider must be a string" :: minutesProblems
+        | _ -> none, minutesProblems
 
 let readConfig (project: string) : Config = fst (readConfigChecked project)
 
@@ -88,6 +101,52 @@ let setProvider (project: string) (provider: string) : Result<unit, string> =
                 Settings.writeObject path root
                 Ok()
             with ex -> Error ex.Message
+
+// ---------------------------------------------------------------------------
+// Language coverage: which project languages a provider does not index (shown before the choice)
+// ---------------------------------------------------------------------------
+
+type LanguageSupport =
+    | Covered
+    | NotCovered
+    | Unverified
+
+/// What is known about a provider and a language id (the ids of `CodeMap.projectLanguages`).
+/// codesearch 1.7.9 (checked on macOS, 2026-12-22): a folder of F# files gave 1 chunk (the manifest), a Python folder was indexed;
+/// it publishes no language list, so every other language is `Unverified`.
+/// mcp-codebase-search 0.1.19: its README lists TypeScript, JavaScript, Python, Go, Zig, Java, C#, Svelte, HTML, CSS, YAML, Markdown.
+let languageSupport (provider: string) (language: string) : LanguageSupport =
+    match provider with
+    | "codesearch" -> (match language with "fsharp" -> NotCovered | "python" -> Covered | _ -> Unverified)
+    | "mcp-codebase-search" ->
+        (match language with
+         | "typescript" | "javascript" | "python" | "go" | "java" | "csharp" -> Covered
+         | _ -> NotCovered)
+    | _ -> Unverified
+
+/// The warning for one provider: the project languages it does not index, with their file counts. Empty for `none`
+/// or when every project language is covered or unverified-and-absent.
+let coverageLines (project: string) (provider: string) : string list =
+    if provider = "none" then []
+    else
+        let langs = CodeMap.projectLanguages project
+        let pick sup = langs |> List.filter (fun (l, _) -> languageSupport provider l = sup)
+        let show (xs: (string * int) list) = String.Join(", ", xs |> List.map (fun (l, n) -> $"{l} ({n} files)"))
+        [ match pick NotCovered with
+          | [] -> ()
+          | gaps -> yield $"WARNING: {provider} does not index: {show gaps}. It gives no semantic leads for those files."
+          match pick Unverified with
+          | [] -> ()
+          | unk -> yield $"note: {provider} support is not verified for: {show unk}."
+          match pick Covered with
+          | [] -> ()
+          | ok -> yield $"{provider} covers: {show ok}." ]
+
+/// Text recorded with the human's choice in `setup record --step semantic`: the gaps, or empty.
+let coverageNote (project: string) (provider: string) : string =
+    coverageLines project provider
+    |> List.filter (fun l -> l.StartsWith "WARNING")
+    |> String.concat " "
 
 // ---------------------------------------------------------------------------
 // Provider (a record of functions; the real one starts the binary) and the guard
@@ -322,8 +381,13 @@ let modelOf (text: string) : string =
 let private ignoreIndex (project: string) (name: string) : string list =
     if name = codesearchName then Apply.ensureIgnored project [ ".codesearch.db/" ] else []
 
+/// A build that did not finish in the manifest's limit: stopped, labelled, with the next command (never a hang).
+let private timeoutText (cfg: Config) (what: string) : string =
+    $"{what} did not finish within {cfg.BuildTimeoutMinutes} minutes and was stopped (limit: code_intel.semantic.build_timeout_minutes in pipeline.manifest.json). The index was not recorded, so the semantic layer stays off (no leads). Next: raise the limit and run `reins semantic build` again, or `reins semantic use none`."
+
 let build (project: string) (cfg: Config) (p: Provider) : Result<Stamp, string> =
     try
+        let limitMs = cfg.BuildTimeoutMinutes * 60_000
         let head = CodeMap.headCommit project |> Option.defaultValue "unknown"
         let dirty = (match Tools.resolveExecutable "git" with
                      | Some g -> (match Tools.runArgvStdout g [ "status"; "--porcelain"; "-uno" ] project 15_000 with | Some 0, o -> o.Trim() <> "" | _ -> false)
@@ -331,14 +395,16 @@ let build (project: string) (cfg: Config) (p: Provider) : Result<Stamp, string> 
         let name = indexName project
         let result =
             if cfg.Provider = codesearchName then
-                match p.Run [ "codesearch"; "-q"; "index"; "." ] None 1_800_000 with
+                match p.Run [ "codesearch"; "-q"; "index"; "." ] None limitMs with
                 | Some 0, out -> Ok(modelOf out)
+                | None, _ -> Error(timeoutText cfg "codesearch index")
                 | code, _ -> Error $"codesearch index failed (exit {exitText code})"
             else
                 let rescan = (match readStamp project with Some s -> s.Provider = mcpName && s.Name = name | None -> false)
                 let argv = [ "mcp-codebase-ingest"; "--path"; project; "--name"; name ] @ (if rescan then [ "--rescan" ] else [])
-                match p.Run argv None 1_800_000 with
+                match p.Run argv None limitMs with
                 | Some 0, out -> Ok(modelOf out)
+                | None, _ -> Error(timeoutText cfg "mcp-codebase-ingest")
                 | code, _ -> Error $"mcp-codebase-ingest failed (exit {exitText code})"
         match result with
         | Error e -> Error e
@@ -580,7 +646,7 @@ let mergeReuse (l: Leads) (set: CodeMap.CandidateSet) (max: int) : CodeMap.Candi
 // CLI: reins semantic build | status | search <query> [--limit N] [--json] | use <provider>
 // ---------------------------------------------------------------------------
 
-let private usage = "usage: reins semantic build | status | use none|codesearch|mcp-codebase-search | search <query> [--limit N] [--json] [--target DIR]"
+let private usage = "usage: reins semantic build | status | coverage | use none|codesearch|mcp-codebase-search | search <query> [--limit N] [--json] [--target DIR]"
 
 let private jsonLines (items: Hit list) (model: string) (provider: string) : string =
     let o = JsonObject()
@@ -604,11 +670,22 @@ let runCli (project: string) (out: TextWriter) (err: TextWriter) (args: string l
     match args with
     | [ "status" ] ->
         for l in statusLines project cfg do out.WriteLine l
+        for l in coverageLines project cfg.Provider do out.WriteLine l
+        0
+    | [ "coverage" ] ->
+        let langs = CodeMap.projectLanguages project
+        out.WriteLine("project languages: " + (if langs.IsEmpty then "none recognised" else String.Join(", ", langs |> List.map (fun (l, n) -> $"{l} ({n})"))))
+        for name in providerNames |> List.filter (fun n -> n <> "none") do
+            out.WriteLine(name + ":")
+            match coverageLines project name with
+            | [] -> out.WriteLine "  no language gap known for this project"
+            | ls -> for l in ls do out.WriteLine("  " + l)
         0
     | [ "use"; name ] ->
         match setProvider project name with
         | Ok() ->
             out.WriteLine $"semantic: code_intel.semantic.provider is now {name}. {describe name}"
+            for l in coverageLines project name do out.WriteLine l
             0
         | Error e ->
             err.WriteLine $"ERROR semantic use: {e}"
