@@ -1136,13 +1136,15 @@ The optional semantic layer (spec 014 plan item 2, spec 016 T024): the human pic
 reins semantic use none|codesearch|mcp-codebase-search [--target DIR]
 reins semantic build [--target DIR]
 reins semantic status [--target DIR]
+reins semantic coverage [--target DIR]
 reins semantic search <query> [--limit N] [--json] [--target DIR]
 ```
 
 | Option | Meaning |
 |--------|---------|
 | `use` | the human's choice: sets `code_intel.semantic.provider` in pipeline.manifest.json (`none` is the default). `codesearch`: a local Rust binary (flupkede/codesearch), offline, vector plus full-text; `mcp-codebase-search`: an npm package (@teknologika/mcp-codebase-search), offline. Both run with their default embedding model; nothing here selects a model |
-| `build` | indexes the project with the chosen provider (codesearch: `codesearch -q index .`, the index is `.codesearch.db/` in the project and is added to .gitignore; mcp-codebase-search: `mcp-codebase-ingest --path <project> --name <name>`, the index is in the provider's own folder under the user's home) and writes the stamp in the per-user state: commit, provider, version, model when the provider reports it, time. With no provider, an absent binary or provider `none` it says so and exits 0 |
+| `build` | indexes the project with the chosen provider; the run is stopped after `code_intel.semantic.build_timeout_minutes` (default 10, 1 to 120) and then fails with the reason and the next command, never hangs (codesearch: `codesearch -q index .`, the index is `.codesearch.db/` in the project and is added to .gitignore; mcp-codebase-search: `mcp-codebase-ingest --path <project> --name <name>`, the index is in the provider's own folder under the user's home) and writes the stamp in the per-user state: commit, provider, version, model when the provider reports it, time. With no provider, an absent binary or provider `none` it says so and exits 0 |
+| `coverage` | shown BEFORE the choice: the project's languages (file counts) and, per provider, the ones it does not index (codesearch: F# is not indexed; mcp-codebase-search: only TypeScript, JavaScript, Python, Go, Java, C# among the known ids) or has not been verified for. `setup record --step semantic` stores the warning for the chosen provider with the answer; `status` and `use` print it too |
 | `status` | provider, version, model, index commit, HEAD and `stale` when they differ. A stale or missing index gives no leads (the brief and `runs --report` say so) |
 | `search` | prints `[semantic] path:line` leads for the query (default 10, `--limit` 1 to 50; `--json` for a machine-readable answer). Leads only: confirm each with an exact file:line before citing it. The search needs an index built by `build`; it never builds one |
 | `guard` | the provider is run only through a fixed argument list: `codesearch --version \| -q index . \| -q stats \| -q search --json ...`, `mcp-codebase-ingest --path P --name N [--rescan]`, and the `mcp-codebase-search` stdio server for `search_codebases` and `list_codebases` only. Never `setup`, `serve`, `mcp`, `clear`, `hooks`, `cache`, `groups`, `remote`, `--model`, `--store`, an install or a config edit |

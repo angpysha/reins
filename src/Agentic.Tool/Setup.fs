@@ -351,6 +351,13 @@ let record (root: string) (now: DateTime) (step: string) (answer: string) (reaso
             let gate = gateOf step
             let prior = GateRecords.latestFor root "setup_decision" session gate
             let rec1, redacted = GateRecords.cleanReason recommended
+            // the language gaps of the chosen semantic provider are recorded with the choice (the tool adds them, not the agent)
+            let reason =
+                if step = "semantic" then
+                    match Semantic.coverageNote root answer with
+                    | "" -> reason
+                    | note -> (if reason = "" then note else reason + " | " + note)
+                else reason
             let d =
                 { GateRecords.basic root now session "setup_decision" gate lane with
                     Saw = sawList |> List.choose (fun r -> match r with Ok s -> Some s | _ -> None)

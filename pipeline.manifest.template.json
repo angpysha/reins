@@ -101,7 +101,8 @@
       "reuse_candidates": 5
     },
     "semantic": {
-      "provider": "none"
+      "provider": "none",
+      "build_timeout_minutes": 10
     }
   },
   "spec_kit": {
