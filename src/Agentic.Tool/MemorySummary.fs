@@ -1,7 +1,7 @@
 module Agentic.Tool.MemorySummary
 
 // Spec 008 FR-019: a mechanical summary of past communication. No model: accepted, not superseded memory entries
-// grouped by type, each with its entry id, a short chat reference and the date. `--write` regenerates
+// grouped by type, each with its entry id and the date (the chat reference stays in `reins memory show <id>`). `--write` regenerates
 // `.agents/instructions/chat-summary.md` and links it from INDEX.md.
 
 open System
@@ -18,20 +18,11 @@ let maxPerGroup = 40
 
 let groups = [ "decision", "Decisions"; "preference", "Preferences"; "dead_end", "Dead ends"; "open_question", "Open questions" ]
 
-type Item = { Id: string; Body: string; Chat: string; Date: string }
+type Item = { Id: string; Body: string; Date: string }
 
 type Group = { Type: string; Title: string; Total: int; Items: Item list }
 
 type Summary = { Groups: Group list; Entries: int; Skipped: int }
-
-/// Short chat reference: `<host>:<first 8 characters of the chat id>#<turn>`, empty for an entry without a chat.
-let chatRef (e: Memory.Entry) : string =
-    let host = Memory.field "chat_host" e
-    if host = "" then ""
-    else
-        let session = Memory.field "chat_session" e
-        let turn = (Memory.field "chat_turn" e).Split('@').[0]
-        host + ":" + (if session.Length > 8 then session.Substring(0, 8) else session) + (if turn = "" then "" else "#" + turn)
 
 let build (entries: Memory.Entry list) : Summary =
     let sup = Memory.supersededBy entries
@@ -49,7 +40,7 @@ let build (entries: Memory.Entry list) : Summary =
           Items =
             all
             |> List.truncate maxPerGroup
-            |> List.map (fun e -> { Id = Memory.id e; Body = e.Body.Replace('\r', ' ').Replace('\n', ' ').Trim(); Chat = chatRef e; Date = Memory.field "date" e }) }
+            |> List.map (fun e -> { Id = Memory.id e; Body = e.Body.Replace('\r', ' ').Replace('\n', ' ').Trim(); Date = Memory.field "date" e }) }
     let gs = groups |> List.map mk
     { Groups = gs
       Entries = gs |> List.sumBy (fun g -> g.Total)
@@ -61,7 +52,7 @@ let render (s: Summary) : string =
     line marker
     line "# Summary of past chats"
     line ""
-    line "Accepted memory entries from earlier sessions, newest first. Source: `reins memory summary --write`. Read `reins recall <question>` for the full entry."
+    line "Accepted memory entries from earlier sessions, newest first. Source: `reins memory summary --write`. Source chat of an item: `reins memory show <id>`."
     line ""
     line("Counts: " + String.Join(", ", s.Groups |> List.map (fun g -> $"{g.Title.ToLowerInvariant()} {g.Total}")))
     for g in s.Groups do
@@ -70,7 +61,7 @@ let render (s: Summary) : string =
         line ""
         if g.Items.IsEmpty then line "_none_"
         for i in g.Items do
-            let src = String.Join(", ", [ $"entry:{i.Id}"; (if i.Chat = "" then "" else i.Chat); i.Date ] |> List.filter (fun x -> x <> ""))
+            let src = String.Join(", ", [ $"entry:{i.Id}"; i.Date ] |> List.filter (fun x -> x <> ""))
             line $"- {i.Body} ({src})"
         if g.Total > g.Items.Length then line $"- ... and {g.Total - g.Items.Length} older (reins memory list --type {g.Type} --state accepted)"
     sb.ToString()
@@ -90,7 +81,6 @@ let toJson (s: Summary) : string =
             let it = JsonObject()
             it["id"] <- JsonValue.Create i.Id
             it["body"] <- JsonValue.Create i.Body
-            it["chat"] <- JsonValue.Create i.Chat
             it["date"] <- JsonValue.Create i.Date
             items.Add it
         x["items"] <- items
