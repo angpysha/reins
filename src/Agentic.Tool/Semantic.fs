@@ -36,13 +36,12 @@ let describe (name: string) : string =
 // Manifest key: code_intel.semantic.provider
 // ---------------------------------------------------------------------------
 
-/// `BuildTimeoutMinutes`: `code_intel.semantic.build_timeout_minutes` (default 10, 1..120).
-type Config = { Provider: string; BuildTimeoutMinutes: int }
+type Config = { Provider: string }
 
-let defaultBuildTimeoutMinutes = 10
+let private ignoredLimitWarning = "code_intel.semantic.build_timeout_minutes is ignored: `reins semantic build` has no time limit (stop it with Ctrl+C); remove the key"
 
 let readConfigChecked (project: string) : Config * string list =
-    let none = { Provider = "none"; BuildTimeoutMinutes = defaultBuildTimeoutMinutes }
+    let none = { Provider = "none" }
     let node =
         match Settings.tryParseObject (Path.Combine(project, "pipeline.manifest.json")) with
         | Some root ->
@@ -53,19 +52,12 @@ let readConfigChecked (project: string) : Config * string list =
     match node with
     | None -> none, []
     | Some s ->
-        let minutes, minutesProblems =
-            match s["build_timeout_minutes"] with
-            | null -> defaultBuildTimeoutMinutes, []
-            | :? JsonValue as v ->
-                match v.TryGetValue<int>() with
-                | true, m when m >= 1 && m <= 120 -> m, []
-                | _ -> defaultBuildTimeoutMinutes, [ "code_intel.semantic.build_timeout_minutes must be a whole number from 1 to 120; using " + string defaultBuildTimeoutMinutes ]
-            | _ -> defaultBuildTimeoutMinutes, [ "code_intel.semantic.build_timeout_minutes must be a number; using " + string defaultBuildTimeoutMinutes ]
-        let none = { none with BuildTimeoutMinutes = minutes }
+        // an old manifest may still carry the retired limit: a one-line warning, never an error
+        let minutesProblems = if s.ContainsKey "build_timeout_minutes" then [ ignoredLimitWarning ] else []
         match s["provider"] with
         | :? JsonValue as v ->
             match v.TryGetValue<string>() with
-            | true, p when List.contains (p.Trim()) providerNames -> { none with Provider = p.Trim() }, minutesProblems
+            | true, p when List.contains (p.Trim()) providerNames -> { Provider = p.Trim() }, minutesProblems
             | true, p ->
                 none, ("code_intel.semantic.provider is '" + p + "'; allowed: " + String.Join(" | ", providerNames)) :: minutesProblems
             | _ -> none, "code_intel.semantic.provider must be a string" :: minutesProblems
@@ -381,13 +373,10 @@ let modelOf (text: string) : string =
 let private ignoreIndex (project: string) (name: string) : string list =
     if name = codesearchName then Apply.ensureIgnored project [ ".codesearch.db/" ] else []
 
-/// A build that did not finish in the manifest's limit: stopped, labelled, with the next command (never a hang).
-let private timeoutText (cfg: Config) (what: string) : string =
-    $"{what} did not finish within {cfg.BuildTimeoutMinutes} minutes and was stopped (limit: code_intel.semantic.build_timeout_minutes in pipeline.manifest.json). The index was not recorded, so the semantic layer stays off (no leads). Next: raise the limit and run `reins semantic build` again, or `reins semantic use none`."
-
 let build (project: string) (cfg: Config) (p: Provider) : Result<Stamp, string> =
     try
-        let limitMs = cfg.BuildTimeoutMinutes * 60_000
+        // no time limit: the build runs until the provider exits (Ctrl+C stops it)
+        let limitMs = Threading.Timeout.Infinite
         let head = CodeMap.headCommit project |> Option.defaultValue "unknown"
         let dirty = (match Tools.resolveExecutable "git" with
                      | Some g -> (match Tools.runArgvStdout g [ "status"; "--porcelain"; "-uno" ] project 15_000 with | Some 0, o -> o.Trim() <> "" | _ -> false)
@@ -397,14 +386,14 @@ let build (project: string) (cfg: Config) (p: Provider) : Result<Stamp, string> 
             if cfg.Provider = codesearchName then
                 match p.Run [ "codesearch"; "-q"; "index"; "." ] None limitMs with
                 | Some 0, out -> Ok(modelOf out)
-                | None, _ -> Error(timeoutText cfg "codesearch index")
+                | None, _ -> Error "codesearch index did not run to the end (it could not start or was stopped); nothing was recorded"
                 | code, _ -> Error $"codesearch index failed (exit {exitText code})"
             else
                 let rescan = (match readStamp project with Some s -> s.Provider = mcpName && s.Name = name | None -> false)
                 let argv = [ "mcp-codebase-ingest"; "--path"; project; "--name"; name ] @ (if rescan then [ "--rescan" ] else [])
                 match p.Run argv None limitMs with
                 | Some 0, out -> Ok(modelOf out)
-                | None, _ -> Error(timeoutText cfg "mcp-codebase-ingest")
+                | None, _ -> Error "mcp-codebase-ingest did not run to the end (it could not start or was stopped); nothing was recorded"
                 | code, _ -> Error $"mcp-codebase-ingest failed (exit {exitText code})"
         match result with
         | Error e -> Error e
@@ -856,7 +845,7 @@ let buildCommand (os: OsKind) (project: string) (cfg: Config) (existing: string 
             [ "The index lives in the provider's own folder under your home; nothing is written to the project." ]
     let common =
         [ "A large project can take more than 8 minutes and 3 GB of memory or more (measured with codesearch on a large repository)."
-          "Run it yourself in your own terminal: it has no time limit there (`reins semantic build` stops after code_intel.semantic.build_timeout_minutes, default " + string cfg.BuildTimeoutMinutes + ")."
+          "Run it yourself in your own terminal: there is no time limit (Ctrl+C stops it); `reins semantic build` has none either."
           "When it has finished, run `reins semantic status` to confirm." ]
     { Os = os; Shell = shell; Directory = dir; Lines = [ cd; cmd ]; Notes = notes @ common }
 
@@ -1033,6 +1022,13 @@ let runCli (project: string) (out: TextWriter) (err: TextWriter) (args: string l
             out.WriteLine $"semantic: nothing built: {why}"
             0
         | Ok p ->
+            err.WriteLine $"semantic: building with {cfg.Provider}; there is no time limit, Ctrl+C stops it (a large project can take more than 8 minutes and 3 GB of memory)"
+            let started = DateTime.UtcNow
+            // a line a minute, so a quiet provider does not look hung
+            use beat =
+                new Threading.Timer(
+                    (fun _ -> lock err (fun () -> err.WriteLine $"semantic: still running ({int (DateTime.UtcNow - started).TotalMinutes} min); Ctrl+C stops it")),
+                    null, 60_000, 60_000)
             match build project cfg p with
             | Ok s ->
                 let model = if s.Model = "" then "model not reported (provider default)" else $"model {s.Model}"

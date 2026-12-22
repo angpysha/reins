@@ -525,37 +525,41 @@ let private timingOut (seen: ResizeArray<string list * int>) : Semantic.Provider
             None, "" }
 
 [<Fact>]
-let ``a build past the manifest limit fails with the reason and the next command and records nothing`` () =
+let ``a build has no time limit: the provider is given an infinite wait and a stopped run records nothing`` () =
     withProject (manifestWith "codesearch") (fun dir ->
         let seen = ResizeArray()
         Semantic.withProvider (timingOut seen) (fun () ->
             let code, _, err = runCli dir [ "build" ]
             Assert.Equal(1, code)
-            Assert.Contains("did not finish within 10 minutes and was stopped", err)
-            Assert.Contains("code_intel.semantic.build_timeout_minutes", err)
-            Assert.Contains("Next: raise the limit and run `reins semantic build` again, or `reins semantic use none`", err)
-            Assert.Equal(600_000, snd seen[0])
+            Assert.Contains("there is no time limit, Ctrl+C stops it", err)
+            Assert.Contains("did not run to the end", err)
+            Assert.DoesNotContain("minutes and was stopped", err)
+            Assert.Equal(Threading.Timeout.Infinite, snd seen[0])
             let _, status, _ = runCli dir [ "status" ]
             Assert.Contains("semantic index: absent", status)))
 
 [<Fact>]
-let ``the build limit is a manifest value, default 10, and a bad value is reported`` () =
-    Assert.Equal(10, (Semantic.readConfig (Path.GetTempPath())).BuildTimeoutMinutes)
+let ``the build limit key is gone: an old manifest gets a one-line ignored warning, never an error`` () =
     withProject """{"code_intel":{"semantic":{"provider":"codesearch","build_timeout_minutes":3}}}""" (fun dir ->
+        let cfg, problems = Semantic.readConfigChecked dir
+        Assert.Equal("codesearch", cfg.Provider)
+        Assert.Equal(1, problems.Length)
+        Assert.Contains("build_timeout_minutes is ignored", problems.Head)
+        Assert.Contains("no time limit", problems.Head)
         let seen = ResizeArray()
         Semantic.withProvider (timingOut seen) (fun () ->
             let _, _, err = runCli dir [ "build" ]
-            Assert.Contains("within 3 minutes", err)
-            Assert.Equal(180_000, snd seen[0])))
-    for bad in [ "0"; "500"; "\"ten\"" ] do
-        withProject ($"""{{"code_intel":{{"semantic":{{"provider":"codesearch","build_timeout_minutes":{bad}}}}}}}""") (fun dir ->
-            let cfg, problems = Semantic.readConfigChecked dir
-            Assert.Equal(10, cfg.BuildTimeoutMinutes)
-            Assert.Equal("codesearch", cfg.Provider)
-            Assert.Contains("build_timeout_minutes", String.Join("\n", problems)))
+            Assert.Contains("WARN code_intel.semantic.build_timeout_minutes is ignored", err)
+            Assert.Equal(Threading.Timeout.Infinite, snd seen[0])))
+    // a bad old value is the same warning, not a parse error
+    withProject """{"code_intel":{"semantic":{"provider":"codesearch","build_timeout_minutes":"ten"}}}""" (fun dir ->
+        let cfg, problems = Semantic.readConfigChecked dir
+        Assert.Equal("codesearch", cfg.Provider)
+        Assert.Equal(1, problems.Length))
+    withProject (manifestWith "codesearch") (fun dir -> Assert.Empty(snd (Semantic.readConfigChecked dir)))
     let rec up (d: string) = if File.Exists(Path.Combine(d, "pipeline.manifest.template.json")) then d else up (Path.GetDirectoryName d)
     let template = Path.Combine(up AppContext.BaseDirectory, "pipeline.manifest.template.json")
-    Assert.Contains("\"build_timeout_minutes\": 10", File.ReadAllText template)
+    Assert.DoesNotContain("build_timeout_minutes", File.ReadAllText template)
 
 // ---------------------------------------------------------------------------
 // The setup step
@@ -837,7 +841,7 @@ let ``build --print gives the exact command for each provider and OS and runs no
 
 [<Fact>]
 let ``a path with a quote is quoted for each shell`` () =
-    let cfg : Semantic.Config = { Provider = "codesearch"; BuildTimeoutMinutes = 10 }
+    let cfg : Semantic.Config = { Provider = "codesearch" }
     let unix = Semantic.buildCommand Semantic.Linux "/tmp/it's here" cfg None
     Assert.Equal("cd '/tmp/it'\\''s here'", unix.Lines[0])
     let win = Semantic.buildCommand Semantic.Windows "/tmp/it's here" cfg None
