@@ -177,7 +177,7 @@ let check (project: string) (workKind: string option) (mode: Mode) (evidence: Js
         | n -> addCite "evidence.cause" n
         for n in items e "citations" do addCite "evidence.citations item" n
         // A semantic hit is a lead: a block that says it found the blast radius that way rests on nothing exact (a `fix` task is told above).
-        if not isFix && obj e "blast_radius" |> Option.map (fun b -> text b "found_by") = Some "semantic" then
+        if not (isFix && mode = Implement) && obj e "blast_radius" |> Option.map (fun b -> text b "found_by") = Some "semantic" then
             reasons.Add "semantic_only: evidence.blast_radius.found_by is 'semantic'; a semantic hit is a lead, confirm it with the map, query, structural or an exact search and say which: map | query | structural | fallback"
         // A citation found by the semantic layer is a lead until an exact search confirmed it (it must still pass the file:line checks).
         let unconfirmed (label: string) (n: JsonNode) =

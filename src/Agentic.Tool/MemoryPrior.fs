@@ -30,7 +30,12 @@ type Shown =
 /// What the check found: the hits shown (after the brief budget) and how many candidates each provider returned (FR-020).
 type Check =
     { Shown: Shown list
-      Candidates: (string * int) list }
+      Candidates: (string * int) list
+      /// Spec 016 T024: labelled leads of an optional semantic provider ("path:line"). They are hints only: they are not
+      /// in `Shown`, so the handoff does not have to judge them and a verdict on them cannot stop the lane.
+      Leads: string list
+      /// The semantic state when a provider is chosen (`fresh`, `stale`, ...), with its label; None when no provider.
+      LeadsNote: string option }
 
 /// Hits shown at most (FR-017: "top hits").
 let maxShown = 5
@@ -98,8 +103,9 @@ let private shownOf (project: string) (f: Memory.Found) : Shown =
         { Source = f.Source; Path = f.Path; Heading = f.Heading; Date = date; Status = status }
 
 let private line (s: Shown) : string =
-    if s.Source = "semantic" then $"- [semantic] {s.Path} (lead only: confirm with an exact search before judging it)"
-    else $"- {s.Path} ({s.Source}, {s.Heading}) date={s.Date} status={s.Status}"
+    $"- {s.Path} ({s.Source}, {s.Heading}) date={s.Date} status={s.Status}"
+
+let private leadLine (l: string) : string = $"  - [semantic] {l} (lead only, not judged: confirm with an exact search)"
 
 let private tokens (t: string) = Budget.estTokens (Encoding.UTF8.GetByteCount t)
 
@@ -111,7 +117,20 @@ let private handoffRule =
 
 /// FR-017: the "possible prior work" block of the requirements brief, and the hits it shows. `room` is what is left of
 /// `brief_tokens`; hits that do not fit are dropped, lowest ranked first, and the number dropped is stated.
-let block (check: Check) (room: int) : string * Shown list =
+let rec block (check: Check) (room: int) : string * Shown list =
+    let text, kept = blockCore check room
+    let used = if text = "" then 0 else tokens text
+    let head = match check.LeadsNote with Some n when text <> "" -> [ $"  ({n})" ] | _ -> []
+    let leadLines = [ for l in check.Leads -> leadLine l ]
+    let rec take (acc: string list) (u: int) (rest: string list) =
+        match rest with
+        | l :: tl when u + tokens (l + "\n") <= room -> take (l :: acc) (u + tokens (l + "\n")) tl
+        | _ -> List.rev acc
+    let extra = take [] (used + (head |> List.sumBy (fun h -> tokens (h + "\n")))) leadLines
+    if text = "" || (head.IsEmpty && extra.IsEmpty) then text, kept
+    else text + String.Join("\n", head @ extra) + "\n", kept
+
+and private blockCore (check: Check) (room: int) : string * Shown list =
     let cands = check.Candidates |> List.sumBy snd
     if check.Shown.IsEmpty then
         let t = noneLine cands + "\n"
@@ -148,15 +167,15 @@ let run (project: string) (session: string) (inputs: string list) : Check =
         |> List.map (shownOf project)
         |> List.distinctBy (fun s -> s.Path)
         |> List.truncate maxShown
-    // Spec 016 T024: an optional semantic provider adds leads (fresh index only), after the full-text hits, at most 3, labelled.
+    // Spec 016 T024: an optional semantic provider adds leads (fresh index only), at most 3, labelled and never judged.
     let leads = if query.Trim() = "" then Semantic.leads project "" 0 else Semantic.leads project query 3
     let known = shown |> List.map (fun s -> s.Path) |> Set.ofList
     let sem =
         leads.Items
         |> List.filter (fun c -> not (known.Contains c.Path))
-        |> List.map (fun c -> { Source = "semantic"; Path = (if c.Line <> "" then c.Path + ":" + c.Line else c.Path); Heading = "lead"; Date = "-"; Status = "-" })
+        |> List.map (fun c -> if c.Line <> "" then c.Path + ":" + c.Line else c.Path)
     let cands = [ yield "fulltext", found.Length; if leads.State <> "off" then yield "semantic", leads.Items.Length ]
-    { Shown = shown @ sem; Candidates = cands }
+    { Shown = shown; Candidates = cands; Leads = sem; LeadsNote = Semantic.stateLabel leads }
 
 // ---------------------------------------------------------------------------
 // The card and the handoff: what was shown
@@ -184,6 +203,11 @@ let putOnCard (card: JsonObject) (check: Check) (shown: Shown list) : unit =
     let c = JsonObject()
     for (p, n) in check.Candidates do c[p] <- JsonValue.Create n
     card["prior_work_candidates"] <- c
+    // Leads are stored apart from `prior_work_shown`: the handoff judges the shown hits only.
+    if not check.Leads.IsEmpty then
+        let l = JsonArray()
+        for x in check.Leads do l.Add(JsonValue.Create x)
+        card["prior_work_leads"] <- l
 
 /// The hits shown on a card, or None when the card has no prior-work check.
 let shownOnCard (card: JsonObject) : Shown list option =

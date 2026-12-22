@@ -127,6 +127,7 @@ For a `fix` handoff, `step done` also rejects (same mechanics as above: `rejecte
 - a cited `symbol` is absent from the code map, when a map exists (`unknown_symbol`);
 - the diff matches a signal from the shallow-signal list and `evidence.justifications` has no entry for it (`shallow_signal:<id>`);
 - `blast_radius.found_by` is `map` or `fallback` while the diff changes a public signature or deletes a symbol (FR-061).
+- (E3, 2026-12-22) Semantic leads are never evidence: `blast_radius.found_by: semantic` is refused (`semantic_only:`), and a citation or cause with `source: semantic` and no `confirmed_by` (`map | query | structural | exact`) is refused (`unconfirmed_semantic:`). A confirmed citation still has to pass the `file:line` checks. CLI: `reins semantic use|build|status|search` (see `reins help semantic`).
 
 Signals are computed from the diff by `reins`, never by the agent. A `diagnose` run is rejected if tracked files differ from its start state. At `attempt == retry_cap` on evidence refusals, the run becomes `failed` and the human gets the refused evidence files (FR-055). The brief for the review role carries the task, the diff and the evidence only (FR-054).
 

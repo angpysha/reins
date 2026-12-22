@@ -187,7 +187,7 @@ let ``prior-work answer writes a record, and a later answer supersedes it`` () =
     withTemp (fun root ->
         write root "specs/001-invoice/spec.md" "# Invoice\n\n## Overview\n\nExports invoices.\n"
         let card = JsonObject()
-        MemoryPrior.putOnCard card { Shown = []; Candidates = [ "fulltext", 1 ] } [ { Source = "spec"; Path = "specs/001-invoice/spec.md"; Heading = "Overview"; Date = "2026-12-01"; Status = "Complete" } ]
+        MemoryPrior.putOnCard card { Shown = []; Candidates = [ "fulltext", 1 ]; Leads = []; LeadsNote = None } [ { Source = "spec"; Path = "specs/001-invoice/spec.md"; Heading = "Overview"; Date = "2026-12-01"; Status = "Complete" } ]
         write root "_code_agent/s1/runs/specify/card.json" (card.ToJsonString())
         write root "_code_agent/s1/state.json" """{"workflow":{"id":"pipeline-short"}}"""
         let o, e = new StringWriter(), new StringWriter()

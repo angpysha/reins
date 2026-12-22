@@ -44,4 +44,6 @@ The block is the top-level `evidence` object of the handoff (data-model.md; `out
 - With **no map**, a symbol is checked by a word search of the files. The run is labelled `fallback`; `runs --report` and the review package say so.
 - `blast_radius.found_by: map` or `fallback` is not enough to change a public signature or delete a symbol (FR-061): confirm with a live `query` or `structural` lookup and record which.
 
+- A `[semantic]` lead (from the brief or `reins semantic search`) is never evidence by itself. Confirm it with an exact search and cite the confirmed `file:line`; if a citation object keeps `"source": "semantic"` it needs `"confirmed_by": "exact | map | query | structural"`. `blast_radius.found_by: semantic` is refused (`semantic_only`), and a semantic citation without `confirmed_by` is refused (`unconfirmed_semantic`).
+
 These checks show that your citations exist. They do not prove that the diagnosis is right (FR-056); the reviewer checks the mechanism.

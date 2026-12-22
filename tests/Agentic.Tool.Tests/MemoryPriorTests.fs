@@ -163,7 +163,7 @@ let ``T033 prior_work missing or not a list is refused; a card without the outpu
 let private session (root: string) (verdict: string) =
     let dir = "_code_agent/s1/runs/specify"
     let card = JsonObject()
-    MemoryPrior.putOnCard card { Shown = []; Candidates = [ "fulltext", 3 ] } [ { Source = "spec"; Path = "specs/001-invoice-export/spec.md"; Heading = "Overview"; Date = "2026-12-01"; Status = "Complete" } ]
+    MemoryPrior.putOnCard card { Shown = []; Candidates = [ "fulltext", 3 ]; Leads = []; LeadsNote = None } [ { Source = "spec"; Path = "specs/001-invoice-export/spec.md"; Heading = "Overview"; Date = "2026-12-01"; Status = "Complete" } ]
     write root (dir + "/card.json") (card.ToJsonString())
     write root (dir + "/handoff.json") (handoff $"""{{ "prior_work": [ {{"path":"specs/001-invoice-export/spec.md","verdict":"{verdict}","reason":"Same export."}} ], "prior_work_stop": true }}""")
 

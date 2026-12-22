@@ -375,10 +375,21 @@ let ``prior-work candidates get labelled semantic leads next to the full-text hi
             runCli dir [ "build" ] |> ignore
             let check = MemoryPrior.run dir "s1" [ "render the invoice as a pdf file" ]
             Assert.Contains(("semantic", 2), check.Candidates)
-            let sem = check.Shown |> List.filter (fun s -> s.Source = "semantic")
-            Assert.NotEmpty sem
-            let block, _ = MemoryPrior.block check 2000
-            Assert.Contains("[semantic] src/Billing.fs:2", block)))
+            // leads are hints: not in the shown hits, so the handoff need not judge them and no verdict on them can stop the lane
+            Assert.Empty(check.Shown |> List.filter (fun s -> s.Source = "semantic"))
+            Assert.Contains("src/Billing.fs:2", check.Leads)
+            let block, shown = MemoryPrior.block check 2000
+            Assert.Contains("[semantic] src/Billing.fs:2", block)
+            Assert.Contains("not judged", block)
+            Assert.Contains("[semantic] codesearch, fresh", block)
+            Assert.Empty shown
+            let card = JsonObject()
+            MemoryPrior.putOnCard card check shown
+            Assert.Equal(0, (card["prior_work_shown"] :?> JsonArray).Count)
+            Assert.Equal(check.Leads.Length, (card["prior_work_leads"] :?> JsonArray).Count)
+            // the budget cuts the leads first
+            let none, _ = MemoryPrior.block check 40
+            Assert.DoesNotContain("src/Billing.fs", none)))
     withProject "{}" (fun dir ->
         let check = MemoryPrior.run dir "s1" [ "render the invoice as a pdf file" ]
         Assert.Equal<(string * int) list>([ "fulltext", 0 ], check.Candidates))
@@ -408,6 +419,24 @@ let ``semantic-only evidence is refused, a confirmed citation passes the exact f
         let gone = check """{"citations":[{"file":"src/Billing.fs","line":99,"source":"semantic","confirmed_by":"exact"}]}"""
         Assert.Contains(gone.Reasons, fun r -> r.StartsWith "bad_citation:")
         Assert.True(Evidence.isEvidenceReason "semantic_only: x" && Evidence.isEvidenceReason "unconfirmed_semantic: x"))
+
+[<Fact>]
+let ``the report names the semantic layer: fresh as leads only, anything else as degraded`` () =
+    let run (state: string) (model: string) : Runs.Run =
+        let now = DateTime(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc)
+        let n: Runs.NewRun =
+            { Key = "implement"; Session = "s1"; EngineRunId = None; StepId = "implement"; TaskId = None; Role = "implement"; Agent = "developer"
+              AgentLayer = "core"; Isolation = "subagent"; Host = "claude"; RetryCap = 2; StaleAfterMin = 30; Tier = Escalation.Strong; Model = None }
+        let r, _ = Runs.newRun now n
+        let extra = r.Extra.DeepClone().AsObject()
+        extra["metrics"] <- JsonNode.Parse($"""{{"code_intel":{{"query":"available","map":"none","semantic":{{"provider":"codesearch","state":"{state}","model":"{model}"}}}}}}""")
+        { r with Extra = extra }
+    let text (r: Runs.Run) = String.Join("\n", Report.codeIntelSection [ r ])
+    let fresh = text (run "fresh" "all-MiniLM-L6-v2")
+    Assert.Contains("semantic codesearch ([semantic] leads only, model all-MiniLM-L6-v2)", fresh)
+    let stale = text (run "stale" "")
+    Assert.Contains("**degraded**: stale, no semantic leads", stale)
+    Assert.DoesNotContain("leads only", stale)
 
 // ---------------------------------------------------------------------------
 // The setup step
