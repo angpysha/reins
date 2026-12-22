@@ -18,7 +18,7 @@ Every phase drives the matching `/speckit.*` command and the `spec.md` → `plan
 
 ```
 ai-dev-pipeline/
-├── bin/agentic-tool.ps1             # installer CLI (pwsh wrapper)
+├── bin/reins.ps1             # installer CLI (pwsh wrapper)
 ├── core/                            # universal pipeline (synced into a repo's .agents/)
 │   ├── SKILL.md                     # legacy pointer → skills/pipeline-adapt
 │   ├── agents/                      # 9 genericized agent personas
@@ -213,7 +213,7 @@ Full reference (generated from the CLI help): [docs/reference/cli.md](docs/refer
 | Build + pack NuGet | `pwsh ./scripts/build.ps1` |
 | Install global tool | `pwsh ./scripts/install-local.ps1` |
 | Build + pack + install | `pwsh ./scripts/build-tool.ps1 -Pack -Install` |
-| Run tool from source (no install) | `pwsh ./bin/agentic-tool.ps1 install --target .` |
+| Run tool from source (no install) | `pwsh ./bin/reins.ps1 install --target .` |
 | Initial install in a repo | `reins install --host cursor,claude` |
 | Adapt (in IDE) | `/pipeline-adapt mode=init` |
 | Write recommendation (strict) | `reins recommend --packs … ` |
@@ -233,7 +233,7 @@ Output: `artifacts/Reins.{version}.nupkg`.
 ## Quick start without global install
 
 ```bash
-pwsh /path/to/ai-dev-pipeline/bin/agentic-tool.ps1 install --target . --host cursor,claude
+pwsh /path/to/ai-dev-pipeline/bin/reins.ps1 install --target . --host cursor,claude
 /pipeline-adapt mode=init
 Run SDLC for: your feature
 ```

@@ -717,6 +717,8 @@ let private mainWith (argv: string array) : int =
         | "gates" :: rest ->
             GateRecords.runCli (Directory.GetCurrentDirectory()) Console.Out Console.Error rest
         // Spec 008 setup agent (FR-009..017): detect, record a human decision, summary. Runs no install or update.
+        | "setup" :: (("prereq" | "packs" | "doctor") as verb) :: rest ->
+            SetupDoctor.runCli pipelineHome (Directory.GetCurrentDirectory()) Console.Out Console.Error verb rest
         | "setup" :: rest ->
             Setup.runCli pipelineHome (Directory.GetCurrentDirectory()) DateTime.UtcNow Console.Out Console.Error rest
         // Spec 016 FR-019 (Q-P11): the human's answer to the prior-work gate; the pre-bash hook blocks it from an agent's Bash.

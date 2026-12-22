@@ -703,6 +703,30 @@ rules:
       - "scripts/sync-to-host.ps1 + Sync-LinkedEntries (ExcludePrefix speckit-, RecordFile)"
       - "scripts/verify-pipeline.ps1 (copilot host: links into .agents, recorded copies present)"
       - "tests CopilotSkillsTests (projection, speckit and user folders untouched, idempotent update, stale removal, copy fallback)"
+  - id: setup-doctor-read-only
+    rule: "FR-004 (spec 008): on a project that is already set up, the doctor lists only what needs attention, with the exact command for each, and changes nothing that is in order"
+    source: "spec 008 FR-004 (T015)"
+    enforcement: partial
+    gap: "`reins setup doctor` only reads (the probe cache outside the project is its one write), but it does not run `reins verify`, and that nothing is changed after the human's yes is the skill text: the agent has a shell"
+    enforced_by:
+      - "reins setup doctor (SetupDoctor.doctor; tests SetupDoctorTests: a healthy project is reported in order and its tree is byte-identical)"
+      - "core/skills/pipeline-setup/SKILL.md step 0 (text)"
+  - id: setup-prereq-install-lines-human
+    rule: "FR-001, FR-006 (spec 008): prerequisites are reported with the install line of the current OS from core/tools.yml; the human runs the line, the agent does not and installs nothing system-wide"
+    source: "spec 008 FR-001, FR-006 (T015)"
+    enforcement: instruction
+    gap: "`reins setup prereq` runs no install line, but the agent has a shell: that it does not run the line is the skill text"
+    enforced_by:
+      - "core/skills/pipeline-setup/SKILL.md step 1a and modules/prereq-packs-doctor.md (text)"
+      - "reins setup prereq (tools.yml fix of this OS; tests SetupDoctorTests)"
+  - id: setup-failure-summary-written
+    rule: "FR-008 (spec 008): a failed step leaves a written summary (done, failed, command to retry) and a rerun continues from the failed step"
+    source: "spec 008 FR-008 (T015)"
+    enforcement: partial
+    gap: "the summary is written when the agent calls `reins setup summary --write`; a crash of the chat before that call leaves the earlier summary (the doctor still checks the live state of every step)"
+    enforced_by:
+      - "reins setup summary --write (.agents/setup-summary.md, .agents/setup-state.json; merge over the earlier run)"
+      - "reins setup doctor (lists the failure of the last run; tests SetupDoctorTests)"
   - id: setup-install-human-only-in-lane
     rule: "While a lane session is in progress, install and update stay human-only: `reins setup detect` reports the session and marks the command shown-only, and the agent runs none"
     source: "spec 008 FR-010, spec 014 Bash guard (T004)"

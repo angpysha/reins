@@ -62,6 +62,7 @@
     <Compile Include="EvidenceTests.fs" />
     <Compile Include="RenameTests.fs" />
     <Compile Include="SetupTests.fs" />
+    <Compile Include="SetupDoctorTests.fs" />
     <Compile Include="CopilotSkillsTests.fs" />
     <Compile Include="SetupHistoryStyleTests.fs" />
     <Compile Include="ShallowFixTests.fs" />

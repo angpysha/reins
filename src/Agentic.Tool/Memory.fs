@@ -340,6 +340,18 @@ let reindexAll (root: string) : ReindexResult =
     PathSafety.writeAllText (indexFile root) (root'.ToJsonString())
     { Entries = entries.Length; Skipped = bad.Length; Sections = recs.Length; Reindexed = reindexed; Dropped = dropped }
 
+/// Read-only: `none` (no entry files), `absent` (entries but no index), `fresh` or `stale` (the entry files changed since the
+/// index was built), and the number of entries.
+let indexStatus (root: string) : string * int =
+    let entries, _ = loadAll root
+    if entries.IsEmpty then "none", 0
+    elif not (File.Exists(indexFile root)) then "absent", entries.Length
+    else
+        try
+            let n = JsonNode.Parse(File.ReadAllText(indexFile root)).AsObject()
+            (if n["fingerprint"].GetValue<string>() = fingerprint root then "fresh" else "stale"), entries.Length
+        with _ -> "stale", entries.Length
+
 /// Rebuilds the index from the entry files. Returns (entries indexed, files skipped).
 let reindex (root: string) : int * int =
     let r = reindexAll root

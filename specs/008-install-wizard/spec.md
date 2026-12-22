@@ -4,7 +4,7 @@
 
 **Created**: 2026-07-19
 
-**Status**: Draft — **separate feature** (helps install all pipeline tools); setup agent increment added 2026-12-17, **in progress** since 2026-12-21 ([plan](./plan.md), [tasks](./tasks.md)); the wizard (FR-001–FR-008) is not started
+**Status**: Draft — **separate feature** (helps install all pipeline tools); setup agent increment added 2026-12-17, **in progress** since 2026-12-21 ([plan](./plan.md), [tasks](./tasks.md)); the wizard parts (FR-001, FR-002, FR-004, FR-006, FR-008) are built inside the setup agent (T015, partial); FR-007 is not
 
 **Related**: [`../003-agentic-tool/spec.md`](../003-agentic-tool/spec.md) (CLI as-is),
 [`../005-stable-flow-observability/spec.md`](../005-stable-flow-observability/spec.md)
