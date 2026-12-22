@@ -63,6 +63,8 @@
     <Compile Include="SetupTests.fs" />
     <Compile Include="CopilotSkillsTests.fs" />
     <Compile Include="SetupHistoryStyleTests.fs" />
+    <Compile Include="ShallowFixTests.fs" />
+    <Compile Include="EngineLaneTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

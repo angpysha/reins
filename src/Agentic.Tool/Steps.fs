@@ -60,6 +60,12 @@ let private jobj (o: JsonObject) (name: string) : JsonObject option =
 let cardIsDiagnose (card: JsonObject) : bool =
     card["diagnose"] |> Option.ofObj |> Option.map (fun n -> n.ToString()) = Some "true"
 
+/// The cards whose diff is read even when they declare no files: a diagnose run (it must change nothing) and the implement
+/// run of a `fix` task (its diff is read for the shallow-fix signals).
+let cardNeedsDiff (card: JsonObject) : bool =
+    cardIsDiagnose card
+    || (jstr card "role" = Some "implement" && jstr card "work_kind" = Some "fix")
+
 let private jstrList (o: JsonObject) (name: string) : string list =
     match o[name] with
     | :? JsonArray as arr ->
@@ -937,7 +943,7 @@ let private enrichedFields =
     set [ "kind"; "key"; "step_id"; "run_id"; "session"; "workflow_id"; "workspace_id"; "role"; "command"; "item"; "inside_fan_out"; "task_id"
           "inputs"; "outputs"; "required_outputs"; "modules"; "skills"; "module_paths"; "module_index"; "retry_cap"; "tier"; "model"; "agent"; "agent_layer"
           "agent_path"; "brief_path"; "handoff_path"; "isolation"; "dispatch"; "degraded"; "degraded_tools"
-          "declared_files"; "work_kind"; "work_kind_note"; "diagnose"; "iteration"; "item_index"; "batch"; "findings_from"; "host"; "map_slice" ]
+          "declared_files"; "work_kind"; "work_kind_note"; "diagnose"; "iteration"; "item_index"; "batch"; "findings_from"; "host"; "map_slice"; "diagnosis_handoff" ]
 
 /// The enriched card (contract "Step card" plus `tier` and `model`). Stub fields not in the contract
 /// (`task`, ...) are kept after the contract fields.
@@ -1141,6 +1147,9 @@ and renderBriefWith
         match jstr card "work_kind_note" with
         | Some n -> line $"- Work kind: {n}"
         | None -> ()
+    match jstr card "diagnosis_handoff" with
+    | Some d -> line $"- Diagnosis: {d} (the accepted diagnose run of this task; read its evidence, check it against the code, extend it with blast_radius and the test; do not start from nothing)"
+    | None -> ()
     match jstr card "dossier" with
     | Some d ->
         line $"""- Dossier: {d}. Start from it, not from chat history; reins owner check must accept it before you assess (module owner-dossier)"""
@@ -2350,6 +2359,29 @@ let evidenceOutcomeOf (project: string) (card: JsonObject) (parsed: JsonObject o
         Evidence.check project (jstr card "work_kind") (if isDiagnose then Evidence.Diagnose else Evidence.Implement) ev
     else Evidence.noEvidence
 
+/// Spec 014 T122 (FR-053): the shallow-fix signals of the diff since the dispatch baseline, judged against the handoff's
+/// justifications. `changed` is the step's own set (the same filter as the declared-files check). IO: reads git and the new files.
+let shallowOutcomeOf (project: string) (baseline: JsonObject option) (changed: string list) (untracked: Set<string>) (evidence: JsonObject option) : ShallowFix.Outcome =
+    match baseline |> Option.bind (fun b -> jstr b "head") with
+    | None -> ShallowFix.noOutcome
+    | Some head ->
+        let catalog = try PipelineHome.resolveTargetHome project with _ -> project
+        let signals, _ = ShallowFix.load catalog (Lanes.manifestPacks project) project
+        let tracked = changed |> List.filter (fun p -> not (untracked.Contains p))
+        let fromDiff =
+            if tracked.IsEmpty then []
+            else
+                match gitRaw project ([ "-c"; "core.quotepath=false"; "diff"; "-U0"; "--no-color"; "--no-ext-diff"; "--no-renames"; head; "--" ] @ tracked) with
+                | Ok text -> ShallowFix.parseDiff text
+                | Error _ -> []
+        let fromNew =
+            [ for p in changed do
+                  if untracked.Contains p then
+                      let full = Path.Combine(project, p)
+                      if File.Exists full && FileInfo(full).Length <= 300_000L then
+                          yield ShallowFix.ofNewFile p (try File.ReadAllText full with _ -> "") ]
+        ShallowFix.judge (ShallowFix.compute signals (fromDiff @ fromNew)) (ShallowFix.justificationsOf evidence)
+
 /// Spec 014 E2 (FR-051): refusal reasons of a diagnose run for the changed files since its dispatch. Untracked files (its
 /// own notes) and the session folder are allowed; a tracked file that changed is not.
 let diagnoseReasonsOf (changed: string list) (untracked: Set<string>) : string list =
@@ -2665,6 +2697,21 @@ let workKindOfStub (stepKind: string option) (stub: JsonObject) : string option 
     let item = fanItem stub
     fst (Evidence.resolveWorkKind (item |> Option.bind (fun i -> i.WorkKind)) (item |> Option.bind (fun i -> i.Title)) stepKind)
 
+/// T120: the accepted handoff of the diagnose run of the same task, when the card is the implement run of a `fix` task.
+/// Project-relative; None for any other card or when no diagnose run of that task was accepted.
+let diagnosisHandoffFor (project: string) (sdir: string) (card: JsonObject) : string option =
+    match jstr card "task_id", jstr card "work_kind" with
+    | Some t, Some "fix" when not (cardIsDiagnose card) ->
+        readCards sdir
+        |> List.filter (fun c -> cardIsDiagnose c.Card && jstr c.Card "task_id" = Some t)
+        |> List.tryPick (fun c ->
+            let h = Runs.handoffPath sdir c.Key
+            match tryParseObject h with
+            | Some o when (match o["accepted"] with :? JsonValue as v -> (match v.TryGetValue<bool>() with | true, b -> b | _ -> false) | _ -> false) ->
+                Some(rel project h)
+            | _ -> None)
+    | _ -> None
+
 let private prepareAgent
     (ctx: Context)
     (cf: CardFile)
@@ -2746,6 +2793,7 @@ let private prepareAgent
                     let fkey = keyOf fid
                     fid, fkey, rel ctx.Project (Runs.handoffPath ctx.SessionDir fkey)) }
         let card = enrichCard cf.Card e
+        diagnosisHandoffFor ctx.Project ctx.SessionDir card |> Option.iter (fun d -> card["diagnosis_handoff"] <- JsonValue.Create(d))
         let ownerCard = if role = Roles.ownerRole then ownerCardFields ctx.Project ctx.Session ctx.Workflow stepId card else Ok()
         match ownerCard with
         | Error msg -> Error msg
@@ -2802,7 +2850,14 @@ let private prepareAgent
         let brief, priorEvents =
             match priorWorkMode ctx.Workflow stepId with
             | Some "check" ->
-                let check = MemoryPrior.run ctx.Project ctx.Session ctx.Inputs
+                // A retry never lists what this step wrote itself in an earlier attempt (its refused or failed handoffs' artifacts).
+                let earlier =
+                    if Directory.Exists runDir then
+                        Directory.GetFiles(runDir, "handoff*.json")
+                        |> Array.toList
+                        |> List.collect (fun f -> match tryParseObject f with Some o -> jstrList o "artifacts" | None -> [])
+                    else []
+                let check = MemoryPrior.runExcluding ctx.Project ctx.Session ctx.Inputs earlier
                 let room = briefLimit - Budget.estTokens (Encoding.UTF8.GetByteCount(brief))
                 let block, shown = MemoryPrior.block check room
                 MemoryPrior.putOnCard card check shown
@@ -4142,7 +4197,7 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
         // D3 (Q5): a lane that delivers no code is checked with an implicit declared set (specs/ and the session folder).
         let laneIsCode = deliversCode project session.ConfirmedLane engine.WorkflowId
         let changed, untracked, skipReason =
-            if declaredRaw.IsEmpty && laneIsCode then [], Set.empty, Some "no declared_files on the card"
+            if declaredRaw.IsEmpty && laneIsCode && not (cardNeedsDiff card) then [], Set.empty, Some "no declared_files on the card"
             else
                 match Timing.time "done.gitChanged" (fun () -> gitChanged project (match run.Extra["dispatch_baseline"] with :? JsonObject as b -> Some b | _ -> None)) with
                 | Ok(files, untr) -> files, untr, None
@@ -4291,12 +4346,18 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
         let isDiagnose = cardIsDiagnose card
         let evidenceOutcome = evidenceOutcomeOf project card parsed resultField
         // A diagnose run changes no tracked source (FR-051); untracked files (its own notes) and the session folder are allowed.
+        // T123: the same filtered set as the declared-files check (`changed`: host volatile files, files the tool itself wrote,
+        // protected roots and a parallel sibling's paths are not this run's; files a tool generates are not either).
+        let ownChanged = changed |> List.filter (fun p -> not (generated |> List.exists (fun g -> HandoffRules.declaredMatch g p)))
         let diagnoseReasons =
-            if isDiagnose && resultField = Some "done" then
-                match gitChanged project (match run.Extra["dispatch_baseline"] with :? JsonObject as b -> Some b | _ -> None) with
-                | Ok(files, untr) -> diagnoseReasonsOf files untr
-                | Error _ -> []
+            if isDiagnose && resultField = Some "done" && skipReason.IsNone then diagnoseReasonsOf ownChanged untracked
             else []
+        // T122 (FR-053): the shallow-fix signals of the diff of a `fix` implement run; each needs a justification.
+        let shallow =
+            if resultField = Some "done" && not isDiagnose && jstr card "role" = Some "implement" && jstr card "work_kind" = Some "fix" && skipReason.IsNone then
+                shallowOutcomeOf project (match run.Extra["dispatch_baseline"] with :? JsonObject as b -> Some b | _ -> None) ownChanged untracked
+                    (parsed |> Option.bind Evidence.blockOf)
+            else ShallowFix.noOutcome
         // R4: when the FR-095 diff is skipped (no git), the declared set is still resolved through the file system.
         let linkReasons =
             if not declared.IsEmpty then []
@@ -4335,6 +4396,7 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
             @ secretReasons
             @ usageReasons
             @ evidenceOutcome.Reasons
+            @ shallow.Reasons
             @ diagnoseReasons
             @ (if parsed |> Option.exists (fun o -> o.ContainsKey("accepted")) then [ "agent_wrote_accepted: only step done stamps accepted" ] else [])
             @ (match resultField with
@@ -4353,6 +4415,21 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
                   match evidenceOutcome.Note with
                   | Some n -> yield "evidence_note", JsonValue.Create(n)
                   | None -> ()
+                  // T122: what the diff showed and the justifications that answered it (an accepted run has all answered).
+                  if not shallow.Hits.IsEmpty then
+                      let o = JsonObject()
+                      o["found"] <- JsonArray(shallow.Hits |> List.map (fun h -> JsonValue.Create(h.Signal) :> JsonNode) |> List.toArray)
+                      o["justified"] <-
+                          JsonArray(
+                              shallow.Justified
+                              |> List.map (fun j ->
+                                  let e = JsonObject()
+                                  e["signal"] <- JsonValue.Create(j.Signal)
+                                  e["reason"] <- JsonValue.Create(j.Reason)
+                                  e :> JsonNode)
+                              |> List.toArray
+                          )
+                      yield "shallow_signals", (o :> JsonNode)
                   match usageVerified with
                   | Some "true" -> yield "usage_verified", JsonValue.Create(true)
                   | Some v -> yield "usage_verified", JsonValue.Create(v)
@@ -4363,6 +4440,10 @@ let complete (opts: DoneOptions) (now: DateTime) : Result<DoneResult, Refusal> =
             // Accepted: stamp, close with metrics, artifact line budgets, then resume if the batch is done.
             let o = parsed.Value
             o["accepted"] <- JsonValue.Create(true)
+            // T120: the tool, not the agent, lists the `fix` items of a tasks handoff; the diagnose fan-out reads this.
+            match o["outputs"] with
+            | :? JsonObject as outs when outs.ContainsKey "parallel_tasks" -> outs["fix_tasks"] <- Evidence.fixTasksOf outs["parallel_tasks"]
+            | _ -> ()
             let artifacts = jstrList o "artifacts"
             let modulesLoaded = jstrList o "modules_loaded"
             let laneLines = budgets |> Option.map (fun b -> Map.ofList b.ArtifactLines) |> Option.defaultValue Map.empty

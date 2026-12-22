@@ -1,0 +1,13 @@
+# .NET additions to core/shallow-signals.yml (a pack extends the list; the same id replaces the core one).
+signals:
+  - id: dotnet_fact_skip
+    description: an xUnit test was skipped with Skip = "..."
+    detect: added_line
+    scope: test
+    pattern: '\[\s*(Fact|Theory)\s*\([^)]*Skip\s*='
+
+  - id: dotnet_assert_true_literal
+    description: an xUnit or NUnit assertion that cannot fail
+    detect: added_line
+    scope: test
+    pattern: '\bAssert\.(True\(\s*true\s*\)|Pass\(\)|That\(\s*true\s*\))'

@@ -15,7 +15,7 @@ let maxSummaryChars = 800
 
 /// Names an agent may not use inside `outputs` (data-model.md "Handoff").
 let reservedOutputNames =
-    [ "integration"; "model"; "options"; "input"; "key"; "role"; "card_path"; "handoff_path" ]
+    [ "integration"; "model"; "options"; "input"; "key"; "role"; "card_path"; "handoff_path"; "fix_tasks" ]
 
 let private resultValues = [ "done"; "failed"; "blocked" ]
 

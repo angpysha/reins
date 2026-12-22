@@ -117,7 +117,9 @@ let simplifyExpr (expr: string) : string =
             MatchEvaluator(fun m ->
                 let arg = m.Groups[1].Value
                 let bare = arg.Trim([| '\''; '"' |])
-                if literal.IsMatch(arg) then $" (default {bare})" else $" or {arg}")
+                if arg.Trim() = "[]" then " (empty when absent)"
+                elif literal.IsMatch(arg) then $" (default {bare})"
+                else $" or {arg}")
         )
     Regex.Replace(t, @"\s+", " ").Trim()
 

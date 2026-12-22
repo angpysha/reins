@@ -1,0 +1,55 @@
+# Shallow-fix signals (spec 014 FR-053, SC-016, plan Validation 3). Data, not code: a pack adds to this list with
+# packs/<pack>/shallow-signals.yml and a project with .agents/shallow-signals.yml (same id replaces; enabled: false switches off).
+#
+# `reins step done` computes these from the diff since the card was dispatched, for the implement run of a `fix` task. A hit with no
+# `evidence.justifications[{signal, reason}]` entry is refused (`shallow_signal:<id>`, one attempt); a justified hit is accepted and
+# the justification is recorded with the run. The patterns are heuristics and can be wrong both ways: they make a shallow fix
+# visible and give it a cost; they do not prove the fix is deep (FR-056).
+#
+#   detect: removed_line | added_line | deleted_file | only_tests_changed
+#   scope:  any | test | source          (test = a tests folder, FooTests.cs, foo.test.ts, foo_test.go, test_foo.py, foo.spec.ts)
+#   pattern: a .NET regex matched against one changed line (removed_line, added_line)
+signals:
+  - id: assertion_removed
+    description: an assertion was removed from a test
+    detect: removed_line
+    scope: test
+    pattern: '(?i)\b(assert[a-z_]*\s*[.(]|assert\s|expect\s*\(|should\b|\.should\.|verify\s*\(|require\s*\()'
+
+  - id: assertion_weakened
+    description: an assertion was replaced by one that cannot fail or checks almost nothing
+    detect: added_line
+    scope: test
+    pattern: '(?i)(assert[a-z_.]*\s*\(\s*(true|1\s*==\s*1)\s*[,)]|expect\s*\(\s*true\s*\)|\.toBeDefined\(\)|\.toBeTruthy\(\)|assert\s+true\b|Assert\.(IsNotNull|NotNull)\()'
+
+  - id: test_skipped
+    description: a test was skipped or ignored
+    detect: added_line
+    scope: test
+    pattern: '(?i)(\[\s*(Ignore|Skip)\b|\[<\s*Ignore|Skip\s*=|@Disabled|@Ignore\b|\bpytest\.mark\.skip|@unittest\.skip|\bt\.Skip\(|\b(xit|xdescribe|xtest)\s*\(|\b(it|test|describe)\.skip\s*\()'
+
+  - id: test_deleted
+    description: a test file was deleted
+    detect: deleted_file
+    scope: test
+
+  - id: exception_swallowed
+    description: an exception is caught and ignored
+    detect: added_line
+    scope: source
+    pattern: '(\bcatch\b[^{]*\{\s*\}|\bexcept\b[^:]*:\s*pass\b|\bcatch\s*(\([^)]*\))?\s*\{\s*//|\.catch\(\s*\(\s*\)\s*=>\s*\{?\s*\}?\s*\)|\bwith\s*\|\s*_\s*->\s*\(\))'
+
+  - id: warning_suppressed
+    description: a warning, analyzer or lint rule was suppressed
+    detect: added_line
+    pattern: '(?i)(#pragma\s+warning\s+disable|\[\s*SuppressMessage|<NoWarn>|\bnowarn\b|eslint-disable|# noqa|#\s*type:\s*ignore|@SuppressWarnings|//\s*nolint|@ts-ignore|@ts-expect-error|#\s*pylint:\s*disable)'
+
+  - id: test_input_special_cased
+    description: production code branches on a test input or a test mode
+    detect: added_line
+    scope: source
+    pattern: '(?i)\b(if|when|elif|unless)\b[^\n]*\b(is_?test(ing)?|under_?test|in_?tests?|test_?mode|testing_?mode|isUnitTest|__test__)\b'
+
+  - id: only_tests_changed
+    description: only test files changed, so the cause itself was not changed
+    detect: only_tests_changed

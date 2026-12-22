@@ -146,3 +146,26 @@ let ``the copy fallback projects, refreshes and removes copies when links are un
 let ``agent edits of .github/skills stay guarded and verify scans the folder`` () =
     Assert.Equal(Some ".github/skills/", Hooks.guardedArea ".github/skills/pipeline-setup/SKILL.md")
     Assert.Contains(".github/skills", Verify.hostSkillDirs)
+
+/// Runs sync-to-host.ps1 for an arbitrary host; returns exit code and output.
+let private syncHost (root: string) (hostName: string) : int option * string =
+    match Tools.resolveExecutable "pwsh" with
+    | None -> failwith "pwsh missing"
+    | Some pwsh ->
+        let script = Path.Combine(checkout (), "scripts", "sync-to-host.ps1")
+        let cmd = "& '" + script.Replace("'", "''") + "' -Target '" + root.Replace("'", "''") + "' -AgentHost " + hostName + "; exit $LASTEXITCODE"
+        let r = Tools.runArgv pwsh [ "-NoProfile"; "-NonInteractive"; "-Command"; cmd ] root 120000
+        r.ExitCode, r.Output
+
+// First end-to-end run (014 E2 tails): a host layout without a `shared` key (every host but copilot) made the script read a missing
+// hashtable key under StrictMode: "PropertyNotFoundException ... 'shared'" three times per host on every install and update.
+[<Fact>]
+let ``claude sync runs without a PropertyNotFoundException for the shared key`` () =
+    whenPwsh (fun () ->
+        withProject (fun root ->
+            let code, out = syncHost root "claude"
+            Assert.Equal(Some 0, code)
+            Assert.DoesNotContain("PropertyNotFoundException", out)
+            Assert.DoesNotContain("'shared'", out)
+            Assert.Contains("sync complete (claude)", out)
+            Assert.True(isLinkAt root ".claude/skills/checkpoint" || File.Exists(Path.Combine(root, ".claude", "skills", "checkpoint", "SKILL.md")))))

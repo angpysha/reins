@@ -130,12 +130,14 @@ let ``catalog and flows show gates, the security if, the converge loop cap and t
         Assert.Contains("security-check: if tasks.touches_security (default true)", flows)
         Assert.Contains("converge-loop: while reconverge.remaining or converge.remaining, max 3", flows)
         Assert.Contains("implement: one run per item of tasks.parallel_tasks, max 3 at once", flows)
+        // T120: the diagnose fan-out of the fast and full lanes, over the fix items the tool derives
+        Assert.Contains("diagnose: one run per item of tasks.fix_tasks (empty when absent), max 3 at once", flows)
         Assert.Contains("{{\"review-final\"}}", flows)
         // Spec 017 T020: the generated flows say which gate needs the tool's verdict file, in short, fast and full only
         let marker = "needs an approved review verdict file"
         let count = flows.Split(marker).Length - 1
         Assert.Equal(3, count)
-        Assert.Contains("| 22.1 | `security` | agent | security |", flows)
+        Assert.Contains("| 24.1 | `security` | agent | security |", flows)
         Assert.DoesNotContain("{{ steps.", flows))
 
 [<Fact>]
@@ -143,6 +145,7 @@ let ``simplifyExpr turns engine expressions into reader text`` () =
     Assert.Equal("tasks.touches_security (default true)", LaneDocs.simplifyExpr "{{ steps.tasks.output.touches_security | default(true) }}")
     Assert.Equal("reconverge.remaining or converge.remaining", LaneDocs.simplifyExpr "{{ steps.reconverge.output.remaining | default(steps.converge.output.remaining) }}")
     Assert.Equal("tasks.parallel_tasks", LaneDocs.simplifyExpr "{{ steps.tasks.output.parallel_tasks }}")
+    Assert.Equal("tasks.fix_tasks (empty when absent)", LaneDocs.simplifyExpr "{{ steps.tasks.output.fix_tasks | default([]) }}")
 
 // ---------------------------------------------------------------------------
 // T097: enforcement values (SC-021)

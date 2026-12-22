@@ -48,6 +48,23 @@ let ``T032 a request that matches a completed spec lists it with path, date and 
         let tasks = MemoryPrior.run root "s1" [ "invoice PDF download render" ]
         Assert.Equal(tasks.Shown.Length, (tasks.Shown |> List.distinctBy (fun s -> s.Path)).Length))
 
+// First end-to-end run (014 E2 tails): after a refused attempt that wrote the spec, the retry's brief listed that spec as prior work,
+// and a requirements agent could judge its own output "duplicate" and stop the lane.
+[<Fact>]
+let ``a retry never lists the files the step itself wrote in an earlier attempt`` () =
+    withTemp (fun root ->
+        project root
+        write root "specs/003-invoice-pdf/spec.md" "# Invoice PDF\n\n## Overview\n\nA customer downloads invoices as PDF files.\n"
+        let request = [ "let customers download their invoices as PDF files" ]
+        let first = MemoryPrior.run root "s1" request
+        Assert.Contains(first.Shown, fun s -> s.Path = "specs/003-invoice-pdf/spec.md")
+        let retry = MemoryPrior.runExcluding root "s1" request [ "specs/003-invoice-pdf/spec.md" ]
+        Assert.DoesNotContain(retry.Shown, fun s -> s.Path = "specs/003-invoice-pdf/spec.md")
+        // other prior work stays, and a path spelled with ./ or a backslash is the same path
+        Assert.Contains(retry.Shown, fun s -> s.Path = "specs/001-invoice-export/spec.md")
+        let spelled = MemoryPrior.runExcluding root "s1" request [ ".\\specs\\003-invoice-pdf\\spec.md" ]
+        Assert.DoesNotContain(spelled.Shown, fun s -> s.Path = "specs/003-invoice-pdf/spec.md"))
+
 [<Fact>]
 let ``T032 a request with no match says so`` () =
     withTemp (fun root ->

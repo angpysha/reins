@@ -120,6 +120,7 @@ steps:
     type: agent
     command: speckit.tasks
     role: planning
+    modules: [planning-tasks-handoff]
     retry_cap: 2
     required_outputs: [parallel_tasks]
 

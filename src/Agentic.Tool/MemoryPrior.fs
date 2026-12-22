@@ -153,15 +153,24 @@ and private blockCore (check: Check) (room: int) : string * Shown list =
 /// FR-017/FR-020: the check. Recall over every source (FR-014) with the request text; one hit per path, best first; the
 /// session's own handoffs are not prior work. Only the `fulltext` provider exists today; `semantic` is reported only
 /// when a provider returns candidates, which none does yet.
-let run (project: string) (session: string) (inputs: string list) : Check =
+let rec run (project: string) (session: string) (inputs: string list) : Check = runExcluding project session inputs []
+
+/// `run` without the files the step itself wrote in an earlier attempt (`excluded`, project-relative): on a retry the brief must
+/// not offer the run's own spec as "prior work" (the agent could judge it a duplicate of itself and stop the lane).
+and runExcluding (project: string) (session: string) (inputs: string list) (excluded: string list) : Check =
     let query = queryOf project inputs
     let own = $"_code_agent/{session}/"
+    let excludedSet = excluded |> List.map (fun p -> p.Replace('\\', '/').TrimStart('.', '/')) |> Set.ofList
     let found =
         try
             if query.Trim() = "" then []
             else Memory.recallSources project None (Some session) false None query None None false candidateCap
         with _ -> []
-    let found = found |> List.filter (fun f -> not (f.Path.Replace('\\', '/').StartsWith(own, StringComparison.Ordinal)))
+    let found =
+        found
+        |> List.filter (fun f ->
+            let p = f.Path.Replace('\\', '/')
+            not (p.StartsWith(own, StringComparison.Ordinal)) && not (excludedSet.Contains(p.TrimStart('.', '/'))))
     let shown =
         found
         |> List.map (shownOf project)

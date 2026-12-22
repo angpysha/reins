@@ -536,21 +536,24 @@ rules:
     rule: "FR-051: a card carries `work_kind` (feature | fix | refactor | docs) from the plan item, a `[fix]` marker in the task line, or the step; an unknown or invalid kind is treated as not `fix` and the card and brief say so"
     source: "spec 014 FR-051, plan E item 6"
     enforcement: partial
-    gap: "the kind is only as good as the plan item or task line that names it: a bug fix written down as `feature` is not checked as a fix, and nothing detects that. The lane workflows do not yet insert a diagnose step: a card is a diagnose run only where a workflow step says `diagnose: true`"
+    gap: "the kind is only as good as the plan item or task line that names it: a bug fix written down as `feature` is not checked as a fix, and nothing detects that. The planning agent is told to write `work_kind` and the `[fix]` marker (module planning-tasks-handoff, required by the tasks step of the short, fast and full lanes), but only text does that: the tool refuses an invalid kind, never a missing one"
     enforced_by:
       - "reins step next (enrichCard: work_kind, work_kind_note, diagnose; brief line `Work kind`)"
+      - "core/skills/planning-tasks-handoff/SKILL.md (text; the tasks step lists it in `modules`, so step done refuses a handoff that did not load it)"
   - id: diagnose-changes-no-tracked-file
-    rule: "FR-051: a diagnose run (`diagnose: true` on the card) is refused when a tracked file differs from its dispatch baseline; untracked files and the session folder are allowed"
-    source: "spec 014 FR-051, plan E Validation 4"
+    rule: "FR-051: a diagnose run (`diagnose: true` on the card) is refused when a tracked file differs from its dispatch baseline; the session folder is allowed, and every other file it creates is judged by the declared-files check like any card's. The fast and full lanes open one diagnose card per `fix` item of the plan before `implement`, and the implement card of the same task names the accepted diagnosis"
+    source: "spec 014 FR-051, plan E Validation 4, T120, T123"
     enforcement: partial
-    gap: "the check needs the dispatch baseline (a git repository) and is skipped, as the declared-files check is, when git or the baseline is missing; a file the run changed and then reverted is not seen"
+    gap: "the check needs the dispatch baseline (a git repository) and is skipped, as the declared-files check is, when git or the baseline is missing; a file the run changed and then reverted is not seen. It uses the declared-files check's filters (host volatile files, files the tool wrote, protected roots, a parallel sibling's paths, generated files). The short and micro lanes have no diagnose step: a `fix` item there is checked for evidence and shallow signals at implement only. The implement run is not required to read the diagnosis it is shown"
     enforced_by:
-      - "reins step done (diagnose_changed_tracked_file)"
+      - "reins step done (diagnose_changed_tracked_file, over the same changed set as file_outside_declared_set)"
+      - "core/workflows/pipeline-{fast,full}/workflow.yml (diagnose fan-out over tasks.fix_tasks, derived by step done from parallel_tasks; `fix_tasks` is a reserved output name)"
+      - "reins step next (card field diagnosis_handoff and brief line `Diagnosis`)"
   - id: fix-evidence-complete
     rule: "FR-052, FR-053, SC-015: a done handoff of a `fix` implement or diagnose card carries the top-level `evidence` with symptom, reproduction, cause as file:line, mechanism, alternatives ruled out (and for implement: blast radius with how it was found, a test or the reason there is none); a missing field is refused and counts as an attempt"
     source: "spec 014 FR-052, FR-053, plan E Validation 1"
     enforcement: partial
-    gap: "checks that the fields exist and cite real places, not that the diagnosis is true (FR-056); the shallow-fix signal list (assertion removed, test skipped, exception swallowed, warning suppressed, only tests changed; Validation 3) is not built; the `step done` path needs a Spec Kit engine run and was tested through its pure check, not end to end"
+    gap: "checks that the fields exist and cite real places, not that the diagnosis is true (FR-056); the shallow-fix signals are the separate row `shallow-fix-signals-justified`. Run end to end through the Spec Kit engine 0.16.4 on a scratch project (opt-in test EngineLaneTests): a fix implement handoff without evidence, and with a refused signal, is refused and then accepted"
     enforced_by:
       - "reins step done (Evidence.check: missing_field, bad_field)"
       - "core/skills/implement-evidence/SKILL.md (text)"
@@ -561,6 +564,14 @@ rules:
     gap: "a symbol is looked up by name, not by type or path, so a same-named symbol elsewhere passes; a symbol the map does not index (for example a let-bound value) is refused under a fresh map; a stale map or no map falls back to a word search of the files; only handoffs of implement and diagnose cards are checked"
     enforced_by:
       - "reins step done (Evidence.check: bad_citation, unknown_symbol)"
+  - id: shallow-fix-signals-justified
+    rule: "FR-053, SC-016: the diff of a `fix` implement run is read for shallow-fix signals (an assertion removed or weakened, a test skipped or deleted, an exception swallowed, a warning or analyzer suppressed, a branch on a test input, only test files changed); a signal with no `evidence.justifications[{signal, reason}]` entry is refused (`shallow_signal:<id>`, one attempt); a justified one is accepted and the justification is stored in the run record (`shallow_signals`)"
+    source: "spec 014 FR-053, SC-016, plan E Validation 3, T122"
+    enforcement: partial
+    gap: "the signals are line patterns over a diff, so they miss a shallow fix written another way and flag a legitimate edit; a justification is free text of at least 12 characters that the tool cannot judge (it makes the shallow fix visible and costly, FR-056); the list is data (`core/shallow-signals.yml`, `packs/<pack>/shallow-signals.yml`, `.agents/shallow-signals.yml`) and a project can switch a signal off; a multi-line `catch` block and a minified file are not seen; only files of the card's own changed set are read, and a file of a parallel sibling is the sibling's"
+    enforced_by:
+      - "reins step done (ShallowFix.compute and judge over git diff since the dispatch baseline; untracked files count as added lines)"
+      - "core/skills/implement-evidence/SKILL.md (text: how to justify)"
   - id: evidence-refusal-cap
     rule: "FR-055, Validation 5: evidence refusals count as attempts; at the cap the run is stopped for the human, the refused evidence stays in the run folder (handoff.json, handoff.rejected.N.json) and no further card is issued"
     source: "spec 014 FR-055, plan E Validation 5"

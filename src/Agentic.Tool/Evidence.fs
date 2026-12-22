@@ -38,6 +38,30 @@ let resolveWorkKind (itemKind: string option) (title: string option) (stepKind: 
     | None ->
         None, Some "work_kind unknown: the task is treated as not `fix` (name it in the plan item as work_kind: fix | feature | refactor | docs)"
 
+/// T120: the `fix` items of a tasks handoff's `parallel_tasks`, derived by the tool (never written by the agent: `fix_tasks`
+/// is a reserved output name). An item is a fix when `resolveWorkKind` says so (its `work_kind`, else a `[fix]` marker in its
+/// title); each is copied with `work_kind: "fix"` so the diagnose card of a marker-only item still carries the kind.
+let fixTasksOf (parallelTasks: JsonNode | null) : JsonArray =
+    let result = JsonArray()
+    match parallelTasks with
+    | :? JsonArray as items ->
+        for n in items do
+            match n with
+            | :? JsonObject as o ->
+                let str (k: string) =
+                    match o[k] with
+                    | :? JsonValue as v -> (match v.TryGetValue<string>() with | true, t -> Some t | _ -> None)
+                    | _ -> None
+                match resolveWorkKind (str "work_kind") (str "title") None with
+                | Some "fix", _ ->
+                    let copy = JsonNode.Parse(o.ToJsonString()) :?> JsonObject
+                    copy["work_kind"] <- JsonValue.Create("fix")
+                    result.Add(copy)
+                | _ -> ()
+            | _ -> ()
+    | _ -> ()
+    result
+
 // ---------------------------------------------------------------------------
 // The evidence block
 // ---------------------------------------------------------------------------

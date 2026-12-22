@@ -148,6 +148,7 @@ steps:
     type: agent
     command: speckit.tasks
     role: planning
+    modules: [planning-tasks-handoff]
     retry_cap: 2
     required_outputs: [parallel_tasks, touches_security]
 
@@ -170,6 +171,24 @@ steps:
     options: [approve, reject]
     on_reject: abort
     verdict_input: tasks_verdict
+
+  # Diagnose first (spec 014 T120): one read-only card per `fix` item of the plan. `fix_tasks` is derived by `step done` from
+  # `parallel_tasks` (work_kind: fix or a [fix] marker in the title); with no fix item the fan-out is empty and opens no card.
+  - id: diagnose
+    type: fan-out
+    items: "{{ steps.tasks.output.fix_tasks | default([]) }}"
+    max_concurrency: 3
+    step:
+      id: diagnose-task
+      type: agent
+      command: speckit.implement
+      role: implement
+      diagnose: true
+      retry_cap: 2
+
+  - id: diagnose-join
+    type: fan-in
+    wait_for: [diagnose]
 
   # One card per parallel task; the task arrives as `item` on the card.
   - id: implement
