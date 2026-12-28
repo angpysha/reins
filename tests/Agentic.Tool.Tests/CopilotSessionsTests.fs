@@ -16,7 +16,10 @@ open Agentic.Tool.Tests.StepSessionsTests
 // What a role may do without asking (FR-016)
 // ---------------------------------------------------------------------------
 
-let private rule (entry: string) = CopilotHost.allowRule "/w/s[1]" entry
+/// A full path of this system, as Copilot takes it in a rule: on Windows with a drive, and with the same slashes.
+let private full (text: string) = if OperatingSystem.IsWindows() then text.Replace("/w/", "C:/w/") else text
+
+let private rule (entry: string) = CopilotHost.allowRule (full "/w/s[1]") (full entry)
 
 [<Theory>]
 // a relative path would allow the same name in other folders
@@ -27,7 +30,9 @@ let private rule (entry: string) = CopilotHost.allowRule "/w/s[1]" entry
 [<InlineData("shell(dotnet test)", "shell(dotnet test)")>]
 [<InlineData("shell(npm:*)", "shell(npm:*)")>]
 let ``an entry of the list becomes a rule with an absolute path`` (entry: string) (expected: string) =
-    Assert.Equal(Ok expected, rule entry)
+    match rule entry with
+    | Ok r -> Assert.Equal(full expected, r)
+    | Error e -> failwith e
 
 [<Theory>]
 [<InlineData("write")>]
@@ -77,8 +82,8 @@ let private parsed (text: string) = JsonNode.Parse(text).AsObject()
 [<Fact>]
 let ``a workspace with brackets in its path has rules that Copilot takes`` () =
     // tried with Copilot 1.0.114: no form with a round bracket is taken, `?` is
-    Assert.Equal(Ok "write(/w/s ?a, b? [{]c[}]/src/**)", CopilotHost.allowRule "/w/s (a, b) {c}" "write(src/**)")
-    Assert.Equal("write(/w/s ?a?/handoff.json)", CopilotHost.writeRule "/w/s (a)/handoff.json")
+    Assert.Equal(full "write(/w/s ?a, b? [{]c[}]/src/**)", (match CopilotHost.allowRule (full "/w/s (a, b) {c}") "write(src/**)" with Ok r -> r | Error e -> e))
+    Assert.Equal(full "write(/w/s ?a?/handoff.json)", CopilotHost.writeRule (full "/w/s (a)/handoff.json"))
 
 [<Fact>]
 let ``what lets an agent run any command is named, by the name of the program`` () =
@@ -118,7 +123,7 @@ let ``verify names what is wrong in the lists, and warns of a shell`` () =
 // The card (FR-014)
 // ---------------------------------------------------------------------------
 
-let private real (path: string) = PathSafety.realPath path
+let private real (path: string) = TestHelpers.inShell (PathSafety.realPath path)
 
 [<Fact>]
 let ``a comma in a path and an argument that gives the work away are refused with the reason`` () =
@@ -153,7 +158,7 @@ let ``the card has one command apart from the shell, with the id, the name, a fi
     copilot "{}" (fun ws _ ->
         let d = dispatchOf (theCard (nextOn ws 0.0))
         let chat, handoff = chatOf ws, Runs.handoffPath (Runs.sessionDir ws session) card1
-        let output = $"{ws}/_code_agent/{session}/runs/{card1}/session-{mark ws}.jsonl"
+        let output = Path.Combine(ws, "_code_agent", session, "runs", card1, $"session-{mark ws}.jsonl")
         Assert.Equal<string list>([ $"write({real handoff})" ], strings d["allowed"].["rules"])
         let argv = strings d["argv"]
         Assert.Equal<string list>(
@@ -180,7 +185,7 @@ let ``a rule names the real folder, since Copilot does not take the path of a li
     copilot "{}" (fun ws _ ->
         let link = Path.Combine(string (Path.GetDirectoryName ws), "link")
         Directory.CreateSymbolicLink(link, ws) |> ignore
-        Assert.Equal(Ok $"write({real ws}/shop-api/**)", CopilotHost.allowRule link "write(shop-api/**)")
+        Assert.Equal($"write({real ws}/shop-api/**)", (match CopilotHost.allowRule link "write(shop-api/**)" with Ok r -> r | Error e -> e))
         Assert.Equal($"write({real ws}/shop-api/new.json)", CopilotHost.writeRule (Path.Combine(link, "shop-api/new.json"))))
 
 [<Fact>]

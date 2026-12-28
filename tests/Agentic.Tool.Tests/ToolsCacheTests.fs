@@ -158,3 +158,29 @@ let ``a real check (dotnet --version) is served from the cache the second time``
             Assert.Equal(Some "ok (cached)", second.ProbeText)
             let third = (Tools.checkToolWith Tools.Refresh root (Tools.currentOs ()) [] Tools.emptyContext t).Value
             Assert.Equal(Some "ok", third.ProbeText))
+
+[<Fact>]
+let ``every program is told not to look in the current folder first, but for the engine, whose steps are commands of the user`` () =
+    let name = "NoDefaultCurrentDirectoryInExePath"
+    let before = Environment.GetEnvironmentVariable name
+    withTemp (fun root ->
+        let says (program: string) =
+            let file = Path.Combine(root, (if OperatingSystem.IsWindows() then program + ".cmd" else program))
+            if OperatingSystem.IsWindows() then
+                File.WriteAllText(file, $"@if defined {name} (echo set) else (echo free)\r\n")
+            else
+                File.WriteAllText(file, $"#!/bin/sh\n[ -n \"${name}\" ] && echo set || echo free\n")
+                File.SetUnixFileMode(file, UnixFileMode.UserRead ||| UnixFileMode.UserWrite ||| UnixFileMode.UserExecute)
+            let r = Tools.runArgv file [] root 60_000
+            Assert.Equal(None, r.StartError)
+            r.Output.Trim()
+        try
+            Environment.SetEnvironmentVariable(name, null)
+            Tools.startNothingFromHere ()
+            Assert.Equal<string list>([ "set"; "free" ], [ says "other"; says "specify" ])
+            // set by the person: it stays, also for the engine
+            Environment.SetEnvironmentVariable(name, "1")
+            Tools.startNothingFromHere ()
+            Assert.Equal<string list>([ "set"; "set" ], [ says "other"; says "specify" ])
+        finally
+            Environment.SetEnvironmentVariable(name, before))

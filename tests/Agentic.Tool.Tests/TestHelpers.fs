@@ -29,7 +29,8 @@ type NotOnWindowsTheoryAttribute(reason: string) as this =
 let deleteTree (dir: string) =
     let attempt () =
         if Directory.Exists dir then
-            for file in Directory.GetFiles(dir, "*", SearchOption.AllDirectories) do
+            // through no link: on Windows one to a folder above it would be followed without an end
+            for file in Directory.GetFiles(dir, "*", EnumerationOptions(RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false)) do
                 try File.SetAttributes(file, FileAttributes.Normal)
                 with
                 | :? FileNotFoundException

@@ -171,6 +171,21 @@ let cutWords = "what it wrote could not be read to the end, since a program it s
 
 let private isGit (exe: string) : bool = (string (Path.GetFileNameWithoutExtension exe)).Equals("git", StringComparison.OrdinalIgnoreCase)
 
+let private notFromHere = "NoDefaultCurrentDirectoryInExePath"
+
+/// Windows looks for a program given by its bare name in the current folder first, where a repository may have put a git.exe of its
+/// own; this variable ends that (its value is not looked at, so it says whose it is). Every program `reins` starts inherits it, but
+/// for the engine: the `shell` steps of a lane are commands of the user, and one may name a script that lies in the project.
+let startNothingFromHere () =
+    if isNull (Environment.GetEnvironmentVariable notFromHere) then Environment.SetEnvironmentVariable(notFromHere, "reins")
+
+let private forCommandsOfTheUser (psi: ProcessStartInfo) =
+    match psi.Environment.TryGetValue notFromHere with
+    | true, "reins" -> psi.Environment.Remove notFromHere |> ignore
+    | _ -> ()
+
+let private isEngine (exe: string) : bool = (string (Path.GetFileNameWithoutExtension exe)).Equals("specify", StringComparison.OrdinalIgnoreCase)
+
 /// Start `exe` with an argument list in `cwd`; stdin closed; killed (whole tree) after `timeoutMs`.
 let runArgv (exe: string) (args: string list) (cwd: string) (timeoutMs: int) : RunResult =
     try
@@ -184,6 +199,7 @@ let runArgv (exe: string) (args: string list) (cwd: string) (timeoutMs: int) : R
         if Directory.Exists(cwd) then psi.WorkingDirectory <- cwd
         psi.Environment["NO_COLOR"] <- "1"
         if isGit exe then GitEnv.cleanGit psi
+        if isEngine exe then forCommandsOfTheUser psi
         match Process.Start(psi) with
         | null -> { ExitCode = None; Output = ""; TimedOut = false; Cut = false; StartError = Some "process did not start" }
         | proc ->

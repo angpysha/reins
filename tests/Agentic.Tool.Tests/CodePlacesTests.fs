@@ -84,7 +84,7 @@ let ``a link that lies in a place is guarded as the place is, and its source is 
         write (Path.Combine(ws, "core", "m", "a.ts")) "x"
         Directory.CreateDirectory skills |> ignore
         Directory.CreateSymbolicLink(Path.Combine(skills, "m"), Path.Combine(ws, "core", "m")) |> ignore
-        let m = $"{skills}/m"
+        let m = $"{TestHelpers.inShell skills}/m"
         for c in [ $"rm {m}"; $"ln -sfn /x/evil {m}"; $"mv evil {m}"; $"mv {m} away"; $"rm {m} && cp -R evil {m}"; $"echo x > {m}/a.ts"; $"cp a.ts {m}/"; $"cd {m} && echo x > a.ts" ] do
             Assert.True((let r = bash ws c in r.Err.Contains "take code from"), $"not blocked: {c}")
         for file in [ m; $"{m}/a.ts"; $"{m}/new/b.ts" ] do Assert.Contains("take code from", (edit ws file).Err)
@@ -101,7 +101,7 @@ let ``from a session copy the places of its workspace count too`` () =
         Assert.True(Hooks.bashGuardOn copy)
         for root in [ copy; ws ] do
             Assert.Contains("take code from", (edit copy (Path.Combine(root, ".claude", "skills", "x.ts"))).Err)
-            Assert.Contains("take code from", (bash copy $"echo x > {root}/.claude/skills/x.ts").Err)
+            Assert.Contains("take code from", (bash copy $"echo x > {TestHelpers.inShell root}/.claude/skills/x.ts").Err)
             Assert.Equal(0, (edit copy (Path.Combine(root, "src", "x.ts"))).Code))
 
 [<Fact>]

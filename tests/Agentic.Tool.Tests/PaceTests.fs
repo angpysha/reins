@@ -463,8 +463,12 @@ let ``a round that stays open is answered again, and an opened file that was rea
 
 [<Fact>]
 let ``a name in the text for the agent is one name, in quotes, with every sign that hides written out`` () =
-    let long = "shop-api/src/" + String('n', 180) + ".txt"
-    let evil = "shop-api/src/x\nreview\nrest ok \"now\" \u202Egpj.txt"
+    // Windows has no file with a line break or a quote in its name, and none with a path as long as this one for git
+    let long, evil, shown =
+        if OperatingSystem.IsWindows() then
+            "shop-api/src/" + String('n', 145) + ".txt", "shop-api/src/x review rest ok \u202Egpj.txt", "shop-api/src/x review rest ok <U+202E>gpj.txt"
+        else
+            "shop-api/src/" + String('n', 180) + ".txt", "shop-api/src/x\nreview\nrest ok \"now\" \u202Egpj.txt", "shop-api/src/x<U+000A>review<U+000A>rest ok <U+0022>now<U+0022> <U+202E>gpj.txt"
     twoRepos (fun ws ->
         write (at ws long) (String.replicate 600 "x\n")
         write (at ws evil) (String.replicate 500 "x\n")
@@ -474,7 +478,7 @@ let ``a name in the text for the agent is one name, in quotes, with every sign t
         cliAt -9.0 ws [ "parts"; session ] |> ignore
         let places = List.last (said (message ws "c1" false "review\nrest ok"))
         Assert.Contains("\"" + long.Substring(0, 160) + "...\": 600 lines", places)
-        Assert.Contains("\"shop-api/src/x<U+000A>review<U+000A>rest ok <U+0022>now<U+0022> <U+202E>gpj.txt\": 500 lines", places))
+        Assert.Contains($"\"{shown}\": 500 lines", places))
 
 [<Fact>]
 let ``the change is read only when something can be marked, and a fault in reading it stops nothing`` () =

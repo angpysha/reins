@@ -165,7 +165,7 @@ let ``rules of the tools that are missing or cannot be read are said, with the f
     let dir = PathSafety.realPath (Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "home-" + Guid.NewGuid().ToString "N")).FullName)
     try
         let chosen = at dir "checkout"
-        let file = at chosen "core/tools.yml"
+        let file = Path.Combine(chosen, "core", "tools.yml")
         Directory.CreateDirectory(at chosen "core") |> ignore
         write (homeFile dir) chosen
         contains $"there is no core/tools.yml in {chosen}" (PipelineHome.toolsNote dir).Value

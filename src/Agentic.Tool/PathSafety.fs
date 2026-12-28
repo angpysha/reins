@@ -160,12 +160,13 @@ let isUnder (root: string) (path: string) : bool =
     String.Equals(r, p, comparison) || p.StartsWith(r + sep, comparison)
 
 /// Where `rel` lies on the disk, for a reader that follows no link. None: it is a link, lies behind one or outside `root`, or no file
-/// can have this name.
+/// can have this name. `rel` is the path as git writes it, so on Windows it has no backslash, and its slashes are turned:
+/// no place would be equal to its real path else.
 let plainPlace (root: string) (rel: string) : string option =
     try
         let root = realPath root
-        let file = Path.Combine(root, rel)
-        if isLink file || realPath file <> file || not (isUnder root file) then None else Some file
+        let file = Path.Combine(root, (if OperatingSystem.IsWindows() then rel.Replace('/', '\\') else rel))
+        if (OperatingSystem.IsWindows() && rel.Contains '\\') || isLink file || realPath file <> file || not (isUnder root file) then None else Some file
     with _ -> None
 
 /// R4: true when the project-relative `rel` (a declared file, a glob, an artifact) leads outside `root` through the

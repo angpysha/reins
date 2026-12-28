@@ -185,9 +185,9 @@ module Checks =
                 let dir = at (if where = "own" then folder else other) repo
                 match change with
                 | "hook" -> write (hookOf dir) "#!/bin/sh\nexit 0\n"
-                | "config" -> git dir [ "config"; "core.fileMode"; "false" ] |> ignore
+                | "config" -> git dir [ "config"; "core.abbrev"; "12" ] |> ignore
                 | _ -> write (Path.GetFullPath(Path.Combine(dir, git dir [ "rev-parse"; "--git-path"; "info/exclude" ]))) "*.txt\n"
-                refusedWith "protected_area_touched" folder)
+                try refusedWith "protected_area_touched" folder with e -> failwith $"{change}: {e.Message}")
 
     [<Theory>]
     [<InlineData("shop-api")>]
@@ -1887,7 +1887,7 @@ module Remove =
             let dot = at copy ".git"
             let good = File.ReadAllText dot
             for broken in [ "gitdir: /nowhere/at/all\n"; "" ] do
-                File.WriteAllText(dot, broken)
+                write dot broken
                 let one = Assert.Single(Worktree.copiesOf ws)
                 Assert.Contains("worktree repair", one.Problem.Value)
                 Assert.Equal(Some session, one.Session)
@@ -1928,8 +1928,9 @@ module Words =
     [<Fact>]
     let ``session names of another case are one session only where the disk says so`` () =
         // a disk that keeps the names apart, and one that does not
-        let apart (path: string) = (path = "/work/Shop" || path = "/work")
-        let folded (path: string) = List.contains (path.ToLowerInvariant()) [ "/work/shop"; "/work" ]
+        // (the folders above come with the slashes of this system)
+        let apart (path: string) = (let path = TestHelpers.inShell path in path = "/work/Shop" || path = "/work")
+        let folded (path: string) = List.contains ((TestHelpers.inShell path).ToLowerInvariant()) [ "/work/shop"; "/work" ]
         Assert.True(PathSafety.sameNameWith apart "/work/Shop" "s1" "s1")
         Assert.False(PathSafety.sameNameWith apart "/work/Shop" "s1" "S1")
         Assert.True(PathSafety.sameNameWith folded "/work/Shop" "s1" "S1")

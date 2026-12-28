@@ -815,6 +815,7 @@ let private mainWith (argv: string array) : int =
 
 [<EntryPoint>]
 let main argv =
+    Tools.startNothingFromHere ()
     // AGENTIC_TOOL_TIMING=1: the whole command's time since process start, on stderr (off by default). Not for the
     // hooks, whose stderr is the host's block message.
     let isHook = argv.Length > 0 && argv[0] = "hook"

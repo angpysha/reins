@@ -744,7 +744,7 @@ let private nothingStored (ws: string) =
 [<Fact>]
 let ``the list shows the marked files first, a destructive one before the others, with what is lost`` () =
     round (fun ws _ ->
-        let shown = ok ws [ "parts"; session ]
+        let shown = (ok ws [ "parts"; session ]).ReplaceLineEndings "\n"
         let at (text: string) = match shown.IndexOf(text, StringComparison.Ordinal) with -1 -> failwith $"'{text}' is not in:\n{shown}" | i -> i
         let order =
             [ "not marked: no rule found anything; that does not say it is safe"

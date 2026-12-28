@@ -44,6 +44,8 @@ let at (root: string) (rel: string) = Path.Combine(root, rel)
 
 let write (path: string) (text: string) =
     Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+    // git for Windows hides a `.git` file, and a hidden file cannot be written over there
+    if OperatingSystem.IsWindows() && File.Exists path then File.SetAttributes(path, FileAttributes.Normal)
     File.WriteAllText(path, text)
 
 let commitAll (dir: string) (message: string) =

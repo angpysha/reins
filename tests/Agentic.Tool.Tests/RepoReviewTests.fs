@@ -167,7 +167,7 @@ let private reviewCli (ws: string) (args: string list) : int * string =
     let out = new StringWriter()
     let arv: ReviewArv.Arv = { Installed = true; Run = fun argv _ -> failwith $"arv was called: {argv}" }
     let code = ReviewCli.runFull (Some arv) None out out now ws args
-    code, out.ToString()
+    code, out.ToString().ReplaceLineEndings "\n"
 
 /// The cards are not needed any more; a run in progress would hold the verdict back.
 let private closeRuns (ws: string) =
@@ -189,7 +189,9 @@ module Package =
             write (at api "src/a.txt") "one\ntwo\nthree\n"
             commitAll api "work"
             write (at api "src/new file.txt") "new\n"
-            write (at api "src/\"quoted\".txt") "q\n"
+            // a name that git writes in quotes; Windows has no file with such a name, so there one without a line
+            let quoted, text = if OperatingSystem.IsWindows() then "empty.txt", "" else "\"quoted\".txt", "q\n"
+            write (at api $"src/{quoted}") text
             File.WriteAllBytes(at api "src/b.bin", [| 0uy; 1uy; 2uy |])
             write (at ws "docs/notes.md") "notes\nmore\n"
             let print = fingerprint api, fingerprint (at ws "apps/web")
@@ -204,7 +206,7 @@ module Package =
             Assert.Contains($"  - base: {start} (where it was when the first card", package)
             Assert.Contains("- shop-api/src/new file.txt\n", package)
             Assert.Contains("- shop-api/src/b.bin - no line of it is in the diff", package)
-            Assert.Contains("- shop-api/src/\"quoted\".txt - no line of it is in the diff", package)
+            Assert.Contains($"- shop-api/src/{quoted} - no line of it is in the diff", package)
             Assert.Contains("- web (apps/web/): unchanged; base: ", package)
             Assert.Equal(0, (rangeOf round "web").Files)
             Assert.DoesNotContain("b/_code_agent", diff)
