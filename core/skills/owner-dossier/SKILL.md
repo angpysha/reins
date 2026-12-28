@@ -30,7 +30,7 @@ The tool computes the expected ids from the files, never from the dossier:
 
 - `FR-###` and `SC-###`: list items of `spec.md` that start with the bold id.
 - `AS-<story>.<n>`: numbered item `n` under **Acceptance Scenarios** of `### User Story <story>`.
-- `T###`: task items of `tasks.md`, once that file exists.
+- `T###`: task items of `tasks.md`, once that file exists. In a file rendered from `br` the `br` id of the line does as well.
 - Memory entry ids: every accepted, not superseded `decision`, `preference` and `open_question` of project scope, or of feature scope for this feature. The dossier is committed and memory is not, so write the meaning, not just the id: `- dec-0007: sessions expire after 30 minutes`.
 
 Write one list line per id, `- <id>: <text>`:

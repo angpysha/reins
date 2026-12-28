@@ -58,7 +58,9 @@ type Lane =
       Budgets: Budgets option
       StepRoles: StepRole list
       /// Spec 017 FR-022: the lane has a feature owner (`feature_owner` in lane.yml; absent means false).
-      FeatureOwner: bool }
+      FeatureOwner: bool
+      /// Spec 022 FR-014: how many review rounds may ask for changes before the human must decide (`review_rounds`; None: 3).
+      ReviewRounds: int option }
 
 type Discovery =
     { /// Resolved lanes (one per id, highest layer wins), ordered by `order` then lane id.
@@ -75,19 +77,7 @@ let private budgetKeys = [ "orchestrator_tokens"; "brief_tokens"; "handoff_token
 // YAML helpers (RepresentationModel keeps scalars typed as text, so ints parse exactly)
 // ---------------------------------------------------------------------------
 
-let loadYamlRoot (path: string) : Result<YamlMappingNode, string> =
-    try
-        use reader = new StreamReader(path)
-        let stream = YamlStream()
-        stream.Load(reader)
-        if stream.Documents.Count = 0 then
-            Error "empty document"
-        else
-            match stream.Documents[0].RootNode with
-            | :? YamlMappingNode as m -> Ok m
-            | _ -> Error "root is not a mapping"
-    with ex ->
-        Error ex.Message
+let loadYamlRoot : string -> Result<YamlMappingNode, string> = PipelineHome.loadYamlRoot
 
 let tryNode (m: YamlMappingNode) (key: string) : YamlNode option =
     let k = YamlScalarNode(key) :> YamlNode
@@ -236,6 +226,7 @@ let parsePackage (layer: Layer) (layerRoot: string) (dir: string) (errors: Resiz
                     | _ ->
                         errors.Add($"lane: {pkgLabel}: field 'feature_owner' must be true or false (got '{v}')")
                         false
+            let reviewRounds = if (tryScalar m "review_rounds").IsNone then None else intField "review_rounds" (Some 1)
             laneId
             |> Option.iter (fun id ->
                 if not (laneIdPattern.IsMatch(id)) then
@@ -278,7 +269,8 @@ let parsePackage (layer: Layer) (layerRoot: string) (dir: string) (errors: Resiz
                           Order = o
                           Budgets = budgets
                           StepRoles = stepRoles |> Seq.toList
-                          FeatureOwner = featureOwner }
+                          FeatureOwner = featureOwner
+                          ReviewRounds = reviewRounds }
                 | _ -> None
 
 let private packageDirs (root: string) =
@@ -374,7 +366,8 @@ let tryReadRegistryLanes (target: string) : Lane list option =
                       FeatureOwner =
                         (match el.TryGetProperty("feature_owner") with
                          | true, v when v.ValueKind = JsonValueKind.True -> true
-                         | _ -> false) })
+                         | _ -> false)
+                      ReviewRounds = None })
                 |> Seq.filter (fun l -> l.Lane <> "")
                 |> Seq.toList
                 |> Some

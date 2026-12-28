@@ -31,6 +31,16 @@ br close <id> --reason="..."
 br sync --flush-only           # export to .beads/issues.jsonl for git
 ```
 
+## Who claims and closes
+
+| Work | Claim, close, render `tasks.md` |
+|------|------|
+| An implement card of a lane | `reins`: `step next` claims, `step done` closes after it accepted the handoff. The agent only reads `br` |
+| `/speckit.implement` or other work without a card | the agent |
+| The epic, and `br sync --flush-only` | closeout |
+
+Never close an issue whose work was not accepted, and never use `br close --force`.
+
 ## Boundaries
 
 | System | Tracks |

@@ -47,9 +47,9 @@ let ``the human-only verbs are blocked under both names`` () =
         Assert.False(Secrets.runsPriorWorkAnswer $"{n} prior-work", n)
 
 [<Fact>]
-let ``stepNextOf reads the session under both names`` () =
+let ``the hook reads the session of step next under both names`` () =
     for n in names do
-        Assert.Equal(Some("s9", Some "/x"), Hooks.stepNextOf $"/opt/bin/{n} step next s9 --target /x")
+        Assert.Equal<(string * string option) list>([ "s9", Some "/x" ], Hooks.sessionsDriven None $"/opt/bin/{n} step next s9 --target /x")
 
 let private parse (s: string) = JsonNode.Parse(s).AsObject()
 let private specs = Settings.ourHookSpecs "^(Edit|Grep)$"
@@ -99,7 +99,7 @@ let ``update migrates old hook entries to reins, once, and keeps the user's hook
         let after = parse (File.ReadAllText path)
         let all = [ "SessionStart"; "UserPromptSubmit"; "PreToolUse"; "PostToolUse" ] |> List.collect (commandsOf after)
         Assert.DoesNotContain(all, fun c -> c.Contains("agentic-tool hook") || c.Contains("agentic-tool.exe"))
-        Assert.Equal<string list>(List.sort [ "echo user-bash"; "reins hook pre-edit"; "reins hook pre-bash"; "reins hook pre-read" ], List.sort (commandsOf after "PreToolUse"))
+        Assert.Equal<string list>(List.sort [ "echo user-bash"; "reins hook pre-edit"; "reins hook pre-bash"; "reins hook pre-bash"; "reins hook pre-read" ], List.sort (commandsOf after "PreToolUse"))
         Assert.Equal<string list>([ "my-logger agentic-tool"; "reins hook post-tool" ], commandsOf after "PostToolUse")
         Assert.Equal<string list>([ "reins hook session-start" ], commandsOf after "SessionStart")
         Assert.Equal<string list>([ "reins hook prompt-submit" ], commandsOf after "UserPromptSubmit")

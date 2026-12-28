@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "reins",
+      "displayName": "reins",
+      "description": "A list for the human of what waits for them in reins. It takes no input and tells an agent nothing; open it only when they ask for it."
+    }
+  ],
+  "commands": [
+    {
+      "name": "reins",
+      "description": "What waits for you in reins"
+    }
+  ]
+}

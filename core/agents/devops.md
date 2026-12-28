@@ -27,4 +27,4 @@ trigger in the index matches, and list the modules you loaded in `modules_loaded
 - Tracker: use `br` only, never `bd`. Read `.agents/instructions/INDEX.md` when present.
 - Show impact (diff/dry-run) before changing anything; mutating ops only after **human approval**.
 - When infra changed: verify deploy/rollback story before closeout.
-- Infra tasks come from Spec Kit `tasks.md`; never contradict `plan.md` / `tasks.md`.
+- Infra tasks come from the task list (`br` with tracker `beads`, else Spec Kit `tasks.md`); never contradict it or `plan.md`.

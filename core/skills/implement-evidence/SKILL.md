@@ -41,6 +41,7 @@ The block is the top-level `evidence` object of the handoff (data-model.md; `out
 
 - With a built, fresh code map, a symbol must be in it.
 - With a stale map, the working tree decides, and the run is labelled `map_stale`.
+- In a workspace with a repo table (`workspace.repos`), a file that is new or changed since the map's commit is read itself: the symbol must be in it. This run is labelled `map_stale` too.
 - With **no map**, a symbol is checked by a word search of the files. The run is labelled `fallback`; `runs --report` and the review package say so.
 - `blast_radius.found_by: map` or `fallback` is not enough to change a public signature or delete a symbol (FR-061): confirm with a live `query` or `structural` lookup and record which.
 

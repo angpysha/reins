@@ -26,7 +26,8 @@ Edit the `.agents/` file (or add a `## local overlay` section) — never a host 
 ## Spec-Driven Development (Spec Kit)
 
 This pipeline runs on **[GitHub Spec Kit](https://github.github.com/spec-kit/)**. Every phase
-drives the matching `/speckit.*` command; `spec.md`/`plan.md`/`tasks.md` are canonical.
+drives the matching `/speckit.*` command; `spec.md`/`plan.md` are canonical, and so is the task list:
+the `br` issues with tracker `beads` (`tasks.md` is rendered from them), `tasks.md` otherwise.
 Install once and initialize per repo:
 
 ```text
@@ -118,6 +119,8 @@ Full layer order (map slice → query → structural → fallback → semantic a
 
 Local planning and issue tracking use **beads_rust**. The CLI is **`br`** — **never `bd`**
 (legacy CLI). Triage via `bv --robot-triage`. Full rule: `rules/beads.mdc`.
+With an implement card `reins` claims the issue, closes it when it accepts the handoff, and renders
+`tasks.md`; the agent only reads `br`. Without a card the agent does all three.
 
 **Client install:** `reins install` copies `beads.mdc` into `.agents/rules/`;
 `update` refreshes all core rules + every enabled agent (each agent persona includes the

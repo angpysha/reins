@@ -1,8 +1,11 @@
 # Developer gate: build.command from pipeline.manifest.json + optional secret scan.
+# In a workspace that lists its repositories (workspace.repos[]) every repo runs, or the one -Repo <id> names.
+param([string]$Repo = '')
 $ErrorActionPreference = 'Stop'
 
 . "$PSScriptRoot/sdlc-session.ps1"   # Find-RepoRoot: depth-independent (runs from .agents/scripts/sdlc-gates/)
-$repoRoot = Find-RepoRoot
+. "$PSScriptRoot/repo-gate.ps1"
+$repoRoot = Resolve-GateRoot (Find-RepoRoot)
 Set-Location $repoRoot
 
 # Script library: installed location first (.agents/scripts/lib/), catalog checkout second (scripts/lib/).
@@ -20,6 +23,12 @@ $manifest = Join-Path $repoRoot 'pipeline.manifest.json'
 if (-not (Test-Path $manifest)) {
     Write-Host 'FAIL: pipeline.manifest.json not found — run reins install + /pipeline-adapt'
     exit 1
+}
+
+$oneRepo = $PSBoundParameters.ContainsKey('Repo')
+$table = Get-RepoTable -ManifestPath $manifest
+if ($table.Has -or $oneRepo) {
+    exit (Invoke-RepoGate -Kind build -Root $repoRoot -Table $table -OneRepo $oneRepo -Repo $Repo)
 }
 
 $buildCmd = Read-ManifestValue -ManifestPath $manifest -Keys @('build', 'command')

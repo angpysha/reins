@@ -22,6 +22,7 @@ let private fakeArv (waitExit: int) (showJson: string) : ReviewArv.Arv * ResizeA
         | "submit" :: _ -> Some 0, "submitted"
         | "wait" :: _ -> Some waitExit, ""
         | _ when List.contains "show" argv -> Some 0, showJson
+        | _ when List.contains "gate" argv -> Some 0, """{"gate":"open","review":"arv-7","round":2,"reason":null,"next":"n"}"""
         | _ -> Some 1, "unexpected"
     { Installed = true; Run = run }, calls
 
@@ -121,6 +122,63 @@ let ``T036 with arv absent the CLI path works and --arv is refused`` () =
         let c, _, _ = runArv noArv root [ "verdict"; "s1"; "changes_requested" ]
         Assert.Equal(0, c)
         Assert.Equal("changes_requested", (ReviewStore.readVerdict root "s1" 1).Value.Verdict))
+
+/// A fake arv whose human has approved, and whose `gate` ends with `exit` and says `reason`.
+let private approvedArv (exit: int) (reason: string) : ReviewArv.Arv * ResizeArray<string list> =
+    let inner, calls = fakeArv 0 showJson
+    { inner with
+        Run = fun argv ms ->
+            if List.contains "gate" argv then
+                calls.Add argv
+                Some exit, (if exit = 1 then "" else "{\"gate\":\"x\",\"review\":\"r_1\",\"round\":1,\"reason\":\"" + reason + "\",\"next\":\"n\"}")
+            else inner.Run argv ms },
+    calls
+
+[<Fact>]
+let ``an approval in arv counts only while its gate is open, at the verdict and at the lane's gate`` () =
+    withProject false (fun root ->
+        openRound root
+        for exit in [ 2; 1 ] do
+            let arv, _ = approvedArv exit "files changed since round 1 was approved."
+            let c, _, e = runArv arv root [ "verdict"; "s1"; "--arv" ]
+            Assert.Equal(1, c)
+            Assert.Contains((if exit = 2 then "files changed since round 1 was approved." else "arv gate"), e)
+            Assert.False(File.Exists(verdictFile root 1))
+        let arv, calls = approvedArv 0 ""
+        let c, _, _ = runArv arv root [ "verdict"; "s1"; "--arv" ]
+        Assert.Equal(0, c)
+        Assert.Contains(calls, fun a -> a = [ "--format"; "json"; "gate" ])
+        Assert.Equal(None, Steps.reviewGateRefusalWith arv root "s1" "review-final")
+        let closed, _ = approvedArv 2 "files changed since round 1 was approved."
+        Assert.Contains("files changed since round 1 was approved.", (Steps.reviewGateRefusalWith closed root "s1" "review-final").Value)
+        Assert.Contains("arv is not installed", (Steps.reviewGateRefusalWith noArv root "s1" "review-final").Value))
+
+[<Fact>]
+let ``arv is not asked about work that its target branch already holds, since it would show nothing`` () =
+    withProject false (fun root ->
+        openRound root
+        git root [ "checkout"; "-q"; "main" ]
+        git root [ "merge"; "-q"; "--ff-only"; "feat" ]
+        let arv, calls = approvedArv 0 ""
+        let card = ReviewRequest.gateTextWith (Some arv) root "s1" "pipeline-short" true
+        Assert.Contains("src/a.fs", card)
+        Assert.Contains("reins review verdict s1 approved|changes_requested", card)
+        for (offer: string) in [ "review submit s1"; "--arv" ] do Assert.DoesNotContain(offer, card)
+        let c, out, _ = runArv arv root [ "submit"; "s1" ]
+        Assert.Equal(0, c)
+        Assert.Contains("reins review verdict s1 approved|changes_requested", out)
+        let c, _, e = runArv arv root [ "verdict"; "s1"; "--arv" ]
+        Assert.Equal(1, c)
+        Assert.Contains("src/a.fs", e)
+        Assert.Empty calls)
+
+[<Fact>]
+let ``arv gate is called only in its plain form`` () =
+    let arv, calls = approvedArv 0 ""
+    Assert.Equal(Ok(), ReviewArv.gate arv)
+    Assert.Equal<string list>([ "--format"; "json"; "gate" ], List.exactlyOne (List.ofSeq calls))
+    for argv in [ [ "gate"; "--hook" ]; [ "gate"; "--pre-push"; "origin"; "x" ]; [ "--format"; "json"; "gate"; "--hook" ] ] do
+        Assert.True((ReviewArv.call arv argv 1000).IsError)
 
 [<Fact>]
 let ``T036 the arv wrapper refuses init and any other subcommand`` () =
@@ -315,7 +373,7 @@ let ``T037 a protected file touched is a tool item`` () =
         openRound root
         let r = (ReviewStore.latestRound root "s1") |> Result.defaultWith failwith
         let s = (ReviewRequest.summary root "s1" "short" r) |> Result.defaultWith failwith
-        Assert.Contains("[tool] protected area touched: pipeline.manifest.json", s))
+        Assert.Contains("[tool] marked pipeline.manifest.json: access: ", s))
 
 [<Fact>]
 let ``T037 a sixth agent item in short is refused naming the limit, fast and full group per task`` () =

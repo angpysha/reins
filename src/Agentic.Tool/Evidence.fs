@@ -118,7 +118,8 @@ let private parseCite (n: JsonNode) : Result<Cite, string> =
         else Error(if f = "" then "(no file)" else f + ":" + text o "line")
     | _ -> Error "(not a citation)"
 
-let private short (c: string) = if c.Length > 7 then c.Substring(0, 7) else c
+/// A text with blanks is a list of repos with their commits, already short.
+let private short (c: string) = if c.Length > 7 && not (c.Contains ' ') then c.Substring(0, 7) else c
 
 let private shown (s: string) = s.Replace('\\', '/')
 
@@ -135,17 +136,27 @@ let private citeProblem (project: string) (c: Cite) : string option =
                 if c.Line < 1 || c.Line > n then Some(sprintf "line is outside the file (%d lines)" n) else None
             with _ -> Some "file cannot be read"
 
-let private wordIn (project: string) (file: string option) (name: string) : bool =
-    let last = name.Split('.') |> Array.last
-    let rx = Regex(@"\b" + Regex.Escape last + @"\b")
+/// The last part of a dotted name, as a word of its own.
+let private wordRx (name: string) = Regex(@"\b" + Regex.Escape(name.Split('.') |> Array.last) + @"\b")
+
+/// Is the symbol in this very file? Error: the file cannot be read for it.
+let private inFileItself (project: string) (file: string) (name: string) : Result<bool, string> =
+    try
+        let path = Path.Combine(project, file)
+        if FileInfo(path).Length >= 5_000_000L then Error "is too large to be searched" else Ok((wordRx name).IsMatch(File.ReadAllText path))
+    with ex -> Error $"cannot be read: {ex.Message}"
+
+/// Also what of the files was left out of the search.
+let private wordIn (project: string) (file: string option) (name: string) : bool * string list =
+    let rx = wordRx name
     let inFile (rel: string) =
         try
             let p = Path.Combine(project, rel)
             File.Exists p && FileInfo(p).Length < 400_000L && rx.IsMatch(File.ReadAllText p)
         with _ -> false
     match file with
-    | Some f when File.Exists(Path.Combine(project, f)) -> inFile f
-    | _ -> CodeMap.projectFiles project |> List.truncate 4000 |> List.exists inFile
+    | Some f when File.Exists(Path.Combine(project, f)) -> inFile f, []
+    | _ -> CodeMap.existsInFiles project inFile
 
 /// The evidence block of a handoff: the top-level `evidence` of the contract (data-model.md), else `outputs.evidence`, the
 /// place the review package of spec 017 reads. The top-level block wins when both exist.
@@ -238,29 +249,75 @@ let check (project: string) (workKind: string option) (mode: Mode) (evidence: Js
         let mutable stale = false
         let mutable fell = false
         let mutable noMapWhy = None
+        let notFound (s: string) (file: string option) (why: string) =
+            match wordIn project file s with
+            | true, _ -> ()
+            | false, [] -> reasons.Add $"unknown_symbol: {s} {why}"
+            | false, notes -> reasons.Add $"""unknown_symbol: {s} {why}; {String.Join("; ", notes)}"""
+        // Spec 021 FR-015: with a repo table nobody commits before the review. A file the session wrote is not in the map yet, or
+        // the map holds its old text, so there the file itself is asked.
+        let after = CodeMap.changedAfterMap project cfg
+        let itself = ResizeArray<string>()
+        let unsure = ResizeArray<string>()
+        let stateOf (file: string) =
+            match after with
+            // spelled as on disk: git tells names apart that a disk without cases takes for one
+            | Some a when File.Exists(Path.Combine(project, file)) -> a.Of(Repos.onDisk project (shown file))
+            | _ -> CodeMap.AsMapped
+        let changedFile (file: string) = match after with Some a -> (match a.Of file with CodeMap.ChangedSince _ -> true | _ -> false) | None -> false
+        /// A changed file that holds the name; what is not known about the changes goes to `unsure`.
+        let inChanged (s: string) =
+            match after with
+            | None -> None
+            | Some a ->
+                let files, notes = a.All.Force()
+                unsure.AddRange notes
+                files |> List.tryFind (fun f -> File.Exists(Path.Combine(project, f)) && inFileItself project f s = Ok true)
+        for c in cites do
+            match stateOf c.File with
+            | CodeMap.ChangedSince _ -> itself.Add(shown c.File)
+            | CodeMap.ChangeUnknown why -> unsure.Add why
+            | CodeMap.AsMapped -> ()
         for (s, file) in symbols do
-            match CodeMap.lookupSymbol project cfg s with
+            // The last part of the name is what is looked for; an empty one would match every text.
+            if String.IsNullOrWhiteSpace(s.Split('.') |> Array.last) then reasons.Add $"unknown_symbol: {s} has no name after the last dot, so there is nothing to look for"
+            else
+            match file |> Option.map (fun f -> f, stateOf f) with
+            | Some(f, CodeMap.ChangedSince commit) ->
+                match inFileItself project f s with
+                | Ok true -> ()
+                | Ok false -> reasons.Add $"unknown_symbol: {s} is not in {shown f} (the file changed after the code map was built, map commit {short commit}, so the file itself was read)"
+                | Error why -> reasons.Add $"unknown_symbol: {s} was not looked for: {shown f} {why}"
+            | Some(_, CodeMap.ChangeUnknown why) -> notFound s file $"has no word match ({why}, so the code map was not asked)"
+            | _ ->
+            match CodeMap.lookupSymbolBut changedFile project cfg s with
             | CodeMap.InMap fresh -> if not fresh then stale <- true
+            // The cited file is as the map saw it: a file that changed elsewhere says nothing about it.
+            | CodeMap.NotInMap(true, commit) when after.IsSome && file.IsSome ->
+                reasons.Add $"unknown_symbol: {s} is not in the code map (map commit {short commit}), and {shown file.Value} has not changed since; cite the file that holds it, as file:line"
+            | CodeMap.NotInMap(true, commit) when after.IsSome ->
+                match inChanged s with
+                | Some f -> itself.Add f
+                | None when unsure.Count > 0 -> notFound s file $"is not in the code map (map commit {short commit}) and has no word match in the tree"
+                | None -> reasons.Add $"unknown_symbol: {s} is not in the code map (map commit {short commit}), nor in a file that changed since; cite code that exists in the tree, as file:line"
             | CodeMap.NotInMap(true, commit) ->
                 reasons.Add $"unknown_symbol: {s} is not in the code map (map commit {short commit}); cite code that exists in the tree, as file:line"
             | CodeMap.NotInMap(false, commit) ->
                 // A stale map may predate the symbol: the working tree decides, and the check is labelled.
                 stale <- true
-                if not (wordIn project file s) then
-                    reasons.Add $"unknown_symbol: {s} is not in the stale code map (map commit {short commit}) and no word match in the tree"
+                notFound s file $"is not in the stale code map (map commit {short commit}) and no word match in the tree"
             | CodeMap.NoMap why ->
                 fell <- true
                 noMapWhy <- Some why
-                if not (wordIn project file s) then
-                    reasons.Add $"unknown_symbol: {s} not found by the fallback word search (no code map: {why})"
+                notFound s file $"not found by the fallback word search (no code map: {why})"
         let declaredFallback = (obj e "blast_radius" |> Option.map (fun b -> text b "found_by") = Some "fallback")
         let basis =
             if fell || declaredFallback then Some "fallback"
-            elif stale then Some "map_stale"
+            elif stale || itself.Count > 0 || unsure.Count > 0 then Some "map_stale"
             elif symbols.IsEmpty && not isFix then None
             else
                 // No symbol needed the map: the basis is the map only when a usable fresh map exists.
-                match CodeMap.status project cfg with
+                match CodeMap.statusFor project cfg [ for c in cites -> c.File ] with
                 | CodeMap.Built(_, _, false) -> Some "map"
                 | CodeMap.Built(_, _, true) -> Some "map_stale"
                 | _ -> Some "fallback"
@@ -269,7 +326,14 @@ let check (project: string) (workKind: string option) (mode: Mode) (evidence: Js
             | Some "fallback" ->
                 let why = match noMapWhy with Some w -> $" ({w})" | None -> ""
                 Some $"evidence relies on fallback results: no usable code map{why}; file:line citations were checked against the files, symbols by word search"
-            | Some "map_stale" -> Some "evidence was checked against a stale code map"
+            | Some "map_stale" ->
+                [ if stale || (itself.Count = 0 && unsure.Count = 0) then "evidence was checked against a stale code map"
+                  if itself.Count > 0 then
+                      let files = itself |> Seq.distinct |> Seq.toList
+                      let more = if files.Length > 10 then $" and {files.Length - 10} more" else ""
+                      $"""{files.Length} file(s) changed after the code map was built, so the files themselves were read and symbols looked for by word: {String.Join(", ", List.truncate 10 files)}{more}"""
+                  yield! unsure |> Seq.distinct ]
+                |> fun parts -> Some(String.Join("; ", parts))
             | _ -> None
         { Reasons = List.ofSeq reasons; Basis = basis; Note = note }
 

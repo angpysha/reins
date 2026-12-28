@@ -37,7 +37,7 @@ let private str (o: JsonObject) (k: string) : string =
 
 let private writeJson (path: string) (node: JsonNode) =
     PathSafety.SafeDir.CreateDirectory(Path.GetDirectoryName path) |> ignore
-    PathSafety.SafeFile.WriteAllText(path, node.ToJsonString(PipelineHome.jsonOptions) + "\n")
+    PathSafety.SafeFile.Replace(path, node.ToJsonString(PipelineHome.jsonOptions) + "\n")
 
 let private readObject (path: string) : JsonObject option =
     if not (File.Exists path) then None
@@ -217,7 +217,7 @@ let assessmentProblems (gate: string) (scenarioIds: string list) (isFinal: bool)
                 let round = match v["round"] with :? JsonValue as x -> (match x.TryGetValue<int>() with | true, n -> Some n | _ -> None) | _ -> None
                 let said = str v "verdict"
                 match verdict, round with
-                | None, _ when said <> "none" -> add """verdict_read: there is no verdict file yet; say {"round": 0, "verdict": "none"}"""
+                | None, _ when said <> "none" -> add """verdict_read: there is no verdict that counts yet; say {"round": 0, "verdict": "none"}"""
                 | Some _, None -> add "verdict_read.round must be the number of the round whose verdict you read"
                 | Some(r, vd), Some n when n <> r || said <> vd -> add $"verdict_read says round {n} {said} but the verdict file of the newest round holds round {r} {vd}"
                 | _ -> ()
@@ -541,7 +541,12 @@ let reasonRefusal (gate: string) (latest: Stored option) (reason: Reason option)
 /// A `not met` keeps the 017 wording; any other cause names the command the human runs.
 let againstRefusal (project: string) (session: string) (gate: string) (gateKey: string) : string option =
     let causes = againstOf project session gate
-    if causes.IsEmpty then None
+    let unread =
+        if gate <> "final" || (ReviewStore.rounds project session).IsEmpty then None
+        else match ReviewStore.latestRound project session with Error e -> Some e | Ok _ -> None
+    if unread.IsSome then
+        Some $"gate '{gateKey}': whether a blocker or major finding is open is not known: {unread.Value}. Put the file right, then reply approve again (reject needs nothing)"
+    elif causes.IsEmpty then None
     else
         let reason = readReason project session gate
         let covered = match reason with Some r -> r.Covers | None -> []
@@ -666,20 +671,54 @@ let private ownerLines (session: string) (a: Stored) : string list =
       "present but not asked: " + listOrNone a.Extra ]
     @ (if a.Wanted.IsEmpty then [] else [ $"changes the owner wants (it edits nothing; you accept, reject or discuss each: reins review triage {session} list): " + String.Join("; ", a.Wanted) ])
 
+/// Blocker and major findings of the rounds before the last one that the human decided nothing on and that no later round names
+/// again, and the rounds that cannot be read. No rule tells whether such a finding is fixed: a new round has only what its reviewer
+/// writes. So they are named to the human, and no reason is asked for.
+let untriagedBefore (project: string) (session: string) : (int * ReviewStore.Finding) list * (int * string) list =
+    let all = [ for n in ReviewStore.rounds project session -> n, ReviewStore.readRound project session n ]
+    let last = match List.tryLast all with Some(n, _) -> n | None -> 0
+    let point (f: ReviewStore.Finding) = f.File, ReviewStore.normClaim f.Claim
+    let open' =
+        [ for n, r in all do
+              match r with
+              | Ok r when n < last ->
+                  let triage = ReviewStore.triageOf r
+                  let later = set [ for m, x in all do match x with Ok x when m > n -> yield! x.Findings |> List.map point | _ -> () ]
+                  for f in r.Findings do
+                      if (f.Severity = "blocker" || f.Severity = "major") && not (triage.ContainsKey f.Id) && not (later.Contains(point f)) then n, f
+              | _ -> () ]
+    open', [ for n, r in all do match r with Error e when n < last -> n, e | _ -> () ]
+
+let private earlierText (project: string) (session: string) : string =
+    let found, unread = untriagedBefore project session
+    let most = 10
+    let lines =
+        [ for n, f in List.truncate most found do
+              let claim = HandoffRules.oneLine f.Claim
+              let claim = if claim.Length > 200 then claim.Substring(0, 200) + "..." else claim
+              $"  round {n}, {f.Id}, {f.Severity}, {HandoffRules.oneLine f.File}:{f.Line}: {claim}"
+          if found.Length > most then $"  and {found.Length - most} more"
+          for n, e in unread do $"  round {n} cannot be read, so its findings are not known: {e}" ]
+    if lines.IsEmpty then ""
+    else
+        $"FINDINGS OF EARLIER ROUNDS that nobody decided on. Whether they are fixed is not known; look before you approve (to decide on one: reins review triage {session} <finding> accept|reject --round N):\n"
+        + String.Join("\n", lines)
+
 /// The owner's and the reviewer's positions as recommendations. `readsVerdict`: the final gate, which also reads the
 /// verdict file. Empty when there is no assessment yet. When the two differ (the owner has a `not met` and the reviewer
 /// approved, or the owner has none and the reviewer asked for changes) both are printed side by side and the card says
 /// that neither resolves it; the gate itself already waits for the human's answer.
-let positionsText (project: string) (session: string) (gate: string) (readsVerdict: bool) : string =
+let private positionsOf (project: string) (session: string) (gate: string) (readsVerdict: bool) : string =
     match latestAssessment project session gate with
     | None -> ""
     | Some a ->
         let verdict = if readsVerdict then ReviewStore.latestVerdict project session else None
         let ownerObjects = not a.NotMet.IsEmpty
         match verdict with
-        | Some(r, Some v) ->
+        // no position yet: files are unread
+        | Some(r, Some v) when v.Verdict <> ReviewAnswer.unread ->
             let reviewerObjects = v.Verdict <> "approved"
-            let reviewerLines = [ $"round {r.Round}, source {v.Source}, {v.At}"; $"verdict {v.Verdict}" ]
+            let reviewerLines = [ $"round {r.Round}, source {ReviewStore.sourceShown project session v}, {v.At}"; $"verdict {v.Verdict}" ]
             if ownerObjects <> reviewerObjects then
                 "DISAGREEMENT: the feature owner and the reviewer differ. Both are recommendations; neither resolves it, the human decides.\n"
                 + sideBySide "FEATURE OWNER" (ownerLines session a) "REVIEWER" reviewerLines
@@ -688,6 +727,9 @@ let positionsText (project: string) (session: string) (gate: string) (readsVerdi
         | _ ->
             "RECOMMENDATION of the feature owner (the human decides):\n"
             + String.Join("\n", ownerLines session a |> List.map (fun l -> "  " + l))
+            + (match verdict with
+               | Some(r, Some _) when not (ReviewStore.unreadIn project session r.Round).IsEmpty -> $"\nREVIEWER: no verdict yet; {ReviewStore.unreadText (ReviewStore.unreadIn project session r.Round)} in round {r.Round}"
+               | Some(r, None) -> ReviewStore.notCounted project session r.Round |> Option.map (fun why -> $"\nREVIEWER: {why}") |> Option.defaultValue "" | _ -> "")
 
 /// `owner accept-unknown <session> <id> --reason TEXT [--feature DIR] [--target DIR]`. Human-only: the pre-bash hook blocks it
 /// while an agent-step session is in progress (Hooks.fs humanOnlyRx).
@@ -765,3 +807,8 @@ let runCli (argv: string list) : int =
     | "accept-unknown" :: rest -> runAccept Console.Out Console.Error (Directory.GetCurrentDirectory()) rest
     | "approve-reason" :: rest -> runApproveReason Console.Out Console.Error DateTime.UtcNow (Directory.GetCurrentDirectory()) rest
     | _ -> Dossier.runCli argv
+
+let positionsText (project: string) (session: string) (gate: string) (readsVerdict: bool) : string =
+    [ positionsOf project session gate readsVerdict; (if readsVerdict then earlierText project session else "") ]
+    |> List.filter ((<>) "")
+    |> String.concat "\n\n"

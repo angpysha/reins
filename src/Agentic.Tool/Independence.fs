@@ -101,11 +101,14 @@ let producingRoles = [ "requirements"; "design"; "planning" ] @ codeRoles
 
 /// A verdict is being written while some agent run is in progress: refused when that run produced the assessed
 /// artifacts (a closed record says so) or is a run of a role that produces them (it is producing them now).
-let verdictRefusals (sessionDir: string) : string list =
-    let runs, _ = Runs.listRuns sessionDir
+/// `over`: a run nobody waits for any more (the fix of an older review round).
+let verdictRefusalsBut (over: Runs.Run -> bool) (sessionDir: string) : string list =
+    let runs = fst (Runs.listRuns sessionDir) |> List.filter (over >> not)
     let live = runs |> List.filter (fun r -> r.State = Dispatched && r.Isolation <> "human")
     let liveProducers =
         [ for r in live do
               if List.contains r.Role producingRoles then
                   yield { Run = r.Key; Role = r.Role; Kinds = verdictAssesses } ]
     refusals "verdict" (producersOf runs None @ liveProducers) (live |> List.map (fun r -> r.Key)) verdictAssesses
+
+let verdictRefusals (sessionDir: string) : string list = verdictRefusalsBut (fun _ -> false) sessionDir

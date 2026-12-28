@@ -140,7 +140,20 @@ let private cardKeys (j: JsonObject) : string list =
     | :? JsonArray as a -> [ for c in a -> gv ((c :?> JsonObject)["key"]) ]
     | _ -> []
 
+/// The chat of the human. A gate takes a word only from the chat that shows its card (spec 023 FR-013), and the host tells the
+/// `pre-bash` hook which chat runs `step next`.
+let private chat = "chat-e2e"
+
 let private nextCards (s: Scratch) (session: string) (extra: string list) : JsonObject =
+    let payload = JsonObject()
+    payload["cwd"] <- JsonValue.Create s.Root
+    payload["hook_event_name"] <- JsonValue.Create "PreToolUse"
+    payload["session_id"] <- JsonValue.Create chat
+    payload["tool_name"] <- JsonValue.Create "Bash"
+    let input = JsonObject()
+    input["command"] <- JsonValue.Create $"reins step next {session}"
+    payload["tool_input"] <- input
+    ok "hook pre-bash" (sh s.Root [ "AGENTIC_PIPELINE_HOME", s.Home ] (Some(payload.ToJsonString())) "dotnet" [ dll; "hook"; "pre-bash" ]) |> ignore
     let c, j = reinsJson s ([ "step"; "next"; session ] @ extra)
     Assert.Equal(0, c)
     j
@@ -198,6 +211,7 @@ let private humanSays (s: Scratch) (text: string) : string =
     let payload = JsonObject()
     payload["cwd"] <- JsonValue.Create s.Root
     payload["hook_event_name"] <- JsonValue.Create "UserPromptSubmit"
+    payload["session_id"] <- JsonValue.Create chat
     payload["prompt"] <- JsonValue.Create text
     let c, o = sh s.Root [ "AGENTIC_PIPELINE_HOME", s.Home ] (Some(payload.ToJsonString())) "dotnet" [ dll; "hook"; "prompt-submit" ]
     Assert.Equal(0, c)
@@ -271,6 +285,7 @@ let ``install and apply on a scratch project run clean, then the micro lane runs
             agentPayload["cwd"] <- JsonValue.Create s.Root
             agentPayload["hook_event_name"] <- JsonValue.Create "UserPromptSubmit"
             agentPayload["prompt"] <- JsonValue.Create "approve"
+            agentPayload["session_id"] <- JsonValue.Create chat
             agentPayload["agent_id"] <- JsonValue.Create "a1"
             sh s.Root [ "AGENTIC_PIPELINE_HOME", s.Home ] (Some(agentPayload.ToJsonString())) "dotnet" [ dll; "hook"; "prompt-submit" ] |> ignore
             let c1, _, _ = gateDone s session "review-spec" "approve"

@@ -1,4 +1,4 @@
-# Validates implementation plan exists and beads has open issues.
+# Validates implementation plan exists and, with tracker beads, that beads has open issues.
 param(
     [Parameter(Mandatory)][string]$Nnnn,
     [string]$Session = ''
@@ -22,18 +22,30 @@ else {
     }
 }
 
-if (Get-Command br -ErrorAction SilentlyContinue) {
+$tracker = 'beads'
+$manifest = Join-Path (Find-RepoRoot) 'pipeline.manifest.json'
+if (Test-Path $manifest) {
+    $m = Get-Content $manifest -Raw | ConvertFrom-Json
+    if ($m.PSObject.Properties.Name -contains 'tracker' -and $m.tracker.type) { $tracker = [string]$m.tracker.type }
+}
+
+if ($tracker -ne 'beads') {
+    Write-Host "INFO: tracker '$tracker' — no beads issues expected"
+}
+elseif (Get-Command br -ErrorAction SilentlyContinue) {
     & br lint 2>$null
     if ($LASTEXITCODE -ne 0) {
         Write-Warning 'WARN: br lint reported issues (non-fatal)'
     }
 
-    $openJson = & br list --status=open --json 2>$null
+    $openJson = & br list --status=open --limit 0 --json 2>$null
     $openCount = 0
     if ($openJson) {
         try {
             $items = $openJson | ConvertFrom-Json
-            if ($items -is [array]) { $openCount = $items.Count }
+            # br 0.2.10 answers { "issues": [...] }; an older one a plain array.
+            if ($items -isnot [array] -and $items.PSObject.Properties.Name -contains 'issues') { $openCount = @($items.issues).Count }
+            elseif ($items -is [array]) { $openCount = $items.Count }
             elseif ($items) { $openCount = 1 }
         }
         catch { $openCount = ([regex]::Matches($openJson, '"id"')).Count }

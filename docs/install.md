@@ -118,8 +118,18 @@ Install or update the prerelease tool (again from outside the clone):
 dotnet tool install -g Reins --prerelease                 # latest beta
 dotnet tool update  -g Reins --prerelease                 # move to the newest beta
 dotnet tool install -g Reins --version 0.11.1-beta.1      # one exact version
-reins version
+reins version                                             # 0.11.1 (package 0.11.1-beta.1)
 ```
+
+To go back to an older version, `dotnet tool update` needs `--allow-downgrade`:
+
+```bash
+dotnet tool update -g Reins --version 0.11.1-beta.5.1 --allow-downgrade
+```
+
+Then run `reins update` in each workspace, so that its hooks and files are those of that version again. Before you
+go back, stop a running dashboard and remove what [Beside the chat](#beside-the-chat) added: an older version knows
+neither.
 
 ### Switching from Agentic.Tool
 
@@ -150,6 +160,12 @@ reins install --host claude            # or: auto | all | claude | copilot | gem
 
 `install` is for the **first** setup. On an already-installed repo it stops and points you to
 `reins update` (use `install --force` only to re-initialize).
+
+`update` and `apply` stop before the first change when a JSON file that they read and write back is there and cannot be read
+(`pipeline.manifest.json`, the settings files of the hosts, the recommendation): they name the file and the line, for example a
+key given twice. Correct the file and run the command again. `step next` and `step done` stop in the same way at the manifest
+and at the state files of the session, and say what to do about each. An empty settings file of a host stops nothing.
+`install --force` stops at a manifest that cannot be read, since it would write a new one over it.
 
 ### What it does
 
@@ -189,8 +205,9 @@ A lane is a list of **agent steps**: `reins step next` hands out one step card, 
 
 - Which host runs the lanes: `orchestration.lane_host` in the manifest if set (must be one of `hosts`); else the first **proven** host in `hosts`, else the first **unverified** one.
 - **No approval-bypass flag is added for any host.** A headless run that stops on a permission prompt fails and shows in the report. To allow it, you opt in with `orchestration.hosts.<host>.extra_args` in `pipeline.manifest.json`; `verify` then warns and names each such flag. Until you do, a headless Copilot cannot write its handoff.
+- A step in a session of its own: `orchestration.run_in` in `pipeline.manifest.json`, for example `{"implement": "session"}`, for `claude` and `copilot`. For Copilot you also list what the role may do without asking, since nobody can answer there: `orchestration.hosts.copilot.allow_tools`, for example `{"implement": ["write(src/**)", "shell(dotnet test)"]}`. Without a list only the handoff can be written; the card then proposes one. Run `reins update` after setting it.
 - Unverified means: the adapter follows the host CLI's documented flags, but no live run has been done (UNVERIFIED: copilot `-C` and `--model`, the whole of gemini and opencode).
-- Hooks (session start, prompt submit, pre-edit, post-tool) are installed for every project whose hosts include `claude`. They stay silent until a session exists under `_code_agent/`. Copilot, Gemini and OpenCode hooks are not installed.
+- Hooks (session start, prompt submit, pre-edit, post-tool) are installed for every project whose hosts include `claude` or `copilot`, in `.claude/settings.json`: Copilot reads that file too, in a folder you trusted there. They stay silent until a session exists under `_code_agent/`. Gemini and OpenCode have no hooks of `reins`.
 - Copilot with Claude in the same project: Spec Kit's Copilot command files are not installed (its installer refuses without `--force`); the brief names the command only and `step next` warns.
 
 ### Multiple IDEs, one copy (relative links)
@@ -268,7 +285,31 @@ specify preset add --dev /path/to/ai-dev-pipeline/speckit-tools/presets/branch-f
 specify preset list
 ```
 
-`reins update` / `apply` best-effort run the same list install when `.specify/` exists.
+`reins install`, `update` and `apply` run the same list install when `.specify/` exists, and repair what is
+there:
+
+- A local preset that differs from the catalog or has another priority is removed and added again.
+- A host whose commands lack a preset text gets its commands written again (`specify integration use`); the
+  presets are not touched for that. The active integration stays the same, also after a run that was interrupted.
+- A preset you disabled and presets that are not in the list are left alone. When your own preset or
+  `.specify/templates/overrides/` file replaces a whole command, `update` and `verify` name it and say what you can
+  do; nothing is written because of it.
+- `specify` sets its stock scripts to mode 0644 when it writes the commands; the execute bit is set again.
+
+`specify` writes over your edits without a word, so before its first call that can write, `reins` copies the
+`speckit*` command files of every host, `.specify/scripts`, `.specify/templates`, `.specify/extensions.yml` and the
+installed presets. What the calls really changed or removed, and was not Spec Kit's stock text, stays in
+`.agents/.backup/<time>/speckit/<path in the project>`, and the command says so; the other copies are deleted.
+A folder with such copies is never cleaned up by a later update. `reins speckit-packages update --id <extension>`
+replaces an installed extension by the catalog's one and keeps the old one in the same way.
+
+`reins verify` (check `speckit-presets`) fails when a host lacks the text.
+
+With any preset installed, the scripts that Spec Kit's specify, plan, checklist and tasks steps run need a `python3`
+that has PyYAML (`setup-tasks.sh` stops without it). `reins tools check` reports it as `python-yaml`, for the
+interpreter those scripts take, with the command to run. It is required for the cards of these steps and optional for
+the others.
+
 Sources: **local** uses `--dev` paths; **community** uses marketplace ids; **enterprise**
 registers an org catalog then installs by id. Batch continues on errors and exits non-zero
 if any entry failed.
@@ -279,7 +320,8 @@ See `speckit-tools/packages.yml`, `speckit-tools/presets/branch-format/README.md
 `core/skills/branch-format/SKILL.md`, and `core/skills/spec-kit-packages/SKILL.md`.
 
 **Tasks / beads presets** (also listed in `packages.yml`): `br-task-graph`, `grill-tasks`,
-`render-tasks`, `implement-br-task` — `br`-first Spec Kit tasks + implement sync. Shared
+`render-tasks`, `implement-br-task` — `br`-first Spec Kit tasks + implement sync. They are installed only when
+`tracker.type` is `beads` (`applies_if` in `packages.yml`) and removed when the tracker changes. Shared
 helpers: `core/skills/tasks-beads/` (`Assert-BeadsReady.ps1`, `Render-TasksFromBr.ps1`).
 See `speckit-tools/presets/br-task-graph/README.md` and `core/skills/tasks-beads/SKILL.md`.
 
@@ -309,7 +351,7 @@ commands use dots (`/speckit.bug.assess`). Install on its own: `reins speckit-pa
 | `constitution` | adapt / intake |
 | `specify` / `clarify` | Requirements / grilling |
 | `plan` / `checklist` | Design |
-| `tasks` / `analyze` / `taskstoissues` | Planning |
+| `tasks` / `analyze` (`taskstoissues` only with tracker `github`) | Planning |
 | `implement` / `converge` | Implementation / convergence |
 
 ---
@@ -370,7 +412,7 @@ See [agent-workflow.md](agent-workflow.md).
   skills/ agents/ rules/   # catalog + your own entries
   packs/registry.json
   archive/                 # disabled agents
-  .backup/<ts>/            # settings snapshots (last 5)
+  .backup/<ts>/            # settings snapshots (last 5; those with speckit/ stay)
   pipeline.home            # path to tool catalog
   pipeline.recommendation.json
   scripts/                 # sync-to-host, verify-pipeline, …
@@ -386,14 +428,147 @@ AGENTS.md  CLAUDE.md       # marked pipeline block + your own text
 
 ---
 
-## Dashboard (multi-workspace hub)
+## Dashboard
 
 ```bash
-reins dashboard
-# or: reins dashboard --register /path/to/other/repo
+reins dashboard          # writes .session-ui/index.html; open it in a browser
+reins dashboard --serve  # the same page on http://localhost:8765/, refreshed by itself
 ```
 
-Machine-global registry: `~/.agentic-pipeline/workspace-registry.json`.
+One page for all your workspaces: what waits for you first (open gates, failed and refused runs),
+then each workspace with its repos, git state, sessions and steps. `reins step next <session>` continues
+a run; the dashboard never does.
+
+With `--serve` and a passkey you can answer there too. "Read and answer here" opens the question with its
+files: the changes of a review with your comments at the lines, or the files of a gate. "Sign" opens a
+window at another address that shows the whole answer again and asks for your passkey. After it, send the
+words of that window in the chat, since the agent does not notice by itself. A draft stays in the browser.
+Without a passkey the page shows the command for a terminal; the chat works as before.
+
+In the desktop app of Claude the page can stand beside the chat. Run `reins dashboard --launch` once in the
+workspace: it adds an entry to `.claude/launch.json`, and **Dev servers** in the browser pane of a session of
+that folder then starts the page. Read and write your draft there; "Sign" opens its window in your own
+browser. The file is shared by git once you commit it.
+
+### Beside the chat
+
+What waits for you can also stand beside the chat. It only shows: each item opens in the dashboard.
+
+- **Claude Code:** `reins setup plugin` writes a plugin and prints the two commands that install it. A row
+  above the prompt says when something waits, and `/reins` opens the list. Claude Code 2.1.331 or newer.
+- **GitHub Copilot (beta):** `reins setup plugin --host copilot` writes a canvas to `~/.copilot/extensions/reins`
+  (below `COPILOT_HOME` if you set it). There is nothing more to install. Start a new session in a folder of
+  your workspace and type `/reins`; in the app the canvas is also under **Customize**. Copilot may ask first
+  whether the extension may run. Copilot CLI needs 1.0.71 or newer and `/settings experimental on`. If the
+  canvas says that `reins` did not answer, Copilot probably does not have it on its `PATH`. Tried so far: Copilot
+  CLI 1.0.114 and 1.0.115 on macOS, with a stand-in for the model. Not tried: the Copilot app, and Windows.
+
+Both are per user. `reins update` keeps them in step and `reins verify` says when one differs. Keep
+nothing of your own in the two folders: `update` removes what is not of `reins` there, and names it.
+To remove them: `claude plugin uninstall reins@reins`, or delete the folder of the canvas.
+
+### Workspaces
+
+`install` and `update` register a workspace by themselves; `reins dashboard --register DIR` adds one by
+hand. The registry is per user: `~/.agentic-pipeline/workspace-registry.json`. `reins dashboard --json`
+prints the data for scripts.
+
+The page is part of the package. In a checkout of this repo build it once (Node 22.12 or newer):
+`cd web && npm ci && npm run build`.
+
+## Signing your answers
+
+An answer in the chat needs no key. With a key you can answer from a terminal on every host, and the record holds a
+proof that it was you:
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/reins          # choose a passphrase
+reins key add ssh ~/.ssh/reins.pub             # the first key; it signs once
+reins key add ssh --touch-id                   # macOS, lid open: a second key with Touch ID
+reins key add passkey --name mac               # to sign on the dashboard
+reins step done <session> <gate> --verdict approve --sign
+reins review answer <session> --round 1 --file answer.txt --sign
+```
+
+The keys are yours on this computer, not of one workspace: add them once. One signature is enough; `--key NAME` chooses the key. At a gate the text you sign names the inputs of the run, the files
+of the feature, and for each repository the commit and a hash of what is not committed. You run these yourself: an agent's Bash is blocked, and without a
+terminal they are refused. `reins gates decisions` checks every signature
+again. A change of the keys stays in `reins queue` for 14 days.
+
+A forgotten passphrase cannot be read back. Sign with another key (`--key NAME`), and take the lost one off the list:
+`reins key remove NAME --key OTHER`. When no other key is left, `reins key reset` takes all keys off the list after you typed
+the name of the computer, and the next `reins key add` needs no signature; what you signed before stays valid. A key with
+Touch ID stays in the Secure Enclave of the Mac: `reins key remove` asks whether to delete it there, and both commands name
+the command that does it, `sc_auth delete-ctk-identity -h HASH`, with the hash of that one key.
+
+### How fast you answer
+
+When you are tired it is easy to approve without reading. `reins` notes for each of your answers how long after it was shown
+it came and how many changed lines it approved, and after 30 answers it marks an approval that is much faster than your first
+100 were. A mark stops nothing. It is said once, in two lines: why, and which one to three files are worth reading. In a terminal
+they stand below the answer, in the chat the agent gives them on, and in the dashboard they stand above the button that signs.
+Before you answer, to leave a file unread (`unread N`) or to put the question off (`reins queue later`) is an honest answer too.
+After an `approved` the way back is a new round: `reins review open SESSION`, then `unread N` or `change N TEXT`.
+
+When such an approval in the chat lets something be destroyed (a table, files, history), the agent goes through at most three
+questions with you before it shows the gate: what is lost, whether there is a way back, whether there is a copy. `skip` ends them.
+Until it shows the gate again, nothing you type in that chat answers one. After it only `approve` or `reject` itself answers the
+gate of this review: a `yes` may have been meant for a question. When you do not want the change any more, a new round opens the
+files again, or you answer the gate with `reject`.
+
+When something is wrong later, `reins pace back src/orders.ts` leads back: who approved this file, the approvals in haste first,
+each with the session, whether the file changed since, and where the change stands as it was approved. It says where to look, not
+what the cause is. When a test fails, `reins` does not know which file it is about: give the path that the test names. For a
+revert or a fix there is `reins pace back --commit HEAD`; without anything it takes the files that are changed and not committed.
+Only one thing comes by itself: when a review holds a file that you approved in haste in an earlier session, there is a line for
+it below the list of files, and in the dashboard.
+
+`reins pace` shows what is kept and what is marked, `reins pace read ID` takes a mark off, `reins pace off` ends it, and
+`reins pace delete` takes all of it away. It stays on this computer, in no project and no report, and an agent cannot run the
+command.
+
+## Two sessions at the same time
+
+One session at a time works in a workspace folder: the branches, `.specify/feature.json` and the files
+are shared. `step next` refuses to start a second one and says so. Give it a copy of its own:
+
+```bash
+reins worktree add 20261117-fix-login     # makes ../<workspace>.sessions/20261117-fix-login/
+reins worktree list                       # the copies, their branches and what is not merged yet
+reins worktree remove 20261117-fix-login  # when the session is over: you run it, in the workspace
+```
+
+The copy has the same layout as the workspace: a git worktree of the folder and of each listed repo, on
+a new branch. Open a new chat in that folder. Before the first copy:
+
+- Commit the files `reins` wrote (`pipeline.manifest.json`, `.agents/`, `.specify/`, the host folders).
+  A copy holds what is committed. Your own files there that git ignores may stay ignored.
+- The workspace folder itself must be a git repository (`git init`), with the listed repos in its
+  `.gitignore` or recorded in it. Repos that are submodules get no copy in this version.
+- Ignored files do not come along: install packages there again, and copy the `.env` files the work
+  needs. `add` names them.
+
+`remove` moves the session folder back and never drops work: it refuses while something is uncommitted
+or would be lost. Merge the branches when you like, they stay. Cut short, or a file could not be deleted? Run it again. When you moved
+or deleted the folder yourself, `remove` asks for `--folder-gone`.
+
+Copies can go elsewhere with `"worktrees": { "dir": "../copies" }` in `pipeline.manifest.json`.
+
+## What a session costs
+
+```bash
+reins usage show <session>     # tokens per card, agent and model, the orchestration and the total
+reins usage collect            # read the logs of the host again, for every session
+```
+
+`step done` collects by itself. Tokens and AI credits are what the host logged; dollars are an estimate
+at API list price, not a bill. Only numbers, times, ids and model names are read from the logs, and only
+from the chats of your sessions. To be warned, set a limit in `pipeline.manifest.json` (0 is none); a
+session over it gets a `WARN` in `step next` and `reins runs`, and nothing is stopped:
+
+```json
+"usage": { "limits": { "session_tokens": 0, "session_usd": 25, "session_credits": 0 } }
+```
 
 ## Verify
 
@@ -430,7 +605,7 @@ which is the same check `verify` runs (FR-072).
 
 ```powershell
 cd /path/to/ai-dev-pipeline && pwsh ./scripts/install-local.ps1   # 1. new tool
-cd /path/to/your-project && reins update                    # 2. each repo
+cd /path/to/your-workspace && reins update                  # 2. each workspace, not each repo in it
 ```
 
 `update` runs the installer steps again, settings-safe:
@@ -451,9 +626,26 @@ Flags: `--host LIST` / `--code-search B` (explicit changes win over the backup),
 
 **Beads:** after refresh, keep using **`br`** (never `bd`) for issue tracking.
 
+**Until `reins update` has run:** `dotnet tool update` removes the folder of the old version, which `.agents/pipeline.home`
+names. `reins` then goes by the rules of the version that runs (or of the folder in `AI_PIPELINE_HOME`), and every command
+says so in one line. The dashboard shows the line at the workspace, and the panel in its pane. Nothing in the repo changes. `reins apply` is refused, because half of the repo would come from another version.
+
+- **A run that is open goes on.** Its workflow, its gates and its lock lie in the repo and stay as they were. Only which tools
+  it needs, and how they are checked, comes from the version that runs.
+- **A new run starts only on a lane that is the same in both versions.** Otherwise `step next` refuses and names `reins update`.
+- **A folder that is no tool package** (a checkout, set by `AI_PIPELINE_HOME` at the install) is not replaced. When it is gone,
+  `step next`, `verify` and `tools check` stop and name it. The hooks need no folder and go on blocking. A `pipeline.home`
+  that cannot be read, or a link to nothing in its place, counts the same.
+- **A `core/tools.yml` that is missing or cannot be read** stops nothing. `step next`, `tools check`, `verify`, the start of a
+  session, the dashboard and the panel say it, since no tool is checked then.
+- **Limits:** nothing guards `pipeline.home` between two runs: who can write it chooses the folder, and with it the rules. A
+  `core/tools.yml` with an empty list (`tools: []`) counts as rules that need no tool, and nothing is said. A named pipe as
+  `pipeline.home` makes the command wait.
+
 ### Upgrading from an earlier install
 
-Run `reins update` in each repo after installing the new tool. What changes for you:
+Run `reins update` in each workspace after installing the new tool. A dashboard that the old version started
+keeps running; stop it, then start it again. What changes for you:
 
 | Before | After |
 |--------|-------|

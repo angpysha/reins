@@ -68,11 +68,43 @@ let realPath (path: string) : string =
     let segs = full.Substring(root.Length).Split([| '/'; '\\' |], StringSplitOptions.RemoveEmptyEntries) |> Array.toList
     walk root segs 0
 
-/// E13: `path` (made absolute) with every existing segment spelled as the directory lists it. On a case-insensitive
-/// file system (macOS default, Windows) `SRC/A.txt` and `src/a.txt` name the same file; this gives the one spelling
-/// git and every string comparison see. A segment is respelled only when the given spelling exists and the folder
-/// holds exactly one entry equal to it ignoring case (so a case-sensitive file system is never changed).
-let onDiskCase (path: string) : string =
+module private NativeName =
+    open System.Runtime.InteropServices
+
+    [<DllImport("libc", EntryPoint = "getattrlist", SetLastError = true)>]
+    extern int getattrlist(string path, byte[] attributes, byte[] buffer, unativeint size, uint32 options)
+
+/// The file systems that answer the call below with the name as stored. ExFAT, FAT and others give back the spelling they
+/// were asked with, so a wrong one would pass for right.
+let private namingSystems = set [ "apfs"; "hfs" ]
+
+/// The file system of the folder at `path` keeps names in a way that `storedName` can ask for. Decided for each folder, not
+/// once for a path: a mounted volume can lie anywhere below. False when it is not known.
+let givesStoredNames (path: string) : bool =
+    OperatingSystem.IsMacOS()
+    && (try namingSystems.Contains((DriveInfo path).DriveFormat.ToLowerInvariant()) with _ -> false)
+
+/// The name of an entry as its folder holds it, asked for with one call; None when the entry cannot be read. A link is not
+/// followed. Only where `givesStoredNames` holds for the folder and for the entry (it can be a mounted volume).
+let storedName (path: string) : string option =
+    if not (OperatingSystem.IsMacOS()) then None
+    else
+        try
+            let wanted = Array.zeroCreate<byte> 24
+            wanted[0] <- 5uy // ATTR_BIT_MAP_COUNT
+            wanted[4] <- 1uy // ATTR_CMN_NAME
+            let answer = Array.zeroCreate<byte> 1100
+            if NativeName.getattrlist(path, wanted, answer, unativeint answer.Length, 1u (* FSOPT_NOFOLLOW *)) <> 0 then None
+            else
+                // the length of the answer, then where the name starts (counted from here) and its length with the final zero
+                let start = 4 + BitConverter.ToInt32(answer, 4)
+                let length = int (BitConverter.ToUInt32(answer, 8)) - 1
+                Some(Text.Encoding.UTF8.GetString(answer, start, length))
+        with _ ->
+            None
+
+/// `onDiskCase` with the two questions to the file system given, so that a test can play a volume that echoes names.
+let onDiskCaseWith (gives: string -> bool) (stored: string -> string option) (path: string) : string =
     let full = Path.GetFullPath path
     let root = Path.GetPathRoot full |> Option.ofObj |> Option.defaultValue sep
     let segs = full.Substring(root.Length).Split([| '/'; '\\' |], StringSplitOptions.RemoveEmptyEntries)
@@ -80,7 +112,9 @@ let onDiskCase (path: string) : string =
     let mutable onDisk = true
     for seg in segs do
         let next = Path.Combine(cur, seg)
-        if onDisk then
+        // The name is right as written: the folder, which may hold thousands of entries, need not be read.
+        if onDisk && gives cur && gives next && stored next = Some seg then cur <- next
+        elif onDisk then
             let entries = try (if Directory.Exists cur then Directory.GetFileSystemEntries cur else [||]) with _ -> [||]
             let exact = entries |> Array.exists (fun e -> String.Equals(Path.GetFileName e, seg, StringComparison.Ordinal))
             let present = File.Exists next || Directory.Exists next
@@ -95,6 +129,26 @@ let onDiskCase (path: string) : string =
             cur <- next
     cur
 
+/// E13: `path` (made absolute) with every existing segment spelled as the directory lists it. On a case-insensitive
+/// file system (macOS default, Windows) `SRC/A.txt` and `src/a.txt` name the same file; this gives the one spelling
+/// git and every string comparison see. A segment is respelled only when the given spelling exists and the folder
+/// holds exactly one entry equal to it ignoring case (so a case-sensitive file system is never changed).
+let onDiskCase (path: string) : string = onDiskCaseWith givesStoredNames storedName path
+
+/// True when `a` and `b` name the same entry of `folder`: letters of another case are the same name only on a disk that does
+/// not tell them apart, and the disk is asked (macOS has both kinds). `exists` answers for a path.
+let sameNameWith (exists: string -> bool) (folder: string) (a: string) (b: string) : bool =
+    let flipped (name: string) = name |> String.map (fun c -> if Char.IsUpper c then Char.ToLowerInvariant c else Char.ToUpperInvariant c)
+    let rec ignoresCase (dir: string) =
+        match Path.GetDirectoryName(dir.TrimEnd('/', '\\')) |> Option.ofObj with
+        | None -> false
+        | Some parent ->
+            let name = Path.GetFileName(dir.TrimEnd('/', '\\')) |> string
+            if flipped name <> name && exists dir then exists (Path.Combine(parent, flipped name)) else ignoresCase parent
+    a = b || (a.Equals(b, StringComparison.OrdinalIgnoreCase) && ignoresCase folder)
+
+let sameName (folder: string) (a: string) (b: string) : bool = sameNameWith Path.Exists folder a b
+
 let private comparison =
     if OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() then StringComparison.OrdinalIgnoreCase
     else StringComparison.Ordinal
@@ -104,6 +158,15 @@ let isUnder (root: string) (path: string) : bool =
     let r = trimSep root
     let p = trimSep path
     String.Equals(r, p, comparison) || p.StartsWith(r + sep, comparison)
+
+/// Where `rel` lies on the disk, for a reader that follows no link. None: it is a link, lies behind one or outside `root`, or no file
+/// can have this name.
+let plainPlace (root: string) (rel: string) : string option =
+    try
+        let root = realPath root
+        let file = Path.Combine(root, rel)
+        if isLink file || realPath file <> file || not (isUnder root file) then None else Some file
+    with _ -> None
 
 /// R4: true when the project-relative `rel` (a declared file, a glob, an artifact) leads outside `root` through the
 /// file system: the real path (links followed on every existing segment) of its literal part, the segments before the
@@ -141,6 +204,9 @@ module private Native =
     [<DllImport("libc", EntryPoint = "lstat$INODE64", SetLastError = true)>]
     extern int lstat64mac(string path, byte[] buf)
 
+    [<DllImport("libc", EntryPoint = "link", SetLastError = true)>]
+    extern int link(string existing, string name)
+
     [<Struct; StructLayout(LayoutKind.Sequential)>]
     type ByHandleFileInformation =
         val mutable FileAttributes: uint32
@@ -160,6 +226,24 @@ module private Native =
     [<DllImport("kernel32.dll", SetLastError = true)>]
     extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle hFile, ByHandleFileInformation& info)
 
+/// What `lstat` says of a path, and where its mode stands in it: in two bytes on macOS, in four on Linux. None when that is not known.
+let private statOf (path: string) : (byte[] * int) option =
+    let buf = Array.zeroCreate<byte> 512
+    let isX64 = Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = Runtime.InteropServices.Architecture.X64
+    let isArm = Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = Runtime.InteropServices.Architecture.Arm64
+    if OperatingSystem.IsMacOS() then (if (if isX64 then Native.lstat64mac(path, buf) else Native.lstat(path, buf)) = 0 then Some(buf, 4) else None)
+    elif OperatingSystem.IsLinux() && (isX64 || isArm) && Native.lstat(path, buf) = 0 then Some(buf, (if isX64 then 24 else 16))
+    else None
+
+/// A pipe, a socket or a device, also behind a link: whoever opens a pipe to read it waits until somebody writes. False when that is
+/// not known.
+let isSpecialFile (path: string) : bool =
+    try
+        match statOf (if isLink path then realPath path else path) with
+        | Some(buf, mode) -> (let kind = int (BitConverter.ToUInt16(buf, mode)) &&& 0xF000 in kind <> 0x8000 && kind <> 0x4000)
+        | None -> false
+    with _ -> false
+
 /// Number of hard links of a regular file (never follows a link); None when unknown.
 let hardLinkCount (path: string) : int option =
     try
@@ -169,18 +253,11 @@ let hardLinkCount (path: string) : int option =
             let mutable info = Native.ByHandleFileInformation()
             if Native.GetFileInformationByHandle(h, &info) then Some(int info.NumberOfLinks) else None
         else
-            let buf = Array.zeroCreate<byte> 512
-            let arch = Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
-            if OperatingSystem.IsMacOS() then
-                let rc =
-                    if arch = Runtime.InteropServices.Architecture.X64 then Native.lstat64mac(path, buf) else Native.lstat(path, buf)
-                if rc = 0 then Some(int (BitConverter.ToUInt16(buf, 6))) else None
-            elif OperatingSystem.IsLinux() then
-                if Native.lstat(path, buf) <> 0 then None
-                elif arch = Runtime.InteropServices.Architecture.X64 then Some(int (BitConverter.ToUInt64(buf, 16)))
-                elif arch = Runtime.InteropServices.Architecture.Arm64 then Some(int (BitConverter.ToUInt32(buf, 20)))
-                else None
-            else None
+            match statOf path with
+            | Some(buf, 4) -> Some(int (BitConverter.ToUInt16(buf, 6)))
+            | Some(buf, 24) -> Some(int (BitConverter.ToUInt64(buf, 16)))
+            | Some(buf, _) -> Some(int (BitConverter.ToUInt32(buf, 20)))
+            | None -> None
     with _ ->
         None
 
@@ -196,6 +273,9 @@ let root () : string option =
 
 let setRoot (r: string) = rootCell.Value <- Some(realPath r)
 let clearRoot () = rootCell.Value <- None
+
+/// Inside `withFolder`: the one folder that may be written.
+let private folderCell = Threading.AsyncLocal<string option>()
 
 let private refuse (op: string) (path: string) (real: string) (r: string) =
     raise (
@@ -214,6 +294,22 @@ let withRoot (r: string) (f: unit -> 'a) : 'a =
         | Some b -> rootCell.Value <- Some b
         | None -> clearRoot ()
 
+/// Run `f` with the project `owner` as the guarded root, and of it only `folder` (inside it, links followed): what a
+/// command writes into the main folder of a linked worktree, such as the memory.
+let withFolder (owner: string) (folder: string) (f: unit -> 'a) : 'a =
+    let real, r = realPath folder, realPath owner
+    if not (isUnder r real) then refuse "write in" folder real r
+    let before = folderCell.Value
+    folderCell.Value <- Some real
+    try withRoot owner f finally folderCell.Value <- before
+
+/// The guarded root, or the one folder of it that is open now, when `real` is outside of it.
+let private outside (r: string) (real: string) : string option =
+    match folderCell.Value with
+    | _ when not (isUnder r real) -> Some r
+    | Some only when not (isUnder only real) -> Some only
+    | _ -> None
+
 /// P1 (fourth fix round of D): an observer told about every path the tool wrote, moved or deleted through this
 /// module (after the operation). `Protected.fs` installs it to record the tool's own writes, so the protected-area
 /// fingerprint check at `step done` can tell the tool's writes from an agent's by content. Per async flow, like the root.
@@ -222,6 +318,12 @@ let withRoot (r: string) (f: unit -> 'a) : 'a =
 let private observerCell = Threading.AsyncLocal<(bool -> string -> unit) option>()
 
 let setWriteObserver (f: (bool -> string -> unit) option) = observerCell.Value <- f
+
+/// Run `f` without the observer: writes outside any project, whose journal would be nobody's.
+let unobserved (f: unit -> 'a) : 'a =
+    let before = observerCell.Value
+    observerCell.Value <- None
+    try f () finally observerCell.Value <- before
 
 let private notify (after: bool) (path: string) =
     match box observerCell.Value with
@@ -250,7 +352,7 @@ let guardWrite (op: string) (path: string) =
     | None -> ()
     | Some r ->
         let real = try realPath path with UnsafePath m -> raise (UnsafePath $"refused to {op} {path}: {m}")
-        if not (isUnder r real) then refuse op path real r
+        outside r real |> Option.iter (refuse op path real)
 
 /// Before deleting `path`: the real path of its parent stays inside (the entry itself may be a link: only the
 /// link is deleted).
@@ -261,7 +363,7 @@ let guardDelete (op: string) (path: string) =
         let full = Path.GetFullPath path
         let parent = Path.GetDirectoryName full |> Option.ofObj |> Option.defaultValue full
         let real = try Path.Combine(realPath parent, Path.GetFileName full) with UnsafePath m -> raise (UnsafePath $"refused to {op} {path}: {m}")
-        if not (isUnder r real) then refuse op path real r
+        outside r real |> Option.iter (refuse op path real)
 
 /// Delete a link itself, never its target.
 let deleteLink (path: string) =
@@ -312,6 +414,38 @@ let writeAllText (path: string) (text: string) =
     File.WriteAllText(path, text)
     observed path
 
+let private temporaryRx = Text.RegularExpressions.Regex(@"\A(.+)\.[0-9a-f]{32}\.tmp\z", Text.RegularExpressions.RegexOptions.Singleline)
+
+/// The file that a temporary one was to become, when a write that was cut off left `path` (`replaceTextWith`, `SafeFile.WriteNew`).
+let becomes (path: string) : string option = match temporaryRx.Match path with m when m.Success -> Some m.Groups[1].Value | _ -> None
+
+/// All of `text`, or the file as it was: written beside it and then renamed, so no reader meets half of it. A link stays a link
+/// (its target is written), and the rights stay. Not guarded: see `SafeFile.Replace`.
+let replaceTextWith (rename: string -> string -> unit) (path: string) (text: string) =
+    let target = if isLink path then realPath path else path
+    if hardLinkCount target |> Option.exists (fun n -> n > 1) then File.WriteAllText(target, text)
+    else
+        let isThere = File.Exists target
+        // a rename asks nobody for the right to write the file itself
+        if isThere then (new FileStream(target, FileMode.Open, FileAccess.Write, FileShare.ReadWrite ||| FileShare.Delete)).Dispose()
+        let part = $"{target}.{Guid.NewGuid():N}.tmp"
+        try
+            try
+                let how = FileStreamOptions(Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None)
+                let mode = if isThere && not (OperatingSystem.IsWindows()) then Some(File.GetUnixFileMode target) else None
+                mode |> Option.iter (fun m -> how.UnixCreateMode <- m)
+                using (new StreamWriter(part, how)) (fun w -> w.Write text)
+                // the file is made without the rights of the umask
+                mode |> Option.iter (fun m -> File.SetUnixFileMode(part, m))
+                // a program that looks into it, or a file system that cannot replace a file
+                try rename part target with :? IOException when File.Exists target -> File.WriteAllText(target, text)
+            // nobody may make a file in this folder
+            with :? UnauthorizedAccessException -> File.WriteAllText(target, text)
+        finally
+            File.Delete part
+
+let replaceText = replaceTextWith (fun part target -> File.Move(part, target, true))
+
 let writeAllTextEnc (path: string) (text: string) (enc: Text.Encoding) =
     guardWrite "write" path
     observing path
@@ -331,6 +465,13 @@ let moveDir (src: string) (dst: string) =
     Directory.Move(src, dst)
     for f in before do observed f
     for f in filesBelow dst do observed f
+
+/// Rename a folder in place, with everything in it. Nothing is told to the write observer: only the name changes, and a
+/// walk over a large tree would take the time the rename saves.
+let renameDir (src: string) (dst: string) =
+    guardDelete "move" src
+    guardWrite "move to" dst
+    Directory.Move(src, dst)
 
 /// Recursive copy that never traverses a link in the source (links are skipped) and guards every target.
 let rec copyTree (src: string) (dst: string) =
@@ -461,6 +602,11 @@ let removeOldHostFolderLinks (target: string) (installedHosts: string list) (out
 /// Placement, LegacyCleanup, OverlayPreserve, PipelineHome helpers, SkillsCli): same shape, every call guarded.
 type SafeFile =
     static member WriteAllText(path: string, text: string) = writeAllText path text
+    static member Replace(path: string, text: string) =
+        guardWrite "write" path
+        observing path
+        replaceText path text
+        observed path
     static member AppendAllText(path: string, text: string) =
         guardWrite "append to" path
         observing path
@@ -486,6 +632,24 @@ type SafeFile =
     static member CreateNewForWrite(path: string) : FileStream =
         guardWrite "create" path
         new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)
+    /// A new file with this content (fails when it exists). Observed like every write, unlike an open stream. It gets its name
+    /// only when all of it is written: a program that ends in between leaves a `.tmp` beside it, and never half a file.
+    static member WriteNew(path: string, bytes: byte array) =
+        guardWrite "create" path
+        let write (file: string) =
+            use fs = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None)
+            fs.Write(bytes, 0, bytes.Length)
+        let part = $"{path}.{Guid.NewGuid():N}.tmp"
+        try
+            write part
+            // Of two writers one must fail. The rename of Windows does that. Elsewhere `File.Move` looks first and then renames, so
+            // both would win; a second name (`link`) is given only when the name is free. On a file system without such names the
+            // file is written in place: one writer still fails, but a cut can leave half a file there.
+            if OperatingSystem.IsWindows() then File.Move(part, path)
+            elif (try Native.link(part, path) with _ -> -1) <> 0 then write path
+        finally
+            File.Delete part
+        observed path
     static member WriteAllText(path: string, text: string, enc: Text.Encoding) = writeAllTextEnc path text enc
     static member Copy(src: string, dst: string, overwrite: bool) = copyFile src dst overwrite
     static member Copy(src: string, dst: string) = copyFile src dst false
@@ -511,3 +675,4 @@ type SafeDir =
             Directory.Delete path
     static member Delete(path: string) = SafeDir.Delete(path, false)
     static member Move(src: string, dst: string) = moveDir src dst
+    static member Rename(src: string, dst: string) = renameDir src dst

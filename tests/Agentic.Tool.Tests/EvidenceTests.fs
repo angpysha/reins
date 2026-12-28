@@ -224,6 +224,17 @@ let ``with no map a symbol is checked by the labelled word search`` () =
         Assert.Equal(Some "fallback", found.Basis)
         Assert.Contains("evidence relies on fallback results", found.Note.Value))
 
+[<Theory>]
+[<InlineData "{}">]
+[<InlineData "map">]
+let ``a symbol that ends in a dot names nothing and is not found`` (manifest: string) =
+    withProject (if manifest = "map" then mapManifest else manifest) (fun dir ->
+        CodeMap.withProvider fake (fun () ->
+            if manifest = "map" then build dir
+            for block in [ """{"symbols":["Core."]}"""; """{"cause":[{"file":"src/Core.fs","line":1,"symbol":"Core."}]}""" ] do
+                let o = Evidence.check dir (Some "feature") Evidence.Implement (ev block)
+                Assert.Equal<string list>([ "unknown_symbol: Core. has no name after the last dot, so there is nothing to look for" ], o.Reasons)))
+
 [<Fact>]
 let ``a stale map is labelled and the working tree decides for a symbol it does not know`` () =
     withProject mapManifest (fun dir ->

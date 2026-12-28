@@ -31,7 +31,7 @@ flowchart LR
 | `type` | `decision` \| `fact` \| `dead_end` (tried and failed, with why) \| `preference` (how the owner wants things done) \| `open_question` |
 | body | One or two sentences |
 | `scope` | `project` \| `feature` \| `session` |
-| provenance | session, run, commit, date, author (`human` \| `agent`) |
+| provenance | session, run, commit (with a repo table also `repo_files`, a mark of the content of each cited file of a listed repo, 021 FR-015), date, author (`human` \| `agent`) |
 | `origin` | `handoff` \| `human` \| `chat_import` (then also host, chat session id and turn time) |
 | `state` | `accepted` \| `proposed` \| `rejected` (FR-027); only `accepted` entries are recalled |
 | `supersedes` | optional entry id |

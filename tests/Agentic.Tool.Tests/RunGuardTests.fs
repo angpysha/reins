@@ -71,7 +71,7 @@ let private lockOf (gates: string list) (ledger: (string * string) list) : RunGu
     { ProjectRoot = "/p"; Session = "s1"; RunId = "r1"; WorkflowId = "pipeline-micro"; Status = "locked"; Reason = None; Hash = "h"
       Gates = gates; Conditions = []
       Ledger = ledger |> List.map (fun (g, v) -> { Gate = g; Verdict = v; At = "t"; Source = "step done" })
-      CreatedAt = "t"; Attest = RunGuard.attestNone; GateWords = []; OpenGates = [] }
+      CreatedAt = "t"; Attest = RunGuard.attestNone; GateWords = []; OpenGates = []; AllowlistOwner = None; OtherCode = None }
 
 // ---------------------------------------------------------------------------
 // D1: required gates and the ledger

@@ -1,6 +1,6 @@
 ## Mandatory: branch-format skill for git branches
 
-When this preset is installed, agents **MUST** create or switch the feature **git branch**
+Agents **MUST** create or switch the feature **git branch**
 using the **branch-format** skill — do **not** invent `NNN-slug` (or other) branch names by hand.
 
 ### Branch name format
@@ -21,12 +21,8 @@ Example: `feature/33-speckit-branch-format`
 2. If either is missing or ambiguous → **ask the user** (do not invent).
 3. Prefer a dry-run, then create/checkout:
 
-```powershell
-# Catalog / pipeline home
-pwsh core/skills/branch-format/scripts/create-branch.ps1 -Type <type> -Description "<text>" [-Week N] [-DryRun]
-
-# After reins apply / host sync
-pwsh .agents/skills/branch-format/scripts/create-branch.ps1 ...
+```bash
+pwsh -NoProfile -File .agents/skills/branch-format/scripts/create-branch.ps1 -Type <type> -Description "<text>" [-Week N] [-DryRun]
 ```
 
 ### Spec directory independence

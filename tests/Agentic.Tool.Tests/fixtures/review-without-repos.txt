@@ -1,0 +1,619 @@
+$ reins review open s1 --feature specs/x
+package: _code_agent/s1/review/round-1/package.md
+state: _code_agent/s1/review/round-1/round.json
+  diff: 2 file(s)
+  marks: no file is marked
+  task: absent: no task id
+  evidence block: absent (no evidence block)
+  map slice: absent (no map)
+  test results: absent
+  rejected points: 0 listed
+  approved lessons: absent (none imported)
+
+--- reviewer card (paste into a NEW chat, not the implementer's) ---
+role: review    tier: strong    run: its own session
+review: <review>    round: 1    session: s1
+package: _code_agent/s1/review/round-1/package.md
+input: the package is your only input. Read nothing else of this session: not the implementer's brief, handoff, summary or notes.
+limit: this chat can still read the repository; staying inside the package is an instruction, not something the tool enforces.
+task: judge the change in the package and write findings. Read .agents/skills/review-findings/SKILL.md first.
+write each finding with:
+  reins review findings add s1 --round 1 --at FILE:LINE --severity blocker|major|minor|question --claim "..." --evidence "..." --suggest "..."
+A finding whose FILE:LINE is not in diff.patch or whose evidence is empty is refused and nothing is stored.
+At most 10 minor findings. You do not decide the verdict; the human does.
+--- end of card ---
+
+next: the agent runs reins review parts s1 and shows the human the list to answer file by file
+exit 0
+
+-- git calls
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false diff-tree -r -z --raw --no-abbrev --no-renames --ignore-submodules=none <commit> <commit>
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false diff-tree -r -z --raw --no-abbrev --no-renames --ignore-submodules=none <commit> <commit>
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false for-each-ref --format=%(refname)%09%(objectname)%09%(symref) refs/remotes
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false remote
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false remote
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false rev-list --merges --parents <commit> ^<commit>
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false rev-parse --show-prefix
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false rev-parse --show-prefix
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false symbolic-ref --quiet --short HEAD
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false cat-file --batch
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false cat-file --batch
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false cat-file -e HEAD^{commit}
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false diff --name-only -z --no-renames --no-ext-diff --ignore-submodules=none <commit> <commit>
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false diff --name-only -z --no-renames --no-ext-diff --ignore-submodules=none HEAD <commit> --
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false diff-tree --stdin -r -c --raw --no-abbrev --no-renames --root -z
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false ls-files --stage -z
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false ls-files -v -z
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false rev-list --count --stdin
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false rev-list --stdin
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false rev-parse --is-inside-work-tree
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false rev-parse --show-cdup --show-prefix
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false rev-parse --show-prefix
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false show --no-textconv :./.gitignore
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false show --no-textconv HEAD:./.gitignore
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false show --no-textconv HEAD:./.gitignore
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false status --porcelain=v2 --branch --no-ahead-behind -z --untracked-files=all --ignore-submodules=dirty --no-renames
+--no-replace-objects -c core.quotepath=false -c diff.relative=false diff --no-color --no-ext-diff --no-textconv --no-renames --full-index --submodule=short --ignore-submodules=none -U3 --src-prefix=a/ --dst-prefix=b/ <commit> <commit>
+--no-replace-objects -c core.quotepath=false -c diff.relative=false merge-base <commit> main
+--no-replace-objects -c core.quotepath=false -c diff.relative=false rev-parse --verify --quiet HEAD^{commit}
+--no-replace-objects -c core.quotepath=false -c diff.relative=false rev-parse --verify --quiet main^{commit}
+--no-replace-objects -c core.quotepath=false -c diff.relative=false rev-parse --verify --quiet master^{commit}
+
+== package.md
+# Review package <review>, round 1
+
+This package is the only input of the review. Do not read the implementer's brief, handoff or reasoning.
+
+- base: <commit>
+- head: <commit>
+- marks for the human, no input of the review: marks.json next to this file, sha256 ed85fdd297a0f12581f455deefafe0a2cb2288ef1f93561650e35db0e28a6a36
+
+## 1. Diff
+
+The full diff is in diff.patch next to this file (2 file(s) changed). A finding may point only at a line shown there.
+- src/Core.fs
+- src/New.fs
+
+## 2. Task
+
+no task given (pass --task with its T### label or its br id)
+
+## 3. Evidence block
+
+no evidence block: the implement handoff carries none.
+
+## 4. Map slice
+
+no map: the implement handoff carries no map slice.
+
+## 5. Test results
+
+no test results recorded for this session.
+
+## 6. Points already rejected in this feature
+
+none: no point has been rejected in feature x.
+
+## 7. Approved lessons (points already settled)
+
+none: no approved arv lesson is imported for this project or feature.
+
+== diff.patch
+diff --git a/src/Core.fs b/src/Core.fs
+index <commit>..<commit> 100644
+--- a/src/Core.fs
++++ b/src/Core.fs
+@@ -1,2 +1,3 @@
+ module Core
+-let orderTotal x = x + 1
++let orderTotal x = x + 2
++let other = 1
+diff --git a/src/New.fs b/src/New.fs
+new file mode 100644
+index <commit>..<commit>
+--- /dev/null
++++ b/src/New.fs
+@@ -0,0 +1 @@
++module New
+
+== round.json
+{
+  "review_id": "<review>",
+  "round": 1,
+  "base": "<commit>",
+  "head": "<commit>",
+  "task": null,
+  "feature": "x",
+  "minor_cap": 10,
+  "package": "_code_agent/s1/review/round-1/package.md",
+  "marks_run": "r1",
+  "findings": [],
+  "triage": null,
+  "threads": [],
+  "verdict": null
+}
+
+$ reins review submit s1
+--- review request (arv is not installed: read this, then give the verdict with the tool) ---
+# Review request: session s1, round 1
+
+- review: <review>
+- change: <commit> .. <commit> (2 file(s))
+- open AI-reviewer findings: 0
+
+## Must verify
+
+What tests cannot prove. Everything else the tests cover.
+
+[agent] none given by the implement handoffs
+[tool] source changed, no test file changed: src/Core.fs
+[tool] source changed, no test file changed: src/New.fs
+
+next: the human runs, in a terminal: reins review verdict s1 approved|changes_requested
+--- end of review request ---
+exit 0
+
+$ reins review verdict s1 changes_requested
+verdict changes_requested recorded for round 1 (source cli): _code_agent/s1/review/round-1/verdict.json
+exit 0
+
+-- git calls
+rev-parse --verify --quiet HEAD^{commit}
+
+== verdict.json
+{
+  "verdict": "changes_requested",
+  "source": "cli",
+  "review_id": "<review>",
+  "round": 1,
+  "arv_review": null,
+  "arv_round": null,
+  "head": "<commit>",
+  "at": "<time>",
+  "engine_run": "r1"
+}
+
+$ reins review open s1 --feature specs/x --task T001
+package: _code_agent/s1/review/round-2/package.md
+state: _code_agent/s1/review/round-2/round.json
+  diff: 2 file(s)
+  marks: no file is marked
+  task: T001
+  evidence block: absent (no evidence block)
+  map slice: absent (no map)
+  test results: absent
+  rejected points: 0 listed
+  approved lessons: absent (none imported)
+
+--- reviewer card (paste into a NEW chat, not the implementer's) ---
+role: review    tier: strong    run: its own session
+review: <review>    round: 2    session: s1
+package: _code_agent/s1/review/round-2/package.md
+input: the package is your only input. Read nothing else of this session: not the implementer's brief, handoff, summary or notes.
+limit: this chat can still read the repository; staying inside the package is an instruction, not something the tool enforces.
+task: judge the change in the package and write findings. Read .agents/skills/review-findings/SKILL.md first.
+write each finding with:
+  reins review findings add s1 --round 2 --at FILE:LINE --severity blocker|major|minor|question --claim "..." --evidence "..." --suggest "..."
+A finding whose FILE:LINE is not in diff.patch or whose evidence is empty is refused and nothing is stored.
+At most 10 minor findings. You do not decide the verdict; the human does.
+--- end of card ---
+
+next: the agent runs reins review parts s1 and shows the human the list to answer file by file
+exit 0
+
+-- git calls
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false diff-tree -r -z --raw --no-abbrev --no-renames --ignore-submodules=none <commit> <commit>
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false diff-tree -r -z --raw --no-abbrev --no-renames --ignore-submodules=none <commit> <commit>
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false diff-tree -r -z --raw --no-abbrev --no-renames --ignore-submodules=none <commit> <commit>
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false diff-tree -r -z --raw --no-abbrev --no-renames --ignore-submodules=none <commit> <commit>
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false for-each-ref --format=%(refname)%09%(objectname)%09%(symref) refs/remotes
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false remote
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false remote
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false rev-list --merges --parents <commit> ^<commit>
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false rev-parse --show-prefix
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false rev-parse --show-prefix
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false -c core.quotepath=false symbolic-ref --quiet --short HEAD
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false cat-file --batch
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false cat-file --batch
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false cat-file --batch
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false cat-file --batch
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false cat-file -e HEAD^{commit}
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false check-ignore -z --stdin
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false diff --name-only -z --no-renames --no-ext-diff --ignore-submodules=none <commit> <commit>
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false diff --name-only -z --no-renames --no-ext-diff --ignore-submodules=none HEAD <commit> --
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false diff-tree --stdin -r -c --raw --no-abbrev --no-renames --root -z
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false ls-files --stage -z
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false ls-files --stage -z
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false ls-files -v -z
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false ls-files -v -z
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false rev-list --count --stdin
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false rev-list --stdin
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false rev-parse --is-inside-work-tree
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false rev-parse --show-cdup --show-prefix
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false rev-parse --show-cdup --show-prefix
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false rev-parse --show-prefix
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false rev-parse --show-toplevel
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false show --no-textconv :./.gitignore
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false show --no-textconv HEAD:./.gitignore
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false show --no-textconv HEAD:./.gitignore
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false status --porcelain=v2 --branch --no-ahead-behind -z --untracked-files=all --ignore-submodules=dirty --no-renames
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false status --porcelain=v2 --branch --no-ahead-behind -z --untracked-files=all --ignore-submodules=dirty --no-renames
+--no-replace-objects -c core.quotepath=false -c diff.relative=false diff --no-color --no-ext-diff --no-textconv --no-renames --full-index --submodule=short --ignore-submodules=none -U3 --src-prefix=a/ --dst-prefix=b/ <commit> <commit>
+--no-replace-objects -c core.quotepath=false -c diff.relative=false rev-parse --verify --quiet <commit>^{commit}
+--no-replace-objects -c core.quotepath=false -c diff.relative=false rev-parse --verify --quiet HEAD^{commit}
+
+== package.md
+# Review package <review>, round 2
+
+This package is the only input of the review. Do not read the implementer's brief, handoff or reasoning.
+
+- base: <commit>
+- head: <commit>
+- marks for the human, no input of the review: marks.json next to this file, sha256 ed85fdd297a0f12581f455deefafe0a2cb2288ef1f93561650e35db0e28a6a36
+
+## 1. Diff
+
+The full diff is in diff.patch next to this file (2 file(s) changed). A finding may point only at a line shown there.
+- src/Use.fs
+- src/untracked.fs
+
+## 2. Task
+
+- [ ] T001 Order total
+
+## 3. Evidence block
+
+no evidence block: the implement handoff carries none.
+
+## 4. Map slice
+
+no map: the implement handoff carries no map slice.
+
+## 5. Test results
+
+no test results recorded for this session.
+
+## 6. Points already rejected in this feature
+
+none: no point has been rejected in feature x.
+
+## 7. Approved lessons (points already settled)
+
+none: no approved arv lesson is imported for this project or feature.
+
+## 8. What changed since the human answered round 1
+
+the answer to round 1 was given for the whole round and is not signed.
+not compared: the workspace itself: this round starts at another commit than round 1, so it shows more or less of every file
+- src/Use.fs - not compared with round 1
+- src/untracked.fs - not compared with round 1
+- src/Core.fs - not compared with round 1
+- src/New.fs - not compared with round 1
+
+since.json next to this file holds this list as data, sha256 <hash>
+
+== diff.patch
+diff --git a/src/Use.fs b/src/Use.fs
+index <commit>..<commit> 100644
+--- a/src/Use.fs
++++ b/src/Use.fs
+@@ -1,2 +1,2 @@
+ module Use
+-let go () = Core.orderTotal 1
++let go () = Core.orderTotal 3
+diff --git a/src/untracked.fs b/src/untracked.fs
+new file mode 100644
+index <commit>..<commit>
+--- /dev/null
++++ b/src/untracked.fs
+@@ -0,0 +1 @@
++module Untracked
+
+== round.json
+{
+  "review_id": "<review>",
+  "round": 2,
+  "base": "<commit>",
+  "head": "<commit>",
+  "task": "T001",
+  "feature": "x",
+  "minor_cap": 10,
+  "package": "_code_agent/s1/review/round-2/package.md",
+  "marks_run": "r1",
+  "findings": [],
+  "triage": null,
+  "threads": [],
+  "verdict": null
+}
+
+$ reins map status
+map provider: codebase-memory-mcp 0.13.0
+map store: <top>/state/runs/maps/<store>
+map: not built (run `reins map build`)
+exit 0
+
+-- map calls
+--version
+
+$ reins map build
+map: built at <commit> with codebase-memory-mcp 0.13.0; store <top>/state/runs/maps/<store>
+exit 0
+
+-- git calls
+rev-parse HEAD
+status --porcelain -uno
+
+-- map calls
+--version
+cli --quiet index_repository --repo-path <ws>
+cli --quiet list_projects --format json
+
+$ reins map status
+map provider: codebase-memory-mcp 0.13.0 (pinned 0.13.0)
+map store: <top>/state/runs/maps/<store>
+map commit: <commit>
+head commit: <commit>
+fresh: map commit equals HEAD
+exit 0
+
+-- git calls
+rev-parse HEAD
+
+-- map calls
+--version
+
+$ reins step next s1
+status: pending
+engine_run_id: r1
+cards[2]:
+  - kind: agent
+    key: fan__impl__1
+    step_id: "fan:impl:1"
+    run_id: r1
+    session: s1
+    workflow_id: wf
+    workspace_id: <id>
+    role: implement
+    command: null
+    item:
+      id: T001
+      title: Change `orderTotal`
+      files[1]: src/Core.fs
+    inside_fan_out: true
+    task_id: T001
+    task: "T001: Change `orderTotal`"
+    item_index: 1
+    work_kind_note: "work_kind unknown: the task is treated as not `fix` (name it in the plan item as work_kind: fix | feature | refactor | docs)"
+    inputs[0]:
+    outputs[0]:
+    declared_files[1]: src/Core.fs
+    modules[0]:
+    skills[0]:
+    retry_cap: 2
+    tier: simple
+    agent: developer
+    agent_layer: core
+    agent_path: .agents/agents/developer.md
+    brief_path: _code_agent/s1/runs/fan__impl__1/brief.md
+    handoff_path: _code_agent/s1/runs/fan__impl__1/handoff.json
+    host: copilot
+    isolation: headless-session
+    dispatch:
+      host: copilot
+      isolation: headless-session
+      status: unverified
+      prompt: "Read and follow the brief at _code_agent/s1/runs/fan__impl__1/brief.md. Write the handoff exactly where it says. [reins:<mark>]"
+      argv[7]: copilot,"-p","Read and follow the brief at _code_agent/s1/runs/fan__impl__1/brief.md. Write the handoff exactly where it says. [reins:<mark>]","-C",<ws>,"--session-id",<chat>
+      cwd: <ws>
+    semantic:
+      provider: none
+      state: off
+      model: ""
+    reuse_candidates_shown[1]{path,symbol,kind,line,why}:
+      src/Core.fs,orderTotal,Function,"2","name matches ordertotal, order, total; path matches core"
+    reuse_provider: codebase-memory-mcp
+    reuse_found: 1
+    map_slice: _code_agent/s1/runs/fan__impl__1/map-slice.md
+  - kind: agent
+    key: fan__impl__9
+    step_id: "fan:impl:9"
+    run_id: r1
+    session: s1
+    workflow_id: wf
+    workspace_id: <id>
+    role: implement
+    command: null
+    item:
+      id: T009
+      title: task
+      files[1]: docs/notes.md
+    inside_fan_out: true
+    task_id: T009
+    task: "T009: task"
+    item_index: 9
+    work_kind_note: "work_kind unknown: the task is treated as not `fix` (name it in the plan item as work_kind: fix | feature | refactor | docs)"
+    inputs[0]:
+    outputs[0]:
+    declared_files[1]: docs/notes.md
+    modules[0]:
+    skills[0]:
+    retry_cap: 2
+    tier: simple
+    agent: developer
+    agent_layer: core
+    agent_path: .agents/agents/developer.md
+    brief_path: _code_agent/s1/runs/fan__impl__9/brief.md
+    handoff_path: _code_agent/s1/runs/fan__impl__9/handoff.json
+    host: copilot
+    isolation: headless-session
+    dispatch:
+      host: copilot
+      isolation: headless-session
+      status: unverified
+      prompt: "Read and follow the brief at _code_agent/s1/runs/fan__impl__9/brief.md. Write the handoff exactly where it says. [reins:<mark>]"
+      argv[7]: copilot,"-p","Read and follow the brief at _code_agent/s1/runs/fan__impl__9/brief.md. Write the handoff exactly where it says. [reins:<mark>]","-C",<ws>,"--session-id",<chat>
+      cwd: <ws>
+    semantic:
+      provider: none
+      state: off
+      model: ""
+    reuse_candidates_shown[0]:
+    reuse_provider: codebase-memory-mcp
+    reuse_found: 0
+    map_slice: _code_agent/s1/runs/fan__impl__9/map-slice.md
+WARN no hook of reins checks what Copilot does here: they stand in .claude/settings.json, which Copilot reads too, and are not there (fix: reins update)
+budget: orchestrator 1069/30000 est_tokens (3%) ok
+next: start cards fan__impl__1, fan__impl__9 as separate copilot sessions: run each card's dispatch.argv as an argument list (no shell) in the project root, adapter unverified, then run reins step done s1 <key> for each
+exit 0
+
+-- git calls
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false config --file <ws>/.git/config --no-includes --list -z
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false ls-files --stage -z
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false rev-parse --show-cdup --show-prefix
+--no-optional-locks --no-replace-objects -c core.fsmonitor=false -c core.checkStat=default -c core.trustctime=true -c status.showUntrackedFiles=all -c diff.ignoreSubmodules=none -c diff.relative=false status --porcelain=v2 --branch --no-ahead-behind -z --untracked-files=all --ignore-submodules=dirty --no-renames
+config --get remote.origin.url
+rev-parse HEAD
+rev-parse HEAD
+rev-parse HEAD
+rev-parse HEAD
+
+-- map calls
+--version
+--version
+--version
+--version
+cli --quiet query_graph --project fake-proj --query MATCH (a)-[r:CALLS]->(b) WHERE (b.file_path = 'docs/notes.md') RETURN a.name AS caller, a.file_path AS caller_file, a.start_line AS caller_line, b.name AS target, b.file_path AS target_file LIMIT 400 --format json
+cli --quiet query_graph --project fake-proj --query MATCH (a)-[r:CALLS]->(b) WHERE (b.file_path = 'src/Core.fs') RETURN a.name AS caller, a.file_path AS caller_file, a.start_line AS caller_line, b.name AS target, b.file_path AS target_file LIMIT 400 --format json
+cli --quiet query_graph --project fake-proj --query MATCH (a)-[r:USAGE]->(b) WHERE (b.file_path = 'docs/notes.md') RETURN a.name AS caller, a.file_path AS caller_file, a.start_line AS caller_line, b.name AS target, b.file_path AS target_file LIMIT 400 --format json
+cli --quiet query_graph --project fake-proj --query MATCH (a)-[r:USAGE]->(b) WHERE (b.file_path = 'src/Core.fs') RETURN a.name AS caller, a.file_path AS caller_file, a.start_line AS caller_line, b.name AS target, b.file_path AS target_file LIMIT 400 --format json
+cli --quiet query_graph --project fake-proj --query MATCH (n:Function|Method|Class|Interface|Type|Struct|Enum|Module) WHERE (n.file_path = 'docs/notes.md') RETURN n.name AS name, labels(n) AS kind, n.file_path AS file, n.start_line AS line LIMIT 600 --format json
+cli --quiet query_graph --project fake-proj --query MATCH (n:Function|Method|Class|Interface|Type|Struct|Enum|Module) WHERE (n.file_path = 'src/Core.fs') RETURN n.name AS name, labels(n) AS kind, n.file_path AS file, n.start_line AS line LIMIT 600 --format json
+cli --quiet query_graph --project fake-proj --query MATCH (n:Function|Method|Class|Interface|Type|Struct|Enum|Module) WHERE n.name CONTAINS 'ordertotal' OR n.name CONTAINS 'Ordertotal' OR n.name CONTAINS 't001' OR n.name CONTAINS 'T001' OR n.name CONTAINS 'order' OR n.name CONTAINS 'Order' OR n.name CONTAINS 'total' OR n.name CONTAINS 'Total' OR n.name CONTAINS 'core' OR n.name CONTAINS 'Core' RETURN n.name AS name, labels(n) AS kind, n.file_path AS file, n.start_line AS line LIMIT 400 --format json
+cli --quiet query_graph --project fake-proj --query MATCH (n:Function|Method|Class|Interface|Type|Struct|Enum|Module) WHERE n.name CONTAINS 't009' OR n.name CONTAINS 'T009' OR n.name CONTAINS 'notes' OR n.name CONTAINS 'Notes' RETURN n.name AS name, labels(n) AS kind, n.file_path AS file, n.start_line AS line LIMIT 400 --format json
+
+== card.json
+{
+  "kind": "agent",
+  "key": "fan__impl__1",
+  "step_id": "fan:impl:1",
+  "run_id": "r1",
+  "session": "s1",
+  "workflow_id": "wf",
+  "workspace_id": "<id>",
+  "role": "implement",
+  "command": null,
+  "item": {
+    "id": "T001",
+    "title": "Change `orderTotal`",
+    "files": [
+      "src/Core.fs"
+    ]
+  },
+  "inside_fan_out": true,
+  "task_id": "T001",
+  "task": "T001: Change `orderTotal`",
+  "item_index": 1,
+  "work_kind_note": "work_kind unknown: the task is treated as not `fix` (name it in the plan item as work_kind: fix | feature | refactor | docs)",
+  "inputs": [],
+  "outputs": [],
+  "declared_files": [
+    "src/Core.fs"
+  ],
+  "modules": [],
+  "skills": [],
+  "retry_cap": 2,
+  "tier": "simple",
+  "agent": "developer",
+  "agent_layer": "core",
+  "agent_path": ".agents/agents/developer.md",
+  "brief_path": "_code_agent/s1/runs/fan__impl__1/brief.md",
+  "handoff_path": "_code_agent/s1/runs/fan__impl__1/handoff.json",
+  "host": "copilot",
+  "isolation": "headless-session",
+  "dispatch": {
+    "host": "copilot",
+    "isolation": "headless-session",
+    "status": "unverified",
+    "prompt": "Read and follow the brief at _code_agent/s1/runs/fan__impl__1/brief.md. Write the handoff exactly where it says. [reins:<mark>]",
+    "argv": [
+      "copilot",
+      "-p",
+      "Read and follow the brief at _code_agent/s1/runs/fan__impl__1/brief.md. Write the handoff exactly where it says. [reins:<mark>]",
+      "-C",
+      "<ws>",
+      "--session-id",
+      "<chat>"
+    ],
+    "cwd": "<ws>"
+  },
+  "semantic": {
+    "provider": "none",
+    "state": "off",
+    "model": ""
+  },
+  "reuse_candidates_shown": [
+    {
+      "path": "src/Core.fs",
+      "symbol": "orderTotal",
+      "kind": "Function",
+      "line": "2",
+      "why": "name matches ordertotal, order, total; path matches core"
+    }
+  ],
+  "reuse_provider": "codebase-memory-mcp",
+  "reuse_found": 1,
+  "map_slice": "_code_agent/s1/runs/fan__impl__1/map-slice.md"
+}
+
+== brief.md
+# Step fan:impl:1 — role implement (run r1, session s1, attempt 1/2)
+You are running in isolation. You have no access to the orchestrator conversation.
+- Workspace: <id> (refused when run in another workspace)
+- Role definition: .agents/agents/developer.md
+- Command to run: none; do the work of your role as the role definition says
+- Task: T001 (br show T001)
+- Item: {"id":"T001","title":"Change \u0060orderTotal\u0060","files":["src/Core.fs"]}
+- Files you may change (changes outside are refused): src/Core.fs
+- Work kind: work_kind unknown: the task is treated as not `fix` (name it in the plan item as work_kind: fix | feature | refactor | docs)
+- Inputs (read as needed): none
+- Required modules: none
+- Output contract: none declared; artifacts must exist on disk
+- Write the handoff to: _code_agent/s1/runs/fan__impl__1/handoff.json (schema below; ≤ 8 KB; summary ≤ 800 chars)
+- Do not edit state.json, events.jsonl, run.json or card.json.
+- If this brief looks meant for another project or chat, stop and say so in the handoff instead of acting.
+
+- Possible existing code (approximate; codebase-memory-mcp; terms: ordertotal, t001, order, total, core). Read each before writing new code:
+  - src/Core.fs:2 `orderTotal` (Function) - name matches ordertotal, order, total; path matches core
+  Handoff: outputs.reuse_check[] has one item for your task: {task, decision: reuse | extend | new, reason: one line, path (existing code used; required for reuse and extend), symbol (optional)}. step done refuses a missing item, a bad decision, an empty reason, and reuse or extend without a path that exists.
+- Memory: no in-scope entries (reins recall <query>).
+- Map slice (approximate; codebase-memory-mcp; map commit <commit>): _code_agent/s1/runs/fan__impl__1/map-slice.md; orientation for callers and dependents, not evidence; confirm with a live query before changing a public signature (FR-061).
+Handoff schema: {"result": "done" | "failed" | "blocked", "summary": "≤ 800 chars", "artifacts": ["repo-relative path"], "modules_loaded": ["module name"], "task_id": "the card task_id, when it has one", "outputs": {}, "memory": [optional: {"type", "body" (1-2 sentences), "scope", "scope_ref"}]}. Never write "accepted".
+
+== map-slice.md
+---
+map_provider: codebase-memory-mcp
+map_provider_version: 0.13.0
+map_commit: <commit>
+head_commit: <commit>
+stale: false
+approximate: true
+languages: [fsharp]
+budget_tokens: 928
+truncated: false
+---
+# Map slice: T001: Change `orderTotal`
+## Seeds
+- src/Core.fs:2 `orderTotal` (Function)
+
+## Files (ranked)
+- src/Core.fs — 1 symbol(s)
+
+## Callers (direct, CALLS+USAGE)
+- go (src/Use.fs:2) -> orderTotal [CALLS]
+
+## Dependents (files that reference the seed files)
+- src/Use.fs — 1 reference(s)
+
+## Caveats
+- approximate: names are resolved by name, not by type; calls through an interface, same-named locals and record fields named like a type can be wrong or missing
+- confirm callers with a live `query` or `structural` lookup before changing a public signature or deleting a symbol (FR-061); the slice is orientation, not evidence

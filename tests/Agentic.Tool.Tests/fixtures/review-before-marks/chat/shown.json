@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "engine_run_id": "r1",
+  "round": 1,
+  "review_id": "rev-bb9c8b89",
+  "list": "93ac8aca625460a6fab4d4f83c7569036c8040084e40e55e3143f010d2c479db",
+  "shown_at": "2026-12-26T09:00:00.0000000Z",
+  "parts": [
+    {
+      "number": 1,
+      "path": "db/down.sql",
+      "repo": null,
+      "state": "open",
+      "approved_in": null,
+      "note": null
+    },
+    {
+      "number": 2,
+      "path": "src/a.txt",
+      "repo": null,
+      "state": "open",
+      "approved_in": null,
+      "note": null
+    },
+    {
+      "number": 3,
+      "path": "src/auth/login.cs",
+      "repo": null,
+      "state": "open",
+      "approved_in": null,
+      "note": null
+    }
+  ],
+  "answer": {
+    "text": "review\nrest ok",
+    "at": "2026-12-26T09:00:00.0000000Z",
+    "prompt_hash": "aef80df6729c6bd499ccbd68c489b1f0f30cea4267f369875a8fa8a1d492b2b2"
+  }
+}

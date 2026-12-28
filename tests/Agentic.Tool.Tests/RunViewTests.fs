@@ -61,10 +61,11 @@ let private fixture (root: string) (f: string -> string -> unit) =
               Reason = None; Hash = "h"; Gates = [ "review-spec"; "review-impl" ]; Conditions = []
               Ledger = [ { Gate = "review-spec"; Verdict = "approve"; At = "2026-11-01T09:00:00Z"; Source = "human-attested" } ]
               CreatedAt = "2026-11-01T08:00:00Z"; Attest = RunGuard.attestHook; GateWords = []
-              OpenGates = [ { Gate = "review-impl"; Options = [ "approve"; "reject" ]; IssuedAt = issued.ToString("o"); Chat = None } ] }
+              OpenGates = [ { Gate = "review-impl"; Options = [ "approve"; "reject" ]; IssuedAt = issued.ToString("o"); Chat = Some "c1" } ]
+              AllowlistOwner = None; OtherCode = None }
         Assert.Equal(Ok(), RunGuard.write project lock)
         let answer: RunGuard.Attestation =
-            { RunId = "r1"; Gate = "review-impl"; Verdict = "reject"; At = DateTime.UtcNow.AddMinutes(-5.0).ToString("o"); PromptHash = "x"; Chat = None }
+            { RunId = "r1"; Gate = "review-impl"; Verdict = "reject"; At = DateTime.UtcNow.AddMinutes(-5.0).ToString("o"); PromptHash = "x"; Chat = Some "c1"; From = None }
         Assert.Equal(Ok(), RunGuard.appendAnswer project "s1" answer)
         let old = Path.Combine(project, "_code_agent", "s0")
         Directory.CreateDirectory old |> ignore
@@ -165,12 +166,12 @@ let ``session status and gate state rules`` () =
 let ``dashboard --resume-run and --resume-input are refused with the step next pointer`` () =
     for args in [ [ "--resume-run"; "r1" ]; [ "--resume-input"; "spec_verdict=approve" ]; [ "--generate-only"; "--resume-run"; "r1" ] ] do
         let ex = Assert.Throws<ArgumentException>(fun () -> Dashboard.parseArgs "/w" args |> ignore)
-        Assert.Contains("read-only", ex.Message)
+        Assert.Contains("never resumes a run", ex.Message)
         Assert.Contains("reins step next <session>", ex.Message)
         Assert.Contains("host chat", ex.Message)
     let o = Dashboard.parseArgs "/w" [ "--generate-only"; "--port"; "9000"; "--serve"; "--smoke" ]
     Assert.True(o.GenerateOnly && o.Serve && o.Smoke)
-    Assert.Equal(9000, o.Port)
+    Assert.Equal(Some 9000, o.Port)
     Assert.Throws<ArgumentException>(fun () -> Dashboard.parseArgs "/w" [ "--port"; "x" ] |> ignore) |> ignore
 
 [<Fact>]

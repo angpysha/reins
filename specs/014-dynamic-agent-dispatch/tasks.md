@@ -904,7 +904,7 @@ Security and enforcement (see `core/enforcement.yml`, `partial` and `gap` entrie
 2. The tool status files (`.agents/tools.status.json` and the other host and tool volatile files) are not protected, so an agent can forge them.
 3. An agent can write during the install, update, apply and sync windows; what changed in the protected areas while they ran is only journaled. (Narrowed in fix round 5: an installer command no longer takes authorship of a file it leaves exactly as it found it, so an agent's file written before it is still refused.)
 4. ~~A protected change made by the orchestrator while no card is out is not covered by the fingerprint.~~ Closed in fix round 5: the session baseline (G1) is compared at every card's first dispatch, so a change made between steps is refused.
-5. A gate card that is not yet bound to a chat can be answered from another chat (an unbound card accepts any chat). Binding happens when `step next <session>` runs through the Bash hook.
+5. ~~A gate card that is not yet bound to a chat can be answered from another chat (an unbound card accepts any chat).~~ Closed by spec 023 FR-013: an unbound card takes no answer from a chat. Any chat that runs `step next <session>` still takes the card over.
 6. A refusal happens after the write. A planted git hook or a write through a link may already have run or landed; the refusal only stops the step from being accepted.
 7. Files over 256 KB in a protected area that are changed with their size and mtime kept are not detected (the fingerprint hashes only files up to 256 KB).
 8. Attestation exists only on host claude. On Copilot, Gemini and OpenCode gate verdicts are `unattested` (a `verify` WARN says so).

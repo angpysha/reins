@@ -14,6 +14,7 @@ risks_if_wrong: "Hidden design impact ships without a plan or tester pass"
 delivers_code: true
 feature_owner: true        # optional, default false (spec 017 FR-022): the lane has a feature owner; core/feature-owner.yml says which catalog lanes must have one
 order: 20
+review_rounds: 3            # optional, from 1, default 3 (spec 022 FR-014): rounds of one run that may end with changes given file by file
 budgets:                      # optional; est_tokens = bytes / 4; missing keys take core defaults (FR-045)
   orchestrator_tokens: 30000
   brief_tokens: 1500
@@ -159,7 +160,7 @@ Other findings of `reins verify` that are not numbered checks (the names `core/e
 | Check | Severity | What |
 |---|---|---|
 | `hosts` | never FAIL (WARN) | A WARN for each `unverified` host in the manifest; WARN when no manifest host has a lane adapter or `orchestration.lane_host` is invalid; WARN for each approval-bypass flag in `orchestration.hosts.<host>.extra_args` (named with its value), and a separate "review it" WARN for value-dependent flags such as `--approval-mode` (E11). One INFO when an old manifest still has `orchestration.dispatch` (ignored) |
-| FR-065 / SC-021 enforcement | fail | `core/enforcement.yml`: each rule needs `enforcement: full|partial|instruction`; `partial` needs a `gap:` line saying what is not covered; `full` and `partial` need an enforcement point that names an implemented check or a command/hook. `verify` prints each rule with its value and a summary (count per value, every rule that is not `full` with its gap) |
+| FR-065 / SC-021 enforcement | fail | `core/enforcement.yml`: each rule needs `enforcement: full\|partial\|instruction`; `partial` needs a `gap:` line saying what is not covered; `full` and `partial` need an enforcement point that names an implemented check or a command/hook. `verify` prints each rule with its value and a summary (count per value, every rule that is not `full` with its gap) |
 
 The micro lane order is `review-impl`, `verify`, `closeout`, and its gate message ends "…before verify and closeout." (E7).
 

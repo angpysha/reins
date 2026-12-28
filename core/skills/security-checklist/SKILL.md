@@ -6,7 +6,9 @@ applies_to: [security]
 
 # Scoped brief
 
-- Git diff for the task
+- Git diff for the task. When `pipeline.manifest.json` lists repositories (`workspace.repos`), `git diff` in the
+  workspace folder does not show them: run `git -C <repo folder> status` and `git -C <repo folder> diff HEAD` in each
+  one, or read `diff.patch` of the newest `_code_agent/<session>/review/round-<n>/`, which holds all of them
 - Auth/permission code paths
 - Secret/credential handling and configuration
 - Any new external input or data-exposure points

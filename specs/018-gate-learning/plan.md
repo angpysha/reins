@@ -77,7 +77,7 @@ Needs a decision record to compare with, so it starts after stage 1 has real rec
 
 ## Stage 3 — Automation gate by gate (outline, not started)
 
-Pieces: human-only `gates automate` and `gates manual` (FR-012, FR-017), thresholds as catalog data (FR-013), the auto pass rule and its `auto` source records (FR-014), the never-auto list (FR-015), audit sample and overrule (FR-016). **Open**: Q1 (thresholds), Q2 (never-auto list), Q3 (audit share), Q9 (how an auto pass is attested and fits 017 FR-008, the human-only `prior-work answer` and the stop|extend|proceed form of "agent approve, human reject"). Nothing here starts before stage 2 has measured agreement.
+Pieces: human-only `gates automate` and `gates manual` (FR-012, FR-017), thresholds as catalog data (FR-013), the auto pass rule and its `auto` source records (FR-014), the never-auto list (FR-015), audit sample and overrule (FR-016). What does not count (FR-013) is not in the decision record, which may be committed, but in the per-user list of 022 (`Pace.read`): a line names its record by the id (`Record`), and `Pace.hasLooked` says whether it counts as a look. The review gate is never marked itself, so its evidence is that of the rounds it rests on. A record without a line is not known, and must not be taken for one without haste. **Open**: Q1 (thresholds), Q2 (never-auto list), Q3 (audit share), Q9 (how an auto pass is attested and fits 017 FR-008, the human-only `prior-work answer` and the stop|extend|proceed form of "agent approve, human reject"). Nothing here starts before stage 2 has measured agreement.
 
 ## Open questions
 

@@ -9,7 +9,7 @@ open Agentic.Tool
 let summarySecret = "implementer summary marker text"
 let briefSecret = "implementer brief marker text"
 
-let private git (dir: string) (args: string list) =
+let git (dir: string) (args: string list) =
     let psi = ProcessStartInfo("git")
     psi.WorkingDirectory <- dir
     psi.RedirectStandardOutput <- true

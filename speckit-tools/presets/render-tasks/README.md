@@ -6,8 +6,9 @@ Append-only Spec Kit preset for **`speckit.tasks`**: render `tasks.md` (checklis
 ## Install
 
 ```bash
-specify preset add --dev speckit-tools/presets/render-tasks
 reins speckit-packages install --id render-tasks
+# or
+specify preset add --dev speckit-tools/presets/render-tasks --priority 22
 ```
 
 ## Render I/O
@@ -18,7 +19,15 @@ reins speckit-packages install --id render-tasks
 | `-OutFile` | Usually `specs/<feature>/tasks.md` |
 | `-FeatureTitle` | Document title |
 
-Script: `core/skills/tasks-beads/scripts/Render-TasksFromBr.ps1`  
+Script: `.agents/skills/tasks-beads/scripts/Render-TasksFromBr.ps1`  
 Contract: `specs/011-speckit-tasks-beads/contracts/tasks-md-projection.md`
+
+A task line has Spec Kit's stock form with the `br` id after the label, in dependency order:
+
+```text
+- [ ] T001 [P] `<br id>` Description
+```
+
+The label is unique, and an issue keeps it when the file is rendered again. The `br` id names the task.
 
 Empty label scope fails clearly — create the `br` graph first (`br-task-graph`).

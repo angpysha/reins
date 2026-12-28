@@ -53,18 +53,17 @@ let private ensureDir (path: string) =
 // ---------------------------------------------------------------------------
 
 let private readObject (path: string) : JsonObject =
-    if File.Exists(path) then
-        match JsonNode.Parse(File.ReadAllText(path)) with
-        | :? JsonObject as o -> o
-        | _ -> JsonObject()
-    else
-        JsonObject()
+    match Settings.readObject path with
+    | Settings.JsonFile.Object o -> o
+    | Settings.JsonFile.NotThere -> JsonObject()
+    // it is written back
+    | Settings.JsonFile.Unreadable why -> raise (InvalidDataException($"{path} cannot be read ({why}); nothing was written. Correct the file, then run the command again"))
 
 let private writeNode (path: string) (node: JsonNode) =
     let dir = Path.GetDirectoryName(path)
     if not (String.IsNullOrWhiteSpace(dir)) then
         ensureDir dir
-    PathSafety.SafeFile.WriteAllText(path, node.ToJsonString(jsonOptions))
+    PathSafety.SafeFile.Replace(path, node.ToJsonString(jsonOptions))
 
 let private appendLine (path: string) (line: string) =
     let dir = Path.GetDirectoryName(path)

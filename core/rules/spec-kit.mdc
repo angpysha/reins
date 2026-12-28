@@ -12,9 +12,13 @@ skill (listed in their module index).
 ## Golden rule
 
 If a phase has a matching `/speckit.*` command, **run that command** and treat its artifact
-(`spec.md` / `plan.md` / `tasks.md` / constitution) as **canonical**. SDLC docs
+(`spec.md` / `plan.md` / constitution, and the task list) as **canonical**. SDLC docs
 (REQ/SDD/TDD/TEST, ADRs, API contracts) **supplement and reference** Spec Kit artifacts —
 never contradict them.
+
+**The task list depends on `tracker.type` in `pipeline.manifest.json`.** `beads`: the `br` issues
+are the task list, and `tasks.md` is rendered from them; change the issue and render again, never
+edit the file. Any other tracker, or `none`: `tasks.md` is the task list.
 
 ## Command map
 
@@ -24,7 +28,7 @@ never contradict them.
 | Intake / Requirements | `/speckit.specify` |
 | Business grilling | `/speckit.clarify` |
 | Design | `/speckit.plan` (+ `/speckit.checklist`) |
-| Planning | `/speckit.tasks` → `/speckit.analyze` → `/speckit.taskstoissues` |
+| Planning | `/speckit.tasks` → `/speckit.analyze` (tracker `github`: then `/speckit.taskstoissues`) |
 | Implementation | `/speckit.implement` |
 | Convergence | `/speckit.converge` (loop to implement until converged) |
 

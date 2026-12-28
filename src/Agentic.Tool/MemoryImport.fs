@@ -67,6 +67,10 @@ let stateDir (root: string) : string =
     Path.Combine(Registry.userRunsDirectory (), "memory-import-" + key)
 
 let private batchDir (root: string) (batch: string) = Path.Combine(stateDir root, "batches", batch)
+/// Where the extraction agent writes. A place of its own: `runs/` is closed to agents.
+let outputFile (root: string) (batch: string) : string =
+    Path.Combine(Registry.registryDirectory (), Path.GetFileName(stateDir root), batch, "output.json")
+
 let private cursorFile (root: string) = Path.Combine(stateDir root, "cursors.json")
 
 let private writeState (path: string) (text: string) : unit =
@@ -314,7 +318,7 @@ let private hostSummary (picks: Pick list) =
         h, ps.Length, count "human", count "agent")
 
 let private appendJournal (root: string) (e: Journal.JournalEvent) =
-    try Journal.append (Memory.importJournalPath root) e with _ -> ()
+    try Memory.inStore root (fun () -> Journal.append (Memory.importJournalPath root) e) with _ -> ()
 
 let private runImport (adapters: Adapter list) (root: string) (now: DateTime) (out: TextWriter) (cfg: Config) (maxChats: int) (host: string option) =
     let selected = adapters |> List.filter (fun a -> host.IsNone || host = Some a.Host)
@@ -336,8 +340,9 @@ let private runImport (adapters: Adapter list) (root: string) (now: DateTime) (o
         let json = inputJson batch sel.Picks
         let dir = batchDir root batch
         let input = Path.Combine(dir, "input.json")
-        let output = Path.Combine(dir, "output.json")
+        let output = outputFile root batch
         writeState input json
+        PathSafety.withRoot (Registry.registryDirectory ()) (fun () -> PathSafety.createDir (Path.GetDirectoryName output))
         let rec' = JsonObject()
         rec'["batch"] <- JsonValue.Create batch
         rec'["created"] <- JsonValue.Create(Runs.utcStamp now)
@@ -518,7 +523,7 @@ let private runCollect (root: string) (now: DateTime) (out: TextWriter) (err: Te
     if not (Text.RegularExpressions.Regex.IsMatch(batch, @"^b-[0-9]{8}-[0-9a-f]{6}$")) then bad $"not a batch id: {batch}"
     elif not (File.Exists(Path.Combine(dir, "batch.json"))) then bad $"no batch {batch} for this project (run memory import first)"
     else
-        let outputPath = file |> Option.map Path.GetFullPath |> Option.defaultValue (Path.Combine(dir, "output.json"))
+        let outputPath = file |> Option.map Path.GetFullPath |> Option.defaultValue (outputFile root batch)
         if not (File.Exists outputPath) then bad $"no extraction output at {slash outputPath}: dispatch the card, or pass --file PATH"
         else
             try

@@ -7,7 +7,8 @@ applies_to: [implement]
 # Handoff (7.9 → coordinator)
 
 Report: code-plan path, files changed, how to verify, known limitations, integration tests
-written or `not required: {reason}`. Do **not** close the issue — TL code-review is next.
+written or `not required: {reason}`. Do **not** claim or close the issue: `reins step done` closes it in `br` when it accepts
+this handoff, and a failed or blocked result leaves it open.
 
 ## Before you write code: reuse check (spec 016 FR-021)
 

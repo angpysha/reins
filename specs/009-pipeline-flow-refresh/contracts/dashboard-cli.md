@@ -1,5 +1,7 @@
 # Contract: Dashboard CLI
 
+> The implementation part of this contract is replaced by [020](../../020-project-dashboard/spec.md): the dashboard is built into the tool, and `scripts/dashboard.ps1` only calls it.
+
 **Command**: `agentic-tool dashboard [options]`  
 **Implementation**: Prefer invoking PowerShell dashboard script (evolved
 `session-ui.ps1` or `dashboard.ps1`) with repo discovery + global registry.

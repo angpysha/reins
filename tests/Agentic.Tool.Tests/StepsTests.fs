@@ -123,6 +123,7 @@ let private enrichment (model: string option) : Enrichment =
       Host = "claude"
       ProjectRoot = "/p"
       ExtraArgs = []
+      Tag = HostAdapters.noTag
       Entry = (roleEntry registry "implement").Value
       Tier = "simple"
       Model = model
@@ -317,7 +318,7 @@ let ``budget events: none for ok, budget_warning for warn, budget_exceeded check
 let ``next line for one card names key, subagent, model and the step done call`` () =
     let one = CardsPending [ { Key = "implement"; Agent = "developer"; Model = Some "haiku" } ]
     Assert.Equal(
-        "next: dispatch card implement to subagent developer with model haiku, then run: reins step done s1 implement",
+        "next: dispatch card implement to subagent developer with model haiku (send its dispatch.prompt unchanged, also when the agent is already running), then run: reins step done s1 implement",
         nextLine "s1" one
     )
     let noModel = CardsPending [ { Key = "implement"; Agent = "developer"; Model = None } ]

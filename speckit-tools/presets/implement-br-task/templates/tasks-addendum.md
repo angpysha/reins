@@ -1,4 +1,5 @@
 ## Implement sync with `br`
 
-During `/speckit.implement`, claim/close work in **`br`** and refresh the `tasks.md`
-projection. Never close only the markdown checkbox. Never use `bd`.
+The state of a task is its issue in **`br`**, and `tasks.md` is rendered from it: never change only the markdown
+checkbox, and never use `bd`. With a `reins` card `reins` claims, closes and renders; with `/speckit.implement` called by
+hand the agent does.

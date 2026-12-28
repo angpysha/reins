@@ -30,6 +30,9 @@ front matter says which provider made it, `map_commit` against `head_commit`, `s
 `approximate: true` and `truncated`. Read Callers and Dependents before you edit a file. It
 resolves names, not types: interface calls and same-named locals can be wrong or missing.
 `provider: fallback` means no map exists: the slice is a word search (files only, no callers).
+In a workspace of several repositories each repo has a map of its own. The slice is about the repo of the card, then
+about what it uses of the repos it depends on; callers in other repos are not listed. Search those repos yourself, by
+their folders: a search tool in the workspace folder skips a repo that the workspace's `.gitignore` names.
 A slice is orientation. It is never evidence for changing a public signature or deleting a
 symbol (FR-061): confirm with a live `query` or `structural` lookup and record which.
 

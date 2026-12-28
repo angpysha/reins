@@ -132,6 +132,13 @@
       }
     }
   },
+  "usage": {
+    "limits": {
+      "session_tokens": 0,
+      "session_usd": 0,
+      "session_credits": 0
+    }
+  },
   "adapt": {
     "last_run": "",
     "catalog_version": "",

@@ -1,0 +1,9 @@
+{
+  "name": "reins",
+  "version": "1.0.0",
+  "description": "Shows above the prompt what waits for you in reins, and opens it in the dashboard. It answers nothing.",
+  "author": { "name": "reins" },
+  "license": "MIT",
+  "engines": { "claude-code": ">=2.1.331" },
+  "types": "./state.d.ts"
+}

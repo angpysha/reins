@@ -117,7 +117,7 @@ let private strings (n: JsonNode) : string list =
 let packEvidence (catalog: string) (root: string) : PackEvidence list =
     let files = projectFiles root
     let briefPath = Path.Combine(root, "PROJECT.md")
-    let brief = if File.Exists briefPath then File.ReadAllText briefPath else ""
+    let brief = if File.Exists briefPath && not (PathSafety.isSpecialFile briefPath) then File.ReadAllText briefPath else ""
     [ for name in Recommend.availablePacks catalog do
           match Settings.tryParseObject (Path.Combine(catalog, "packs", name, "pack.json")) with
           | None -> ()

@@ -1,0 +1,201 @@
+== fix/card.json
+{
+  "kind": "agent",
+  "key": "fix",
+  "step_id": "fix",
+  "run_id": "r1",
+  "session": "s1",
+  "workflow_id": "wf",
+  "workspace_id": "<id>",
+  "role": "implement",
+  "command": null,
+  "item": null,
+  "inside_fan_out": false,
+  "task_id": null,
+  "work_kind_note": "work_kind unknown: the task is treated as not `fix` (name it in the plan item as work_kind: fix | feature | refactor | docs)",
+  "inputs": [],
+  "outputs": [],
+  "modules": [],
+  "skills": [
+    ".agents/agents/developer/skills/code-search/SKILL.md",
+    ".agents/agents/developer/skills/dotnet-format/SKILL.md",
+    ".agents/agents/developer/skills/swift-package/SKILL.md"
+  ],
+  "module_index": ".agents/agents/developer/modules/INDEX.md",
+  "retry_cap": 2,
+  "tier": "simple",
+  "agent": "developer",
+  "agent_layer": "core",
+  "agent_path": ".agents/agents/developer.md",
+  "brief_path": "_code_agent/s1/runs/fix/brief.md",
+  "handoff_path": "_code_agent/s1/runs/fix/handoff.json",
+  "host": "copilot",
+  "isolation": "headless-session",
+  "dispatch": {
+    "host": "copilot",
+    "isolation": "headless-session",
+    "status": "unverified",
+    "prompt": "Read and follow the brief at _code_agent/s1/runs/fix/brief.md. Write the handoff exactly where it says. [reins:<mark>]",
+    "argv": [
+      "copilot",
+      "-p",
+      "Read and follow the brief at _code_agent/s1/runs/fix/brief.md. Write the handoff exactly where it says. [reins:<mark>]",
+      "-C",
+      "<ws>",
+      "--session-id",
+      "<chat>"
+    ],
+    "cwd": "<ws>"
+  },
+  "map_slice": "_code_agent/s1/runs/fix/map-slice.md"
+}
+
+== fix/brief.md
+# Step fix — role implement (run r1, session s1, attempt 1/2)
+You are running in isolation. You have no access to the orchestrator conversation.
+- Workspace: <id> (refused when run in another workspace)
+- Role definition: .agents/agents/developer.md
+- Command to run: none; do the work of your role as the role definition says
+- Work kind: work_kind unknown: the task is treated as not `fix` (name it in the plan item as work_kind: fix | feature | refactor | docs)
+- Inputs (read as needed): none
+- Required modules: none. Module index: .agents/agents/developer/modules/INDEX.md
+- Output contract: none declared; artifacts must exist on disk
+- Write the handoff to: _code_agent/s1/runs/fix/handoff.json (schema below; ≤ 8 KB; summary ≤ 800 chars)
+- Do not edit state.json, events.jsonl, run.json or card.json.
+- If this brief looks meant for another project or chat, stop and say so in the handoff instead of acting.
+
+- Memory: no in-scope entries (reins recall <query>).
+- Map slice (approximate; fallback: word search, no callers; map commit none): _code_agent/s1/runs/fix/map-slice.md; orientation for callers and dependents, not evidence; confirm with a live query before changing a public signature (FR-061).
+Handoff schema: {"result": "done" | "failed" | "blocked", "summary": "≤ 800 chars", "artifacts": ["repo-relative path"], "modules_loaded": ["module name"], "task_id": "the card task_id, when it has one", "outputs": {}, "memory": [optional: {"type", "body" (1-2 sentences), "scope", "scope_ref"}]}. Never write "accepted".
+
+== test/card.json
+{
+  "kind": "agent",
+  "key": "test",
+  "step_id": "test",
+  "run_id": "r1",
+  "session": "s1",
+  "workflow_id": "wf",
+  "workspace_id": "<id>",
+  "role": "test",
+  "command": null,
+  "item": null,
+  "inside_fan_out": false,
+  "task_id": null,
+  "inputs": [],
+  "outputs": [],
+  "modules": [],
+  "skills": [
+    ".agents/agents/developer/skills/code-search/SKILL.md",
+    ".agents/agents/developer/skills/dotnet-format/SKILL.md",
+    ".agents/agents/developer/skills/swift-package/SKILL.md"
+  ],
+  "module_index": ".agents/agents/developer/modules/INDEX.md",
+  "retry_cap": 2,
+  "tier": "simple",
+  "agent": "developer",
+  "agent_layer": "core",
+  "agent_path": ".agents/agents/developer.md",
+  "brief_path": "_code_agent/s1/runs/test/brief.md",
+  "handoff_path": "_code_agent/s1/runs/test/handoff.json",
+  "host": "copilot",
+  "isolation": "headless-session",
+  "dispatch": {
+    "host": "copilot",
+    "isolation": "headless-session",
+    "status": "unverified",
+    "prompt": "Read and follow the brief at _code_agent/s1/runs/test/brief.md. Write the handoff exactly where it says. [reins:<mark>]",
+    "argv": [
+      "copilot",
+      "-p",
+      "Read and follow the brief at _code_agent/s1/runs/test/brief.md. Write the handoff exactly where it says. [reins:<mark>]",
+      "-C",
+      "<ws>",
+      "--session-id",
+      "<chat>"
+    ],
+    "cwd": "<ws>"
+  }
+}
+
+== test/brief.md
+# Step test — role test (run r1, session s1, attempt 1/2)
+You are running in isolation. You have no access to the orchestrator conversation.
+- Workspace: <id> (refused when run in another workspace)
+- Role definition: .agents/agents/developer.md
+- Command to run: none; do the work of your role as the role definition says
+- Inputs (read as needed): none
+- Required modules: none. Module index: .agents/agents/developer/modules/INDEX.md
+- Output contract: none declared; artifacts must exist on disk
+- Write the handoff to: _code_agent/s1/runs/test/handoff.json (schema below; ≤ 8 KB; summary ≤ 800 chars)
+- Do not edit state.json, events.jsonl, run.json or card.json.
+- If this brief looks meant for another project or chat, stop and say so in the handoff instead of acting.
+
+- Memory: no in-scope entries (reins recall <query>).
+Handoff schema: {"result": "done" | "failed" | "blocked", "summary": "≤ 800 chars", "artifacts": ["repo-relative path"], "modules_loaded": ["module name"], "task_id": "the card task_id, when it has one", "outputs": {}, "memory": [optional: {"type", "body" (1-2 sentences), "scope", "scope_ref"}]}. Never write "accepted".
+
+== closeout/card.json
+{
+  "kind": "agent",
+  "key": "closeout",
+  "step_id": "closeout",
+  "run_id": "r1",
+  "session": "s1",
+  "workflow_id": "wf",
+  "workspace_id": "<id>",
+  "role": "infra",
+  "command": null,
+  "item": null,
+  "inside_fan_out": false,
+  "task_id": null,
+  "inputs": [],
+  "outputs": [],
+  "modules": [],
+  "skills": [
+    ".agents/agents/developer/skills/code-search/SKILL.md",
+    ".agents/agents/developer/skills/dotnet-format/SKILL.md",
+    ".agents/agents/developer/skills/swift-package/SKILL.md"
+  ],
+  "module_index": ".agents/agents/developer/modules/INDEX.md",
+  "retry_cap": 2,
+  "tier": "simple",
+  "agent": "developer",
+  "agent_layer": "core",
+  "agent_path": ".agents/agents/developer.md",
+  "brief_path": "_code_agent/s1/runs/closeout/brief.md",
+  "handoff_path": "_code_agent/s1/runs/closeout/handoff.json",
+  "host": "copilot",
+  "isolation": "headless-session",
+  "dispatch": {
+    "host": "copilot",
+    "isolation": "headless-session",
+    "status": "unverified",
+    "prompt": "Read and follow the brief at _code_agent/s1/runs/closeout/brief.md. Write the handoff exactly where it says. [reins:<mark>]",
+    "argv": [
+      "copilot",
+      "-p",
+      "Read and follow the brief at _code_agent/s1/runs/closeout/brief.md. Write the handoff exactly where it says. [reins:<mark>]",
+      "-C",
+      "<ws>",
+      "--session-id",
+      "<chat>"
+    ],
+    "cwd": "<ws>"
+  }
+}
+
+== closeout/brief.md
+# Step closeout — role infra (run r1, session s1, attempt 1/2)
+You are running in isolation. You have no access to the orchestrator conversation.
+- Workspace: <id> (refused when run in another workspace)
+- Role definition: .agents/agents/developer.md
+- Command to run: none; do the work of your role as the role definition says
+- Inputs (read as needed): none
+- Required modules: none. Module index: .agents/agents/developer/modules/INDEX.md
+- Output contract: none declared; artifacts must exist on disk
+- Write the handoff to: _code_agent/s1/runs/closeout/handoff.json (schema below; ≤ 8 KB; summary ≤ 800 chars)
+- Do not edit state.json, events.jsonl, run.json or card.json.
+- If this brief looks meant for another project or chat, stop and say so in the handoff instead of acting.
+
+- Memory: no in-scope entries (reins recall <query>).
+Handoff schema: {"result": "done" | "failed" | "blocked", "summary": "≤ 800 chars", "artifacts": ["repo-relative path"], "modules_loaded": ["module name"], "task_id": "the card task_id, when it has one", "outputs": {}, "memory": [optional: {"type", "body" (1-2 sentences), "scope", "scope_ref"}]}. Never write "accepted".

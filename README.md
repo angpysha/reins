@@ -9,8 +9,8 @@ It is stack-agnostic: project specifics live in a single `pipeline.manifest.json
 stack behaviour is layered in via **packs** (dotnet, flutter, node, ios-native, postgres-ef, helm-k8s, …).
 
 **Spec-Driven by default:** the pipeline runs on **[GitHub Spec Kit](https://github.github.com/spec-kit/)**.
-Every phase drives the matching `/speckit.*` command and the `spec.md` → `plan.md` →
-`tasks.md` artifacts are the canonical source of truth. See [core/skills/spec-kit](core/skills/spec-kit/SKILL.md).
+Every phase drives the matching `/speckit.*` command. `spec.md` and `plan.md` are the source of truth; the task
+list is `br` with tracker `beads` (the default; `tasks.md` is rendered from it) and `tasks.md` otherwise. See [core/skills/spec-kit](core/skills/spec-kit/SKILL.md).
 
 > Extracted and generalized from the DartPubRepo SDLC pipeline.
 
@@ -58,7 +58,7 @@ pre-commit hook; see [docs/install.md](docs/install.md#maintainers-after-cloning
 # From ai-dev-pipeline repo root
 pwsh ./scripts/build.ps1              # build + pack → ./artifacts/Reins.*.nupkg
 pwsh ./scripts/install-local.ps1      # uninstall old global tool, install from ./artifacts
-reins version                  # expect catalog VERSION (e.g. 0.11.1)
+reins version                  # expect catalog VERSION, then the package (e.g. 0.11.1 (package 0.11.1-local))
 ```
 
 Or combined:
@@ -126,7 +126,7 @@ After pulling a new `ai-dev-pipeline` (or bumping `VERSION` / fsproj):
 ```powershell
 cd /path/to/ai-dev-pipeline
 pwsh ./scripts/install-local.ps1   # rebuilds, packs, reinstalls global reins
-reins version               # should match VERSION (e.g. 0.11.1)
+reins version               # the first number should match VERSION (e.g. 0.11.1)
 ```
 
 ### Switching from Agentic.Tool
@@ -192,10 +192,12 @@ reins recommend --list
 reins recommend --packs dotnet-minimal,postgres-ef --features dotnet-minimal:native-aot --hosts cursor,claude --confidence high
 reins update
 
-# health check, re-link IDE folders, multi-repo hub
+# health check, re-link IDE folders
 reins verify
 reins sync --host claude
-reins dashboard --smoke
+
+# all workspaces on one page: what waits for you, repos, sessions; answer with a passkey
+reins dashboard --serve
 
 # Spec Kit packages, session resume
 reins speckit-packages install --id spec-branch
@@ -247,7 +249,7 @@ Run SDLC for: your feature
 | 3 | PO / value check *(optional)* | coordinator + human | — |
 | 4 | Requirements | ba-analyst | `/speckit.specify` |
 | 5 | Design (SDD/TDD/ADR + mermaid) | architect | `/speckit.plan` + `/speckit.checklist` |
-| 6 | Planning (tasks, plan, infra) | team-lead (+ devops) | `/speckit.tasks` → `/speckit.analyze` → `/speckit.taskstoissues` |
+| 6 | Planning (tasks, plan, infra) | team-lead (+ devops) | `/speckit.tasks` → `/speckit.analyze` |
 | 7 | Implementation (steps 7.1–7.9) | developer | `/speckit.implement` |
 | 8 | Testing (adversarial + report) | tester | `/speckit.analyze`, `/speckit.converge` |
 | 8.5 | Security review *(conditional)* | security-reviewer | — |
@@ -327,7 +329,7 @@ Where files live: your source is `.agents/custom/skills/<skill>/` and the bindin
 
 ## Key ideas
 
-- **Spec-Driven (Spec Kit):** every phase drives a `/speckit.*` command; `spec.md`/`plan.md`/`tasks.md` are canonical, SDLC docs supplement them.
+- **Spec-Driven (Spec Kit):** every phase drives a `/speckit.*` command; `spec.md`/`plan.md` and the task list (`br`, or `tasks.md` without beads) are canonical, SDLC docs supplement them.
 - **Hub-and-spoke:** specialist agents talk only to the coordinator → small, scoped context.
 - **Manifest-driven:** no hardcoded stack — `pipeline.manifest.json` holds build/test/gate/PR/tracker.
 - **Packs:** stack behaviour as overlays you can mix (e.g. dotnet + postgres-ef + helm-k8s).

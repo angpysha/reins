@@ -12,6 +12,10 @@ open System.Text.RegularExpressions
 /// Hard bound on the handoff file (FR-013 / contract: 8 KB).
 let maxHandoffBytes = 8192
 let maxSummaryChars = 800
+/// `outputs.marks` of one card (spec 022 FR-029). An agent that marks everything makes the marks worthless.
+let maxMarks = 5
+/// What a mark of an agent can say about a file.
+let markKinds = [ "destructive"; "access"; "money"; "business logic"; "migration"; "structure" ]
 
 /// Names an agent may not use inside `outputs` (data-model.md "Handoff").
 let reservedOutputNames =
@@ -124,21 +128,39 @@ let declaredMatch (entry: string) (path: string) : bool =
 /// Protected project areas (lower case, forward slashes; a trailing `/` is a folder). `_code_agent/` is tool state:
 /// the step's own run folder is where its handoff goes, but no declared file may name anything in it.
 let protectedAreas =
-    [ ".git/"; ".specify/"; "_code_agent/"; ".agents/"; ".claude/"; ".cursor/"; ".windsurf/"; ".github/hooks/"; ".github/skills/"; ".gemini/"
+    [ ".git/"; ".specify/"; "_code_agent/"; ".agents/"; ".claude/"; ".cursor/"; ".windsurf/"; ".github/copilot/"; ".github/hooks/"; ".github/skills/"; ".github/extensions/"; ".gemini/"
       ".opencode/"; "pipeline.manifest.json"; ".mcp.json"; ".gitleaks.toml"; ".gitleaksignore" ]
 
-/// The protected area a path lies in, else None (compared as `pathKey`).
+/// The protected area a path lies in, else None (compared as `pathKey`). A `.git` folder is protected at any depth (spec
+/// 021: the git internals of a nested repository).
 let protectedAreaOf (path: string) : string option =
     let p = pathKey path
     protectedAreas
     |> List.tryFind (fun a ->
         if a.EndsWith("/") then p = a.TrimEnd('/') || p.StartsWith(a, StringComparison.Ordinal) else p = a || p.StartsWith(a + "/", StringComparison.Ordinal))
+    |> Option.orElseWith (fun () -> if p.Split('/') |> Array.contains ".git" then Some ".git/" else None)
+
+/// Host and tool files that change in normal use while a card is out; never protected (U5) and never a change of the step,
+/// in the workspace and in each repo of it. The tool status files among them are therefore writable by an agent
+/// (core/enforcement.yml says so).
+let volatileEntries =
+    [ ".claude/settings.local.json"; ".claude/projects/"; ".claude/todos/"; ".claude/shell-snapshots/"; ".claude/worktrees/"
+      ".claude/statsig/"; ".agents/tools.status.json"; ".agents/.backup/"; ".agents/workspace.notice.json"
+      ".agents/workspace.confirmed.json"; ".agents/vendored.status.json" ]
+
+/// `path` (relative to a repository) is one of `volatileEntries`, or was to become one.
+let isVolatile (path: string) : bool =
+    let p = pathKey (PathSafety.becomes path |> Option.defaultValue path)
+    volatileEntries
+    |> List.exists (fun e -> if e.EndsWith '/' then p.StartsWith(e, StringComparison.Ordinal) || p = e.TrimEnd '/' else p = e)
 
 let private hasWildcardChar (s: string) = s.Contains('*') || s.Contains('?') || s.Contains('[')
 
 /// Q10: why a declared file entry (a `parallel_tasks[].files` item or a card's declared file) is refused beyond
 /// `fileEntryProblem`: a glob with no literal folder before its first wildcard (`*`, `**`, `**/*`, `*.md`), or an entry
-/// whose literal part lies in (or contains) a protected area.
+/// whose literal part lies in (or contains) a protected area, or one that names a `.git` folder below a wildcard. (A
+/// wildcard that might reach a `.git` folder is not refused for it: git never lists one as changed, and the fingerprint of
+/// the protected areas judges it.)
 let declaredAreaProblem (entry: string) : string option =
     let n = pathKey entry
     let segs = n.TrimEnd('/').Split('/')
@@ -148,6 +170,7 @@ let declaredAreaProblem (entry: string) : string option =
         let lit = String.Join("/", literal)
         match protectedAreaOf lit with
         | Some a -> Some("protected:" + a)
+        | None when segs |> Array.contains ".git" -> Some "protected:.git/"
         | None ->
             // A glob whose literal folder holds a protected area (`.github/**` holds `.github/hooks/`).
             if literal.Length < segs.Length then
@@ -514,7 +537,7 @@ let checkWithPrior
 
     let parsed : JsonObject option =
         try
-            match JsonNode.Parse(raw) with
+            match JsonNode.Parse(raw, documentOptions = Json.JsonDocumentOptions(AllowDuplicateProperties = false)) with
             | :? JsonObject as o -> Some o
             | _ -> None
         with _ ->
@@ -621,6 +644,22 @@ let checkWithPrior
                     | :? JsonValue as v when (match v.TryGetValue<string>() with | true, s -> s.Trim() <> "" | _ -> false) -> ()
                     | _ -> reasons.Add(sprintf "invalid_output: must_verify[%d] is not a non-empty string" i)
             | _ -> reasons.Add "invalid_output: must_verify is not an array"
+            // Spec 022 FR-029: files of this change that the human must approve one by one.
+            match out["marks"] with
+            | null -> ()
+            | :? JsonArray as a ->
+                if a.Count > maxMarks then reasons.Add(sprintf "invalid_output: marks has %d entries; %d are the limit, so mark only what the human must not miss" a.Count maxMarks)
+                let own = changed |> List.map pathKey |> Set.ofList
+                for (i, n) in a |> Seq.truncate maxMarks |> Seq.indexed do
+                    match n with
+                    | :? JsonObject as m ->
+                        match nonBlankString m["file"], nonBlankString m["kind"], nonBlankString m["why"] with
+                        | Some file, Some kind, Some _ ->
+                            if not (List.contains kind markKinds) then reasons.Add(sprintf "invalid_output: marks[%d].kind is '%s' and none of %s" i (oneLine kind) (String.Join(", ", markKinds)))
+                            if not (own.Contains(pathKey file)) then reasons.Add(sprintf "invalid_output: marks[%d].file %s is no file this card changed" i (oneLine file))
+                        | _ -> reasons.Add(sprintf "invalid_output: marks[%d] needs file, kind and why" i)
+                    | _ -> reasons.Add(sprintf "invalid_output: marks[%d] is not an object" i)
+            | _ -> reasons.Add "invalid_output: marks is not an array"
         | None -> ()
 
     let filesCheck, outside = outOfSetFiles card.DeclaredFiles changed

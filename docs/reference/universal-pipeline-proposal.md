@@ -16,7 +16,7 @@ PR/issue tooling). The same split lets you reuse the pipeline on other repos wit
 | Layer | Contents | Project-agnostic? |
 |-------|----------|-------------------|
 | **Phases** | 1 Intake → 2 Grilling → 3 PO → 4 REQ → 5 Design → 6 Plan → 7 Impl → 8 Test → 8.5 Security → 9 Review → 10 Closeout | Yes |
-| **Spec-Driven (Spec Kit)** | `/speckit.*` per phase; `spec.md`/`plan.md`/`tasks.md` canonical | Yes |
+| **Spec-Driven (Spec Kit)** | `/speckit.*` per phase; `spec.md`/`plan.md` canonical, task list in `br` or `tasks.md` by tracker | Yes |
 | **Lanes** | full / fast / short / micro / spike + token-saving warning | Yes |
 | **Coordinator** | Hub-and-spoke, context scoping, checkpoint writes, gate authority | Yes |
 | **Checkpoints** | `_code_agent/{session}/` — `state.json`, `checkpoints.jsonl`, `artifacts.json` | Yes |

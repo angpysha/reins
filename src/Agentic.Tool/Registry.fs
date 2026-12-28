@@ -21,9 +21,19 @@ type WorkspaceRegistry =
 let private jsonOpts =
     JsonSerializerOptions(WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase)
 
+/// Tests only: a per-flow state directory (AsyncLocal, so parallel tests never see each other's or the real one).
+let private stateOverride = Threading.AsyncLocal<string option>()
+
+let withStateDirectory (dir: string) (f: unit -> 'a) : 'a =
+    let before = stateOverride.Value
+    stateOverride.Value <- Some dir
+    try f () finally stateOverride.Value <- before
+
 let registryDirectory () =
     let fromEnv = Environment.GetEnvironmentVariable("AGENTIC_PIPELINE_HOME")
-    if not (String.IsNullOrWhiteSpace(fromEnv)) then
+    if stateOverride.Value.IsSome then
+        stateOverride.Value.Value
+    elif not (String.IsNullOrWhiteSpace(fromEnv)) then
         fromEnv.Trim()
     else
         let xdg = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME")
@@ -42,19 +52,11 @@ let registryPath () = Path.Combine(registryDirectory (), "workspace-registry.jso
 // safety", exception); every write below stays inside it and refuses a link on any segment under `runs/`.
 // ---------------------------------------------------------------------------
 
-/// Tests only: a per-flow state directory (AsyncLocal, so parallel tests never see each other's or the real one).
-let private stateOverride = Threading.AsyncLocal<string option>()
-
-let withStateDirectory (dir: string) (f: unit -> 'a) : 'a =
-    let before = stateOverride.Value
-    stateOverride.Value <- Some dir
-    try f () finally stateOverride.Value <- before
-
 /// Root of the per-user run state.
-let userRunsDirectory () =
-    match stateOverride.Value with
-    | Some d -> Path.Combine(d, "runs")
-    | None -> Path.Combine(registryDirectory (), "runs")
+let userRunsDirectory () = Path.Combine(registryDirectory (), "runs")
+
+/// The folder of the plugin for Claude Code (spec 022 step 5a-3, `ChatPlugin`). It is written as the run state is.
+let claudePluginDirectory () = Path.Combine(registryDirectory (), "claude-plugin")
 
 let private isLinkEntry (p: string) =
     try
@@ -62,14 +64,13 @@ let private isLinkEntry (p: string) =
         info.Exists && (not (isNull info.LinkTarget) || info.Attributes.HasFlag FileAttributes.ReparsePoint)
     with _ -> false
 
-/// Why a path under the per-user run state may not be written (a link on a segment, or not under `runs/`), else None.
-let userStateProblem (path: string) : string option =
-    let root = Path.GetFullPath(userRunsDirectory ()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+let private problemBelow (what: string) (roots: string list) (path: string) : string option =
+    let roots = roots |> List.map (fun r -> Path.GetFullPath(r).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
     let full = Path.GetFullPath(path)
     let cmp = if OperatingSystem.IsLinux() then StringComparison.Ordinal else StringComparison.OrdinalIgnoreCase
-    if not (full.StartsWith(root + string Path.DirectorySeparatorChar, cmp)) then
-        Some $"{full} is not under the per-user run state {root}"
-    else
+    match roots |> List.tryFind (fun root -> full.StartsWith(root + string Path.DirectorySeparatorChar, cmp)) with
+    | None -> Some $"{full} is not under {what} {roots.Head}"
+    | Some root ->
         let rest = full.Substring(root.Length + 1).Split([| Path.DirectorySeparatorChar; Path.AltDirectorySeparatorChar |], StringSplitOptions.RemoveEmptyEntries)
         let mutable cur = root
         let mutable problem = if isLinkEntry root then Some $"{root} is a link" else None
@@ -78,41 +79,69 @@ let userStateProblem (path: string) : string option =
             if problem.IsNone && isLinkEntry cur then problem <- Some $"{cur} is a link"
         problem
 
-/// Write one per-user run state file (temp file + move, so a crash never leaves half a file).
-let writeUserState (path: string) (text: string) : Result<unit, string> =
-    match userStateProblem path with
-    | Some p -> Error $"refused to write the per-user run state: {p}; nothing was written"
+let private state = "the per-user run state"
+
+/// Why a path under the per-user run state may not be written (a link on a segment, or not under `runs/` or the folder of the plugin), else None.
+let userStateProblem (path: string) : string option = problemBelow state [ userRunsDirectory (); claudePluginDirectory () ] path
+
+let private writeChecked (what: string) (problem: string -> string option) (path: string) (text: string) : Result<unit, string> =
+    match problem path with
+    | Some p -> Error $"refused to write {what}: {p}; nothing was written"
     | None ->
         try
             match Path.GetDirectoryName(path) with
             | null -> ()
             | dir -> Directory.CreateDirectory(dir) |> ignore
-            match userStateProblem path with
-            | Some p -> Error $"refused to write the per-user run state: {p}; nothing was written"
+            match problem path with
+            | Some p -> Error $"refused to write {what}: {p}; nothing was written"
             | None ->
                 let tmp = path + ".tmp"
                 File.WriteAllText(tmp, text)
                 File.Move(tmp, path, true)
                 Ok()
         with ex ->
-            Error $"could not write the per-user run state {path}: {ex.Message}"
+            Error $"could not write {what} {path}: {ex.Message}"
 
-/// Delete one per-user run state file (a probe-cache entry whose check failed). Refused on a link segment, like a write.
-let deleteUserState (path: string) : Result<unit, string> =
-    match userStateProblem path with
-    | Some p -> Error $"refused to delete from the per-user run state: {p}; nothing was deleted"
+/// Write one per-user run state file (temp file + move, so a crash never leaves half a file).
+let writeUserState (path: string) (text: string) : Result<unit, string> = writeChecked state userStateProblem path text
+
+let private deleteChecked (what: string) (problem: string -> string option) (path: string) : Result<unit, string> =
+    match problem path with
+    | Some p -> Error $"refused to delete from {what}: {p}; nothing was deleted"
     | None ->
         try
             if File.Exists path then File.Delete path
             Ok()
         with ex ->
-            Error $"could not delete the per-user run state file {path}: {ex.Message}"
+            Error $"could not delete the file {path} of {what}: {ex.Message}"
+
+/// Delete one per-user run state file (a probe-cache entry whose check failed). Refused on a link segment, like a write.
+let deleteUserState (path: string) : Result<unit, string> = deleteChecked state userStateProblem path
+
+// The same for a folder of code for the chats (`ChatPlugin`), which for Copilot lies in the settings folder of Copilot. A link to that
+// folder itself or in it is refused; how the folders above it are linked is the matter of the human.
+
+let private code = "the folder"
+let codeProblem (folder: string) (path: string) : string option = problemBelow code [ folder ] path
+let writeCode (folder: string) (path: string) (text: string) : Result<unit, string> = writeChecked code (codeProblem folder) path text
+let deleteCode (folder: string) (path: string) : Result<unit, string> = deleteChecked code (codeProblem folder) path
+
+/// Open a file to read it, also one another program holds open for writing (a log, a database). Never a pipe,
+/// which would wait for somebody to write.
+let openShared (path: string) : Stream =
+    if PathSafety.isSpecialFile path then raise (IOException $"{path} is no regular file")
+    new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite ||| FileShare.Delete)
+
+/// The text of a file that somebody else may be writing or replacing.
+let readShared (path: string) : string =
+    use reader = new StreamReader(openShared path)
+    reader.ReadToEnd()
 
 /// Secret scan (spec 019): copy one project file into a scan staging folder under the per-user run state. The source
 /// must be a regular file (never a link: a link to a key outside the project is never copied); the destination is
 /// refused on a link segment, like any per-user state write.
 let stageUserFile (src: string) (dst: string) : Result<unit, string> =
-    if isLinkEntry src || not (File.Exists src) then Error $"{src} is not a regular file"
+    if isLinkEntry src || not (File.Exists src) || PathSafety.isSpecialFile src then Error $"{src} is not a regular file"
     else
         match userStateProblem dst with
         | Some p -> Error $"refused to stage into the per-user run state: {p}"
@@ -124,7 +153,9 @@ let stageUserFile (src: string) (dst: string) : Result<unit, string> =
                 match userStateProblem dst with
                 | Some p -> Error $"refused to stage into the per-user run state: {p}"
                 | None ->
-                    File.Copy(src, dst, true)
+                    use from = openShared src
+                    use into = File.Create dst
+                    from.CopyTo into
                     Ok()
             with ex ->
                 Error $"could not stage {src}: {ex.Message}"
@@ -161,7 +192,34 @@ let appendUserState (path: string) (line: string) : Result<unit, string> =
         with ex ->
             Error $"could not write the per-user run state {path}: {ex.Message}"
 
-let private normalizePath (path: string) =
+/// Run `f` while this process holds the file `path` of the per-user run state open for itself alone. The system frees it
+/// when the process ends, so a crash leaves nothing to clean up; the empty file stays. Waits up to `waitMs`. Ok None:
+/// another process has it.
+let withUserStateLock (path: string) (waitMs: int) (f: unit -> 'a) : Result<'a option, string> =
+    match userStateProblem path with
+    | Some p -> Error $"refused to lock in the per-user run state: {p}"
+    | None ->
+        let clock = Diagnostics.Stopwatch.StartNew()
+        let rec take () : Result<FileStream option, string> =
+            try
+                Path.GetDirectoryName path |> Option.ofObj |> Option.iter (fun dir -> Directory.CreateDirectory dir |> ignore)
+                Ok(Some(new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)))
+            with
+            | :? UnauthorizedAccessException as ex -> Error $"could not lock {path}: {ex.Message}"
+            | :? IOException when clock.ElapsedMilliseconds < int64 waitMs ->
+                Threading.Thread.Sleep 50
+                take ()
+            | :? IOException -> Ok None
+            | ex -> Error $"could not lock {path}: {ex.Message}"
+        match take () with
+        | Error e -> Error e
+        | Ok None -> Ok None
+        | Ok(Some held) ->
+            use _ = held
+            Ok(Some(f ()))
+
+/// The path as the registry keeps it: absolute, no trailing separator.
+let normalizePath (path: string) =
     try
         Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
     with _ ->
@@ -174,10 +232,11 @@ let emptyRegistry () : WorkspaceRegistry =
       UpdatedAt = nowIso ()
       Workspaces = [] }
 
-let load () : WorkspaceRegistry =
+/// The registry as stored (`RegisteredAt` is empty when the entry has none), or why the file cannot be read.
+let tryLoad () : Result<WorkspaceRegistry, string> =
     let path = registryPath ()
     if not (File.Exists(path)) then
-        emptyRegistry ()
+        Ok(emptyRegistry ())
     else
         try
             let root = JsonNode.Parse(File.ReadAllText(path)).AsObject()
@@ -205,7 +264,7 @@ let load () : WorkspaceRegistry =
                             if o.ContainsKey("registered_at") && o["registered_at"] <> null then
                                 o["registered_at"].ToString()
                             else
-                                nowIso ()
+                                ""
                         let source =
                             if o.ContainsKey("source") && o["source"] <> null then
                                 o["source"].ToString()
@@ -226,9 +285,17 @@ let load () : WorkspaceRegistry =
                               Source = source
                               Hints = { Name = name } }
                         )
-            { Version = version; UpdatedAt = updated; Workspaces = entries |> Seq.toList }
-        with _ ->
-            emptyRegistry ()
+            Ok { Version = version; UpdatedAt = updated; Workspaces = entries |> Seq.toList }
+        with ex ->
+            Error ex.Message
+
+let private stamped (reg: WorkspaceRegistry) : WorkspaceRegistry =
+    { reg with Workspaces = reg.Workspaces |> List.map (fun w -> if w.RegisteredAt = "" then { w with RegisteredAt = nowIso () } else w) }
+
+let load () : WorkspaceRegistry =
+    match tryLoad () with
+    | Ok reg -> stamped reg
+    | Error _ -> emptyRegistry ()
 
 let save (reg: WorkspaceRegistry) =
     let dir = registryDirectory ()
@@ -249,9 +316,10 @@ let save (reg: WorkspaceRegistry) =
         o["hints"] <- hints
         arr.Add(o)
     root["workspaces"] <- arr
-    File.WriteAllText(registryPath (), root.ToJsonString(jsonOpts))
+    PathSafety.replaceText (registryPath ()) (root.ToJsonString(jsonOpts))
 
-/// Idempotent register: same path updates hints/source; no duplicate rows.
+/// Idempotent register: same path updates hints/source; no duplicate rows. Raises when the list is there and cannot be read: with
+/// only this workspace in it, the others would be gone.
 let register (path: string) (source: string) (hintName: string option) =
     let full = normalizePath path
     let name =
@@ -262,7 +330,10 @@ let register (path: string) (source: string) (hintName: string option) =
                 Some(DirectoryInfo(full).Name)
             with _ ->
                 None
-    let reg = load ()
+    let reg =
+        match tryLoad () with
+        | Ok reg -> stamped reg
+        | Error why -> raise (InvalidDataException $"{registryPath ()} cannot be read ({why}); nothing was written. Correct the file, or move it away to begin a new list")
     let updated =
         match reg.Workspaces |> List.tryFindIndex (fun w -> String.Equals(w.Path, full, StringComparison.OrdinalIgnoreCase)) with
         | Some i ->

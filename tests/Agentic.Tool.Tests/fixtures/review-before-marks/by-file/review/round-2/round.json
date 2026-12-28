@@ -1,0 +1,14 @@
+{
+  "review_id": "rev-97f48396",
+  "round": 2,
+  "base": "d3a88e2302ecdadc38ff8e8e0e4e516085ab58c2",
+  "head": "e3be50240bef623bc53038f6e929a281d3e7743a",
+  "task": null,
+  "feature": null,
+  "minor_cap": 10,
+  "package": "_code_agent/s1/review/round-2/package.md",
+  "findings": [],
+  "triage": null,
+  "threads": [],
+  "verdict": null
+}

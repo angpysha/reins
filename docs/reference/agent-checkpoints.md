@@ -58,7 +58,7 @@ _code_agent/
 
 | Location | When | Contents |
 |----------|------|----------|
-| `specs/NNN-slug/` | Per feature branch (Spec Kit) | **Canonical** `spec.md`, `plan.md`, `tasks.md` |
+| `specs/NNN-slug/` | Per feature branch (Spec Kit) | **Canonical** `spec.md`, `plan.md`; `tasks.md` (rendered from `br` with tracker `beads`) |
 | `.specify/memory/constitution.md` | Long-lived (adapt) | Project principles (from `PROJECT.md`) |
 | `_code_agent/{session}/artifacts/sdlc/` | Phases 1–8 (working) | REQ/SDD/TDD supplements, API contracts, TEST, ADR, closeout drafts |
 | `docs/sdlc/` | After Phase 9 approval | **Final** published docs only (`publish-sdlc.ps1`) |

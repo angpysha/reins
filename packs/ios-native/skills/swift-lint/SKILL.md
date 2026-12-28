@@ -37,6 +37,9 @@ pwsh $Lint -Mode check         # swift-format --lint (diff-only) + SwiftLint str
 pwsh $Lint -Mode lint -Paths Sources Tests
 ```
 
+In a workspace that lists several repos the script needs the one to work on: `-Folder <folder of the repo>` (or the
+variable `REINS_REPO_FOLDER`); it does not guess.
+
 ## Tooling install (one-time, self-hosted Mac / dev)
 
 ```bash

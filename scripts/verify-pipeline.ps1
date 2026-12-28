@@ -423,7 +423,7 @@ if (Test-Path 'pipeline.manifest.json') {
         }
     }
     elseif ($status -eq 'ready') {
-        Write-Warn 'cannot read catalog VERSION — run reins apply to refresh skills/agents/rules'
+        Write-Warn 'cannot read catalog VERSION — run reins update to refresh skills/agents/rules'
     }
 
     $specKitEnabled = Read-ManifestValue -Keys @('spec_kit', 'enabled')

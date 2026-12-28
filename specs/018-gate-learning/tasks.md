@@ -50,6 +50,7 @@ Entry: stage 2 measured agreement on real gates. No task is written until Q1, Q2
 
 - Human-only `gates automate <lane> <gate>` and `gates manual` (FR-012, FR-017), refused for an agent run and below the thresholds (SC-003) — waits on Q1
 - Thresholds as catalog data (FR-013) — waits on Q1
+- What does not count towards them: `unread`, a hurried approval that was not read since, one whose questions were skipped or not asked (022 FR-027, FR-034). Read from `Pace.read` by the id of the record, for a review gate from the lines of its rounds; a record without a line is not known and does not count
 - Auto pass rule and `auto` source records (FR-014, SC-004), attestation of an auto pass (Q9)
 - Never-auto list (FR-015) — waits on Q2
 - Audit sample and overrule back to `shadow` (FR-016, SC-005) — waits on Q3

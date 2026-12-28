@@ -15,7 +15,7 @@ Refresh **before SDLC work** when any of these is true:
 
 - `reins` was updated/reinstalled on this machine
 - `reins verify` warns **catalog stale**
-- `pipeline.manifest.json` → `catalog_version` ≠ `reins version`
+- `pipeline.manifest.json` → `catalog_version` ≠ the first number of `reins version`
 - A skill/agent/rule you need is missing or looks outdated
 
 ## Refresh workflow (mechanical)
@@ -42,5 +42,5 @@ additions: a new skill/agent under `.agents/` or a `## local overlay` section in
 
 ## Coordinator / adapt rule
 
-At session start, if `catalog_version` is behind `reins version`, **stop** and tell
+At session start, if `catalog_version` is behind the first number of `reins version`, **stop** and tell
 the human to run `reins update` before continuing SDLC work.

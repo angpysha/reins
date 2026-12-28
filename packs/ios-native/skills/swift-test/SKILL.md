@@ -74,6 +74,10 @@ pwsh $Tests -NoCoverage
 pwsh $Tests
 ```
 
+In a workspace that lists several repos the script needs the one to work on: `-Folder <folder of the repo>` (or the
+variable `REINS_REPO_FOLDER`); it does not guess. The output is then in `TestResults/<folder of the repo>/`
+of the folder the script is started in.
+
 Auto-detects the `.xcworkspace`/`.xcodeproj` and first scheme; override with
 `-Workspace` / `-Project` / `-Scheme`.
 

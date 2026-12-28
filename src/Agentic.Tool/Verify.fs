@@ -38,7 +38,7 @@ let literalLaneListSeverity = Fail
 
 /// Checks this verify implements; `verify:<id>` enforcement points must name one of them.
 let implementedChecks =
-    [ "V1"; "V2"; "V3"; "V4"; "V5"; "V6"; "V7"; "V8"; "V9"; "V10"; "V11"; "V12"; "V14"; "V15"; "V16"; "V17"; "V18"; "FR022"; "tier"; "tools"; "hosts"; "secrets"; "coverage" ]
+    [ "V1"; "V2"; "V3"; "V4"; "V5"; "V6"; "V7"; "V8"; "V9"; "V10"; "V11"; "V12"; "V14"; "V15"; "V16"; "V17"; "V18"; "FR022"; "tier"; "tools"; "hosts"; "secrets"; "coverage"; "repos"; "speckit-presets"; "plugin" ]
 
 let private finding check severity message =
     { Check = check; Severity = severity; Message = message }
@@ -54,6 +54,7 @@ let classify (error: string) : string =
     elif error.StartsWith("module:") then (if error.Contains("declared user_command") then "V16" else "V10")
     elif error.StartsWith("skill_class:") || error.StartsWith("skill_roles:") || error.StartsWith("skill_dup:") then "V16"
     elif error.StartsWith("tier:") || error.StartsWith("roles_yml:") then "tier"
+    elif error.StartsWith("run_in:") then "hosts"
     else "registry"
 
 let private manifestStrings (target: string) (key: string) : string list =
@@ -1021,8 +1022,40 @@ let attestFinding (laneHost: Result<HostAdapters.Adapter, string>) (promptHookIn
         [ finding "gates" Warn $"gate verdicts are not human-attested on host {a.Host}: the reins prompt-submit hook is not in .claude/settings.json (run reins apply); runs started now record gate answers unattested" ]
     | _ -> []
 
+/// Spec 023: problems of `orchestration.run_in` (`errors`, from the registry build), and the hooks that tell the state of a
+/// session, when a role runs in one; for Copilot the hooks at all, and the lists of what a role may do without asking.
+let sessionFindings (target: string) (manifest: Text.Json.Nodes.JsonObject option) (hosts: string list) (errors: string list) : Finding list =
+    [ for e in errors do finding "hosts" Fail e
+      if List.contains "claude" hosts || List.contains "copilot" hosts then
+          match Settings.hooksSwitchedOff hosts target with
+          | Some file -> finding "hosts" Warn $"disableAllHooks is true in {file}, so no hook of reins runs and nothing checks what an agent edits and runs"
+          | None -> ()
+          match Settings.otherHooks (if List.contains "copilot" hosts then "copilot" else "claude") target with
+          | [] -> ()
+          | files ->
+              let named = [ for file, events in files -> $"{file} ({csv events})" ]
+              if files |> List.exists (snd >> List.exists (fun e -> List.contains e Settings.answeringEvents)) then
+                  finding "hosts" Warn $"hooks that are not of reins stand in {csv named}; one on {csv Settings.answeringEvents} can allow what the host would ask about or deny, and the human knows whether it belongs there"
+              else finding "hosts" Pass $"hooks that are not of reins stand in {csv named}; none of them can answer for the human"
+      if HostAdapters.usesSessions manifest && List.contains "claude" hosts then
+          match Settings.sessionHooksMissing target with
+          | [] -> ()
+          | missing -> finding "hosts" Warn $"orchestration.run_in: the reins hooks for {csv missing} are not in .claude/settings.json, so what the session of a card does is not seen (fix: reins update)"
+      if List.contains "copilot" hosts then
+          if not (Settings.promptHookInstalled target) then
+              finding "hosts" Warn "the reins hooks are not in .claude/settings.json, which Copilot reads too, so nothing checks what Copilot does here (fix: reins update)"
+          if HostAdapters.usesSessions manifest then
+              match CopilotHost.rightsIn (HostAdapters.extraArgs manifest "copilot") with
+              | Some arg -> finding "hosts" Fail $"orchestration.hosts.copilot.extra_args holds {arg}, with which no card goes out in a session: what one may do without asking stands in allow_tools only"
+              | None -> ()
+          for p in CopilotHost.allowProblems target manifest Roles.vocabulary do finding "hosts" Fail p
+          for w in CopilotHost.wideRules manifest @ CopilotHost.linkedRules target manifest do finding "hosts" Warn w ]
+
 let attestFindings (target: string) (manifest: Text.Json.Nodes.JsonObject option) (hosts: string list) : Finding list =
     attestFinding (HostAdapters.chooseLaneHostFor manifest hosts) (Settings.promptHookInstalled target)
+    @ (if List.contains "claude" hosts && not (Settings.laterHookInstalled target) then
+           [ finding "gates" Warn $"the reins hook for {Settings.moreToolsMatcher} is not in .claude/settings.json, so an agent can schedule an answer into its own chat, and a command it runs with another tool than Bash is not checked (fix: reins update)" ]
+       else [])
 
 /// Spec 019 (pure): the `secrets` findings from the missing Claude Code hooks (host claude only) and the pre-commit
 /// status (severity "pass" | "warn" | "fail", message).
@@ -1037,10 +1070,11 @@ let secretFindingsOf (claudeHost: bool) (missingHooks: string list) (preCommit: 
 /// Spec 019 (F2): the accepted allowlist snapshot: none taken (WARN), the project's allowlist differs from it (WARN, not in
 /// effect), the accepted config replaces the default rules (WARN).
 let allowlistFindings (target: string) : Finding list =
-    match Secrets.readSnapshot target with
-    | None ->
+    match Secrets.readSnapshot target, Secrets.unnotedCopyText target with
+    | None, Some text -> [ finding "secrets" Warn $"secret allowlist: {text}" ]
+    | None, None ->
         [ finding "secrets" Warn "no accepted secret allowlist snapshot for this project: the checks use the default rules with no allowlist; run reins update (it takes the first snapshot) or reins secrets accept" ]
-    | Some s ->
+    | Some s, _ ->
         let state = Secrets.currentAllowlist target
         [ match Secrets.allowlistNoteOf target with
           | Some note -> yield finding "secrets" Warn $"secret allowlist: {note}"
@@ -1646,6 +1680,41 @@ let coverageFindings (project: string) (catalog: string) (available: string -> b
         let covered = rows |> List.filter (fun r -> not r.Layers.IsEmpty) |> List.map (fun r -> r.Language + ": " + String.Join("+", r.Layers))
         bad @ gapFindings @ (if covered.IsEmpty then [] else [ finding "coverage" Pass ("covered: " + String.Join("; ", covered)) ])
 
+/// Spec 020 FR-036: a limit that is written wrong warns about nothing, so it is said here. Without limits nothing is printed.
+let usageLimitFindings (target: string) : Finding list =
+    let limits, problems = UsageLimits.limitsOf (Settings.tryParseObject (Repos.manifestPath target))
+    match problems with
+    | [] when limits = UsageLimits.noLimits -> []
+    | [] -> [ finding "usage" Pass "usage.limits: a session over its limit is warned about, nothing is stopped" ]
+    | wrong -> wrong |> List.map (fun p -> finding "usage" Warn $"{p}; fix: usage.limits in pipeline.manifest.json")
+
+/// Spec 022 step 5: the plugin for Claude Code and the canvas for Copilot, which are of the user and not of the project. Without their folders there is nothing to say.
+let chatPluginFindings () : Finding list =
+    ChatPlugin.kits
+    |> List.choose (fun kit ->
+        match ChatPlugin.differences kit with
+        | None -> None
+        | Some [] -> Some(finding "plugin" Pass $"{kit.Name} is the one this reins ships")
+        | Some names -> Some(finding "plugin" Warn $"{kit.Name} in {kit.Folder()} is another one than this reins ships ({csv names}). Its code runs in every chat; {kit.Command} writes it anew"))
+
+/// Spec 021 FR-004: the repo table of the workspace. FAIL per problem of the table, WARN per repo
+/// without a test command of its own and per git repository below the workspace that is not listed. Without a table there is nothing to check and nothing is printed.
+let repoFindings (target: string) : Finding list =
+    let table = Repos.load target
+    if table.Repos.IsEmpty && table.Problems.IsEmpty then []
+    else
+        let problems = table.Problems |> List.map (fun p -> finding "repos" Fail $"{p.Message}; fix: workspace.repos in pipeline.manifest.json (reins repos list shows the table)")
+        let unlisted =
+            Repos.unlisted target table.Repos (Repos.detect target)
+            |> List.map (fun p -> finding "repos" Warn $"git repository {p} is not in the repo table; list it: reins repos add \"{p}\"")
+        let packs = Repos.packProblems target table.Repos |> List.map (fun p -> finding "repos" Fail p.Message)
+        let untested = Repos.testWarnings table.Repos |> List.map (fun p -> finding "repos" Warn p.Message)
+        let unlisted = packs @ untested @ unlisted
+        if problems.IsEmpty then
+            finding "repos" Pass $"{table.Repos.Length} listed repo(s) ({csv (table.Repos |> List.map (fun r -> r.Id))}): each path is a git repository inside the workspace" :: unlisted
+        else
+            problems @ unlisted
+
 /// T021: data findings of the tools check: a tool that can be `required` with no build for a supported OS FAILs.
 let toolsStaticFindings (reqs: Tools.Requirements) : Finding list =
     match Tools.staticErrors reqs with
@@ -1659,6 +1728,46 @@ let printFinding (f: Finding) =
         | Warn -> "WARN"
         | Fail -> "FAIL"
     printfn "%s %-5s %s" tag f.Check f.Message
+
+/// Spec 011: every host's Spec Kit commands hold the text of the catalog's presets. Reads files only. The presets of the
+/// tracker are a FAIL: without their text `tasks.md` is written by hand and the issues are never made. A text that a preset
+/// or a file of the user replaces is a WARN: they chose it, and `reins update` leaves it so. `hasSpecify`: the CLI is on PATH.
+let speckitPresetFindingsWith (hasSpecify: bool) (catalog: string) (target: string) (hosts: string list) : Finding list =
+    let check = "speckit-presets"
+    let packages = SpecKitPackages.defaultPackagesFile catalog
+    if not (File.Exists packages && SpecKitReady.specKitEnabled target && SpecKitReady.isInitialized target) then
+        []
+    else
+        let keys = hosts |> List.filter SpecKitReady.hasIntegration |> List.map SpecKitReady.integrationKey |> List.distinct
+        let entries = SpecKitPackages.loadPackageFile packages
+        let install = if hasSpecify then "" else "install the Spec Kit CLI `specify` first (reins tools check shows how), then "
+        let off =
+            [ for e in SpecKitPackages.disabledPresets target entries ->
+                  finding
+                      check
+                      (if e.AppliesIf.IsSome then Fail else Warn)
+                      $"Spec Kit preset {e.Id} is disabled in this project. The commands get no text from it when they are written again; until then its text can still be in them. To use it: {install}specify preset enable {e.Id}, then run: reins update" ]
+        match SpecKitPackages.commandGaps catalog target entries keys with
+        | _ when keys.IsEmpty -> []
+        | [] when not off.IsEmpty -> off
+        | [] -> [ finding check Pass $"the Spec Kit commands of {csv keys} hold the text of the presets that apply to this project" ]
+        | gaps ->
+            let installed = SpecKitReady.installedIntegrations target
+            let tried = hasSpecify && SpecKitPackages.rewriteDidNotHelp catalog target entries gaps
+            let advice (g: SpecKitPackages.CommandGap) =
+                if tried then SpecKitPackages.notHelpedText g
+                elif hasSpecify && not (List.contains g.Integration installed) then
+                    $"Spec Kit has no record of this host (.specify/integration.json), so reins update cannot repair it; run: specify integration install {g.Integration} --force, then reins update"
+                else $"{install}repair it with: reins update"
+            off
+            @ [ for text in SpecKitPackages.hiddenTexts entries gaps ->
+                    finding check Warn (if hasSpecify then text else text + ". For that, install the Spec Kit CLI `specify` first (reins tools check shows how)") ]
+            @ [ for g in gaps do
+                    if g.HiddenBy.IsNone then
+                        yield finding check (if g.Conditional then Fail else Warn) $"{SpecKitPackages.gapText g}; {advice g}" ]
+
+let speckitPresetFindings (catalog: string) (target: string) (hosts: string list) : Finding list =
+    speckitPresetFindingsWith (Tools.resolveExecutable "specify").IsSome catalog target hosts
 
 /// Run the increment-A checks for `target`; prints findings, the footprint table and the tool table.
 /// Returns the number of FAIL findings.
@@ -1695,8 +1804,14 @@ let run (target: string) : int =
     for f in modelChoiceFindings target do add f
     let manifestNode = Settings.tryParseObject (Path.Combine(target, "pipeline.manifest.json"))
     for f in hostFindings manifestNode (HostDetect.hostsFromManifest target |> List.map HostDetect.hostToString) do add f
+    for f in sessionFindings target manifestNode (HostDetect.hostsFromManifest target |> List.map HostDetect.hostToString) (Map.tryFind "hosts" byCheck |> Option.defaultValue []) do add f
+    for f in Settings.unreadableHooks (HostDetect.hostsFromManifest target |> List.map HostDetect.hostToString) target do
+        add (finding "hosts" Warn $"{f}, so which hooks are in it is not known; fix: correct the file")
     for f in attestFindings target manifestNode (HostDetect.hostsFromManifest target |> List.map HostDetect.hostToString) do add f
     for f in secretFindings target (HostDetect.hostsFromManifest target |> List.map HostDetect.hostToString) do add f
+    for f in repoFindings target do add f
+    for f in usageLimitFindings target do add f
+    for f in speckitPresetFindings catalog target (HostDetect.hostsFromManifest target |> List.map HostDetect.hostToString) do add f
     if hasDispatchKey manifestNode then
         printfn "INFO  pipeline.manifest.json orchestration.dispatch is ignored since D: every lane runs on agent steps (the key can be deleted)"
     for f in v8Findings catalog target b.Discovery.Lanes do add f
@@ -1802,6 +1917,7 @@ let run (target: string) : int =
     // FR-062: language coverage of the code-intelligence layers
     if File.Exists(Path.Combine(catalog, "core", "tools.yml")) then
         for f in coverageFindings target catalog (fun id -> (Tools.resolveExecutable id).IsSome) do add f
+    for f in chatPluginFindings () do add f
     // FR-065
     match loadRules catalog with
     | None -> add (finding "FR065" Warn "skipped: core/enforcement.yml not in catalog (catalog predates 014)")

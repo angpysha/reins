@@ -26,6 +26,7 @@ Hand off to coordinator → `validate-requirements.ps1 <path>` → human review.
 ## Constraints
 
 - Business language, not implementation.
+- When the brief lists the repos of the workspace, say which of them each requirement touches, by id.
 - Every functional option fork must have a recorded decision (or explicit defer).
 - Diagrams must be valid mermaid.
 - Tracker: use `br` only, never `bd`. Read `.agents/instructions/INDEX.md` when present.

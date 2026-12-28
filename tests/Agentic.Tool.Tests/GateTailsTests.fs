@@ -62,7 +62,7 @@ let private finding (id: string) (sev: string) : ReviewStore.Finding =
 let private round (root: string) (n: int) (fs: ReviewStore.Finding list) =
     let r: ReviewStore.Round =
         { ReviewId = "rev"; Round = n; Base = "b"; Head = "h"; Task = None; Feature = Some "x"; MinorCap = 3; Package = "p"
-          Findings = fs; Triage = None; Threads = None; Verdict = None }
+          Findings = fs; Triage = None; Threads = None; Verdict = None; BaseGiven = false; Repos = []; Marks = None }
     ReviewStore.writeRound root "s1" r
 
 let private cmd (root: string) (session: string) (gate: string) = $"reins owner approve-reason {session} {gate} --reason TEXT"
@@ -105,6 +105,33 @@ let ``T012 a minor finding, a question and a finding the human rejected need no 
         let t: ReviewStore.TriageRecord = { Decision = "reject"; Reason = Some "not a defect"; At = "t"; Task = None; OpenFix = false; MemoryEntry = None }
         ReviewStore.writeRound root "s1" (ReviewStore.setTriage r "F001" t)
         Assert.Equal(None, Steps.ownerGateRefusal wf "review-final" None "approve" root "s1" "review-final"))
+
+[<Fact>]
+let ``a finding of an earlier round that nobody triaged is named at the final gate, and asks for no reason`` () =
+    withTemp (fun root ->
+        let shown () = Owner.positionsText root "s1" "final" true
+        round root 1 [ finding "F001" "blocker"; finding "F002" "major"; finding "F003" "minor" ]
+        round root 2 []
+        for part in [ "round 1"; "F001"; "F002"; "src/a.fs:3"; "claim F001"; "is not known"; "reins review triage s1" ] do Assert.Contains(part, shown ())
+        Assert.DoesNotContain("F003", shown ())
+        // whether it is fixed cannot be told
+        Assert.Equal(None, Steps.ownerGateRefusal (lane "short") "review-final" None "approve" root "s1" "review-final")
+        // one the human decided on, and one the reviewer names again
+        let r = ReviewStore.readRound root "s1" 1 |> ok
+        let t: ReviewStore.TriageRecord = { Decision = "reject"; Reason = Some "not a defect"; At = "t"; Task = None; OpenFix = false; MemoryEntry = None }
+        ReviewStore.writeRound root "s1" (ReviewStore.setTriage r "F001" t)
+        Assert.DoesNotContain("F001", shown ())
+        round root 3 [ { finding "F009" "major" with Claim = "Claim  f002" } ]
+        Assert.Equal("", shown ())
+        // no other gate, and it stands beside an assessment too
+        round root 3 []
+        Assert.Equal("", Owner.positionsText root "s1" "plan" false)
+        assessment root "final" "owner-final" 1 false []
+        Assert.Contains("RECOMMENDATION", shown ())
+        Assert.Contains("F002", shown ())
+        let saw = GateCapture.recordVerdict root now "s1" "pipeline-short" "review-final" "review-final" "run-1" "approve" "human-attested" (Some("final", true)) false |> ok
+        Assert.True saw.IsSome
+        Assert.Contains("F002", String.Join(" ", (records root |> List.exactlyOne).Recommendations)))
 
 [<Fact>]
 let ``T012 a not met and an open finding together need one reason that covers both`` () =
@@ -232,7 +259,7 @@ let private lockOf (root: string) (opens: RunGuard.OpenGate list) : RunGuard.Run
     { ProjectRoot = RunGuard.canonicalRoot root; Session = "s1"; RunId = "r1"; WorkflowId = "pipeline-short"; Status = "locked"
       Reason = None; Hash = "h"; Gates = [ "review-spec"; "review-final" ]; Conditions = []
       Ledger = [ { Gate = "review-spec"; Verdict = "approve"; At = "t"; Source = "human-attested" } ]
-      CreatedAt = "t"; Attest = RunGuard.attestHook; GateWords = []; OpenGates = opens }
+      CreatedAt = "t"; Attest = RunGuard.attestHook; GateWords = []; OpenGates = opens; AllowlistOwner = None; OtherCode = None }
 
 let private openGate (gate: string) : RunGuard.OpenGate = { Gate = gate; Options = [ "approve"; "reject" ]; IssuedAt = now.AddMinutes(-30.0).ToString("o"); Chat = None }
 
@@ -262,9 +289,10 @@ let ``T015 a chat word the hook saw but step done never took is kept as a note, 
     withTemp (fun root ->
         Registry.withStateDirectory (Path.Combine(root, "userstate")) (fun () ->
             write root "_code_agent/s1/state.json" """{"status":"active"}"""
-            let l = lockOf root [ openGate "review-final" ]
+            // spec 023 FR-013: a word counts only from the chat that shows the gate
+            let l = lockOf root [ { openGate "review-final" with Chat = Some "c1" } ]
             Assert.Equal(Ok(), RunGuard.write root l)
-            let a: RunGuard.Attestation = { RunId = "r1"; Gate = "review-final"; Verdict = "approve"; At = now.AddMinutes(-5.0).ToString("o"); PromptHash = "x"; Chat = None }
+            let a: RunGuard.Attestation = { RunId = "r1"; Gate = "review-final"; Verdict = "approve"; At = now.AddMinutes(-5.0).ToString("o"); PromptHash = "x"; Chat = Some "c1"; From = None }
             Assert.Equal(Ok(), RunGuard.appendAnswer root "s1" a)
             Steps.closeSession root "s1" now |> ignore
             let r = Assert.Single(records root)

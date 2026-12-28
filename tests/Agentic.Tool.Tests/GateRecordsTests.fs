@@ -105,6 +105,17 @@ let ``every gate kind of every lane leaves one record per answer, with the lane,
         Assert.DoesNotContain("exports a file", File.ReadAllText(Path.Combine(GateRecords.recordsDir root, r0.Id + ".json"))))
 
 [<Fact>]
+let ``the same answer again is a record of its own when its sender or its run is another`` () =
+    withTemp (fun root ->
+        let first = { GateRecords.basic root now "s1" "review_answer" "review" "full" with Answer = "unread"; Source = "chat"; Attestation = "human-attested"; EngineRun = "r1" }
+        GateRecords.write root first |> ok |> ignore
+        let again (d: GateRecords.Decision) = GateRecords.append root [ first ] { d with Id = first.Id + "2" } |> ok |> Option.map (snd >> Option.map (fun older -> older.Id))
+        Assert.Equal(None, again { first with At = "2026-12-18T10:00:00Z" })
+        for other in [ { first with Attestation = GateRecords.senderUnknown }; { first with EngineRun = "r2" } ] do
+            Assert.Equal(Some(Some first.Id), again other)
+            File.Delete(Path.Combine(GateRecords.recordsDir root, first.Id + "2.json")))
+
+[<Fact>]
 let ``a repeated step done for the same run and gate adds no second record`` () =
     withTemp (fun root ->
         Assert.True((verdictRec root "pipeline-short" "review-spec" "run-1" "approve" "unattested" None false).IsSome)
@@ -250,7 +261,7 @@ let ``records live in the git common directory, are never committed, and survive
         Assert.True(File.Exists(Path.Combine(wt, ".git")))
         // an answer given in the worktree and one in the main checkout land in one store
         let fromWt = { GateRecords.basic wt now "s1" "gate_verdict" "review-spec" "pipeline-short" with Answer = "approve" }
-        GateRecords.write wt fromWt |> ok |> ignore
+        PathSafety.withRoot wt (fun () -> GateRecords.write wt fromWt) |> ok |> ignore
         let fromMain = { GateRecords.basic main now "s2" "gate_verdict" "review-plan" "pipeline-fast" with Answer = "reject" }
         GateRecords.write main fromMain |> ok |> ignore
         Assert.EndsWith(".git/agentic/gate-decisions", RunGuard.canonicalRoot (GateRecords.storeDir wt))

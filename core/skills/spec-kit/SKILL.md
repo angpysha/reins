@@ -1,9 +1,9 @@
 ---
 name: spec-kit
 description: >-
-  Spec-Driven Development backbone via GitHub Spec Kit (/speckit.* commands). spec.md, plan.md
-  and tasks.md are the canonical artifacts. Use when a card names a speckit command or when you
-  write or read specs/NNN-slug/ files.
+  Spec-Driven Development backbone via GitHub Spec Kit (/speckit.* commands). spec.md and plan.md
+  are canonical; tasks.md is the task list, or is rendered from br with tracker beads. Use when a
+  card names a speckit command or when you write or read specs/NNN-slug/ files.
 disable-model-invocation: true
 ---
 
@@ -17,6 +17,10 @@ the commands.
 > names the command file) and treat its artifact as canonical. SDLC docs (REQ/SDD/TDD/TEST,
 > ADRs, API contracts) supplement and link to Spec Kit artifacts, never contradict them.
 
+**Task list.** With `tracker.type` = `beads` in `pipeline.manifest.json` the `br` issues are the task
+list and `tasks.md` is rendered from them: change the issue and render again, never edit the file. With
+any other tracker, or `none`, `tasks.md` is the task list.
+
 ## Commands by role
 
 | Role | Command | Artifact |
@@ -24,7 +28,7 @@ the commands.
 | requirements | `/speckit.specify`, `/speckit.clarify` (interactive) | `specs/NNN-slug/spec.md` |
 | design | `/speckit.plan`, `/speckit.checklist` | `plan.md` (+ SDD/TDD/ADR/contracts) |
 | design | `/speckit.design-context.critique`, `.scan` (optional; scan before `tasks` when ADRs are thin) | `design-context.md` |
-| planning | `/speckit.tasks` then `/speckit.analyze`; `/speckit.taskstoissues` | `tasks.md`, tracker issues |
+| planning | `/speckit.tasks` then `/speckit.analyze` (tracker `github`: then `/speckit.taskstoissues`) | `br` issues and the rendered `tasks.md`, or `tasks.md` |
 | implement | `/speckit.implement` (one task) | code |
 | review | `/speckit.converge` | appends remaining tasks |
 | test | re-run `/speckit.analyze` | TEST report |
@@ -35,7 +39,8 @@ the commands.
 | Layer | Path | Owner |
 |-------|------|-------|
 | Constitution | `.specify/memory/constitution.md` | long-lived, from `PROJECT.md` |
-| Spec / plan / tasks | `specs/NNN-slug/{spec,plan,tasks}.md` | Spec Kit (canonical) |
+| Spec / plan | `specs/NNN-slug/{spec,plan}.md` | Spec Kit (canonical) |
+| Task list | `br` (tracker `beads`; `specs/NNN-slug/tasks.md` is rendered), else `specs/NNN-slug/tasks.md` | canonical |
 | Supplements (working) | `_code_agent/{session}/artifacts/sdlc/…` | agents |
 | Published finals | `docs/sdlc/…` | after final human approval |
 
@@ -44,7 +49,7 @@ Link to `specs/NNN-slug/` files from session docs; cite paths, never paste whole
 ## Presets and extensions (when installed)
 
 - **branch-format**: git branches follow `{type}/{ISO-week}-{slug}` (see that skill); spec dirs and git branches are independent.
-- **tasks-beads**: `/speckit.tasks` is `br`-first (create or reconcile the beads graph, render `tasks.md` as a projection); `/speckit.implement` claims and closes in `br`. Missing beads is a CRITICAL phase failure.
+- **tasks-beads** (only with tracker `beads`): `/speckit.tasks` is `br`-first (create or reconcile the beads graph, render `tasks.md` as a projection); with a card `reins` claims and closes the issue in `br` and renders `tasks.md`, and `/speckit.implement` called by hand without a card does it itself. Missing beads is a CRITICAL phase failure.
 
 ## Rules
 

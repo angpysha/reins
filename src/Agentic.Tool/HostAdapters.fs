@@ -27,6 +27,8 @@ let statusName (s: Status) =
 let nativeSubagent = "native-subagent"
 let headlessSession = "headless-session"
 let noIsolation = "none"
+/// Spec 023: a session of Claude Code of its own, started by the coordinator.
+let hostSession = "host-session"
 
 type Adapter =
     { Host: string
@@ -43,9 +45,16 @@ type Adapter =
       /// integration installs it; None when unknown or unsupported.
       CommandFile: string -> string option }
 
-/// The fixed prompt of every isolated run: only the brief path varies (contract "Host adapters").
-let briefPrompt (briefPath: string) : string =
-    $"Read and follow the brief at {briefPath}. Write the handoff exactly where it says."
+/// What tells one attempt from another (spec 020 FR-026; made in Attempts.fs, which compiles later): the mark as it stands
+/// in the prompt, and the id of a chat of its own for a host that takes one.
+type AttemptTag = { Mark: string option; Chat: string option }
+
+let noTag = { Mark = None; Chat = None }
+
+/// The fixed prompt of every isolated run: only the brief path and the mark vary (contract "Host adapters").
+let briefPrompt (briefPath: string) (tag: AttemptTag) : string =
+    let mark = match tag.Mark with Some m -> " " + m | None -> ""
+    $"Read and follow the brief at {briefPath}. Write the handoff exactly where it says.{mark}"
 
 let private unsupported (host: string) =
     { Host = host
@@ -276,31 +285,96 @@ let extraArgs (manifest: JsonObject option) (host: string) : string list =
     |> Option.defaultValue []
 
 // ---------------------------------------------------------------------------
+// How the cards of a role run (spec 023 FR-005, manifest `orchestration.run_in.<role>`)
+// ---------------------------------------------------------------------------
+
+let subagentWay = "subagent"
+let sessionWay = "session"
+
+let private noFork = "a card is never run as a fork: a fork has heard how the author explains the change, and the card promises an agent that knows only its brief (spec 023 FR-011)"
+
+let private runInNode (manifest: JsonObject option) : JsonNode option =
+    match manifest |> Option.map (fun m -> m["orchestration"]) with
+    | Some(:? JsonObject as o) -> Option.ofObj o["run_in"]
+    | _ -> None
+
+let private wayOf (role: string) (value: JsonNode | null) : Result<string, string> =
+    let text = match value with :? JsonValue as v -> (match v.TryGetValue<string>() with | true, s -> Option.ofObj s | _ -> None) | _ -> None
+    match value, text with
+    | null, _ -> Ok subagentWay
+    | _, Some way when way = subagentWay || way = sessionWay -> Ok way
+    | _, Some "fork" -> Error $"orchestration.run_in.{role} cannot be fork: {noFork}"
+    | _ -> Error $"orchestration.run_in.{role} must be {subagentWay} (the default) or {sessionWay}"
+
+let private notByRole = "orchestration.run_in must be an object with a value per role, like {\"implement\": \"session\"}"
+
+/// How the cards of `role` run. Nothing set: as a subagent, as before.
+let runIn (manifest: JsonObject option) (role: string) : Result<string, string> =
+    match runInNode manifest with
+    | None -> Ok subagentWay
+    | Some(:? JsonObject as o) -> wayOf role o[role]
+    | Some _ -> Error notByRole
+
+/// What is wrong with `orchestration.run_in`, for `verify`.
+let runInProblems (manifest: JsonObject option) (roles: string list) : string list =
+    match runInNode manifest with
+    | None -> []
+    | Some(:? JsonObject as o) ->
+        [ for KeyValue(role, value) in o |> Seq.toList do
+              if not (List.contains role roles) then $"""orchestration.run_in.{role} is not a role (vocabulary: {String.Join(", ", roles)})"""
+              match wayOf role value with
+              | Error e -> e
+              | Ok _ -> () ]
+    | Some _ -> [ notByRole ]
+
+/// Some role runs in a session of its own.
+let usesSessions (manifest: JsonObject option) : bool =
+    match runInNode manifest with
+    | Some(:? JsonObject as o) -> o |> Seq.exists (fun (KeyValue(role, value)) -> wayOf role value = Ok sessionWay)
+    | _ -> false
+
+/// Claude Code takes the agent name `fork` for a copy of the chat.
+let forkProblem (agent: string) : string option =
+    if agent.Trim().ToLowerInvariant() = "fork" then Some $"no agent may be called fork: {noFork}" else None
+
+// ---------------------------------------------------------------------------
 // Dispatch
 // ---------------------------------------------------------------------------
 
-/// argv of a headless run (no shell): executable, fixed flags with the prompt, the project root for copilot, the
-/// model flag when a model is set, then `extra` verbatim. Empty for a native or unsupported host.
-let dispatchArgv (a: Adapter) (briefPath: string) (projectRoot: string) (model: string option) (extra: string list) : string list =
-    let prompt = briefPrompt briefPath
+/// The host can start a run in a chat with an id we choose (Copilot CLI `--session-id`), and the human's `extra` does not
+/// choose a chat itself.
+let takesChatId (a: Adapter) (extra: string list) : bool =
+    let choosesChat (arg: string) =
+        let name = (arg.Trim().ToLowerInvariant().Split '=')[0]
+        List.contains name [ "--session-id"; "--resume"; "-r"; "--continue"; "--connect" ]
+    a.Host = "copilot" && not (List.exists choosesChat extra)
+
+/// argv of a headless run (no shell): executable, fixed flags with the prompt, the project root and the id of the chat for
+/// copilot, the model flag when a model is set, then `extra` verbatim. Empty for a native or unsupported host.
+let dispatchArgv (a: Adapter) (briefPath: string) (tag: AttemptTag) (projectRoot: string) (model: string option) (extra: string list) : string list =
+    let prompt = briefPrompt briefPath tag
+    let chatArgs =
+        match tag.Chat with
+        | Some id when takesChatId a extra -> [ "--session-id"; id ]
+        | _ -> []
     let modelArgs =
         match a.ModelFlag, model with
         | Some flag, Some m -> [ flag; m ]
         | _ -> []
     match a.Host, a.Executable with
-    | "copilot", Some exe -> [ exe; "-p"; prompt; "-C"; projectRoot ] @ modelArgs @ extra
+    | "copilot", Some exe -> [ exe; "-p"; prompt; "-C"; projectRoot ] @ chatArgs @ modelArgs @ extra
     | "gemini", Some exe -> [ exe; "-p"; prompt ] @ modelArgs @ extra
     | "opencode", Some exe -> [ exe; "run" ] @ modelArgs @ extra @ [ prompt ]
     | _ -> []
 
-/// The card's `dispatch` object: host, isolation, status, the fixed prompt; `subagent_type` (and `model`) for a
+/// The card's `dispatch` object: host, isolation, status, the fixed prompt with the mark; `subagent_type` (and `model`) for a
 /// native subagent; `argv` and `cwd` for a headless session.
-let dispatchObject (a: Adapter) (agent: string) (briefPath: string) (projectRoot: string) (model: string option) (extra: string list) : JsonObject =
+let dispatchObject (a: Adapter) (agent: string) (briefPath: string) (tag: AttemptTag) (projectRoot: string) (model: string option) (extra: string list) : JsonObject =
     let d = JsonObject()
     d["host"] <- JsonValue.Create(a.Host)
     d["isolation"] <- JsonValue.Create(a.Isolation)
     d["status"] <- JsonValue.Create(statusName a.Status)
-    d["prompt"] <- JsonValue.Create(briefPrompt briefPath)
+    d["prompt"] <- JsonValue.Create(briefPrompt briefPath tag)
     if a.Isolation = nativeSubagent then
         d["subagent_type"] <- JsonValue.Create(agent)
     match model with
@@ -308,7 +382,7 @@ let dispatchObject (a: Adapter) (agent: string) (briefPath: string) (projectRoot
     | _ -> ()
     if a.Isolation = headlessSession then
         let arr = JsonArray()
-        for x in dispatchArgv a briefPath projectRoot model extra do arr.Add(JsonValue.Create(x))
+        for x in dispatchArgv a briefPath tag projectRoot model extra do arr.Add(JsonValue.Create(x))
         d["argv"] <- arr
         d["cwd"] <- JsonValue.Create(projectRoot)
     d

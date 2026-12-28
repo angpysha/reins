@@ -25,28 +25,108 @@ let settingsFiles =
       ".specify/init-options.json"
       ".specify/extensions.yml" ]
 
+/// Those of `settingsFiles` that a host reads and others write too.
+let private hostFiles = settingsFiles |> List.filter (fun f -> f <> "pipeline.manifest.json" && not (f.StartsWith(".agents/", StringComparison.Ordinal)))
+
 /// Manifest keys the tool owns: an update may change them. Everything else is user-owned.
 let manifestToolOwned =
     set [ "pipeline_version"; "catalog_version"; "status"; "host"; "hosts"; "catalog_home"; "recommendation"
           "packs"; "agents"; "gates"; "adapt" ]
 
+/// A JSON file that should hold an object. One that is there and cannot be read is never the same as none: who writes it
+/// back would lose what it holds.
+[<RequireQualifiedAccess>]
+type JsonFile =
+    | NotThere
+    /// Why, with the place in it.
+    | Unreadable of string
+    | Object of JsonObject
+
+/// The first key that stands twice in one object, and the line of the second.
+let private givenTwice (text: string) : string option =
+    let bytes = Text.Encoding.UTF8.GetBytes text
+    let mutable reader = Utf8JsonReader(ReadOnlySpan<byte> bytes, JsonReaderOptions(CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true))
+    let objects = Collections.Generic.Stack<Collections.Generic.HashSet<string>>()
+    let mutable found = None
+    while found.IsNone && reader.Read() do
+        match reader.TokenType with
+        | JsonTokenType.StartObject -> objects.Push(Collections.Generic.HashSet<string>(StringComparer.Ordinal))
+        | JsonTokenType.EndObject -> objects.Pop() |> ignore
+        | JsonTokenType.PropertyName ->
+            let key = reader.GetString() |> Option.ofObj |> Option.defaultValue ""
+            if not (objects.Peek().Add key) then
+                let line = 1 + (bytes |> Seq.take (int reader.TokenStartIndex) |> Seq.filter ((=) 10uy) |> Seq.length)
+                let shown = String.filter (Char.IsControl >> not) key
+                let shown = if shown.Length > 60 then shown.Substring(0, 60) + "..." else shown
+                found <- Some $"line {line}: the key \"{shown}\" is given twice in one object"
+        | _ -> ()
+    found
+
+/// Nothing but blanks and comments.
+let private nothingRx = Text.RegularExpressions.Regex(@"\A(?>\s+|//[^\n]*|/\*[\s\S]*?\*/)*\z", Text.RegularExpressions.RegexOptions.CultureInvariant)
+let private isNothing (text: string) : bool = nothingRx.IsMatch text
+
+/// A key given twice makes a file unreadable: `JsonNode` would throw at the first look into that object, far from the file.
+/// One that somebody is just writing may be half there: `wait`, and it is read once more.
+let readObjectWith (wait: unit -> unit) (path: string) : JsonFile =
+    let read () =
+        if not (File.Exists(path)) then
+            JsonFile.NotThere
+        else
+            try
+                let text = File.ReadAllText(path)
+                try
+                    match JsonNode.Parse(text, documentOptions = JsonDocumentOptions(CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true, AllowDuplicateProperties = false)) with
+                    | :? JsonObject as o -> JsonFile.Object o
+                    | _ -> JsonFile.Unreadable "it holds no JSON object"
+                with :? JsonException as e ->
+                    JsonFile.Unreadable(
+                        if isNothing text then "it is empty"
+                        else
+                            match e.LineNumber |> Option.ofNullable with
+                            | Some line -> $"line {line + 1L}: " + (e.Message.Split " LineNumber:")[0]
+                            | None -> givenTwice text |> Option.defaultValue e.Message)
+            with ex ->
+                JsonFile.Unreadable ex.Message
+    match read () with
+    | JsonFile.Unreadable _ ->
+        wait ()
+        read ()
+    | found -> found
+
+let readObject (path: string) : JsonFile = readObjectWith (fun () -> Threading.Thread.Sleep 100) path
+
+/// None: not there, or not to be read. Only for a reader to whom both are the same.
 let tryParseObject (path: string) : JsonObject option =
-    if not (File.Exists(path)) then
-        None
-    else
-        try
-            match JsonNode.Parse(File.ReadAllText(path), documentOptions = JsonDocumentOptions(CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true)) with
-            | :? JsonObject as o -> Some o
-            | _ -> None
-        with _ ->
-            None
+    match readObject path with
+    | JsonFile.Object o -> Some o
+    | _ -> None
+
+/// Says that `file` (a path below `root`) is there and cannot be read, and where in it.
+let fault (root: string) (file: string) : string option =
+    match readObject (Path.Combine(root, file)) with
+    | JsonFile.Unreadable why -> Some $"{file} cannot be read ({why})"
+    | _ -> None
+
+/// `fault` for a settings file of a host: one with nothing in it has no settings, as if it were not there.
+let settingsFault (root: string) (file: string) : string option =
+    fault root file |> Option.filter (fun _ -> try not (isNothing (File.ReadAllText(Path.Combine(root, file)))) with _ -> true)
+
+/// Ends `verb` with the names of the files among `files` that are there and cannot be read. Before anything is written. A settings
+/// file of a host with nothing in it is none of them; the manifest is, since a workspace has one.
+let stopWhenUnreadable (verb: string) (root: string) (files: string list) : unit =
+    match files |> List.choose (fun f -> if List.contains f hostFiles then settingsFault root f else fault root f) with
+    | [] -> ()
+    | faults ->
+        for f in faults do eprintfn "ERROR %s" f
+        raise (InvalidOperationException($"""{verb} stopped before any change, because it would write back what it cannot read: {String.Join("; ", faults)}. Correct the file, then run {verb} again"""))
 
 // `orchestration.dispatch` (the T027 switch) is gone since D (T096): every lane runs on agent steps. A manifest that
 // still has the key keeps it (user-owned, `verify` prints one INFO that it is ignored).
 
 let writeObject (path: string) (node: JsonObject) =
     ensureDir (Path.GetDirectoryName(path))
-    PathSafety.SafeFile.WriteAllText(path, node.ToJsonString(writeOptions) + Environment.NewLine)
+    PathSafety.SafeFile.Replace(path, node.ToJsonString(writeOptions) + Environment.NewLine)
 
 /// Deep-add keys from `src` that are missing in `dst`. Never overwrites existing values.
 let rec fillMissing (dst: JsonObject) (src: JsonObject) =
@@ -88,6 +168,9 @@ let hostSearchTools = [ "Grep"; "Glob" ]
 /// Spec 019: matcher of the pre-read hook (tools that read a file's content or search a path).
 let readToolsMatcher = "Read|Grep|Glob"
 
+/// Spec 023: tools that run a command without `Bash`, and those with which an agent sends a prompt into its own chat later.
+let moreToolsMatcher = "Monitor|mcp__terminal__run_in_terminal|CronCreate|ScheduleWakeup"
+
 /// Our entries: (event, matcher, command). Plain `reins hook <event>`: no shell syntax, quoting or
 /// variables, so Git Bash, PowerShell and sh run it the same (FR-073). `postToolMatcher` limits
 /// PostToolUse to the tools the usage log needs (Apply.postToolMatcher builds it from tools.yml).
@@ -98,9 +181,18 @@ let ourHookSpecs (postToolMatcher: string) : (string * string option * string) l
       // D4 (heuristic): a Bash call that runs `reins hook …` or writes the per-user run state is blocked while an
       // agent-step session is in progress.
       "PreToolUse", Some "Bash", "reins hook pre-bash"
+      // Spec 023 FR-003, FR-013.
+      "PreToolUse", Some moreToolsMatcher, "reins hook pre-bash"
       // Spec 019: protected secret files are not read into the conversation (Read, and Grep/Glob with a path).
       "PreToolUse", Some readToolsMatcher, "reins hook pre-read"
       "PostToolUse", Some postToolMatcher, "reins hook post-tool" ]
+
+/// Spec 023 FR-007: what tells that the session of a card asked for a permission or has ended its turn. Only written when a role
+/// runs in a session (`orchestration.run_in`). The hook writes a small state and says nothing, so it never holds anything up.
+let sessionHookSpecs : (string * string option * string) list =
+    [ "PermissionRequest", None, "reins hook session-state"
+      "Notification", Some "permission_prompt", "reins hook session-state"
+      "Stop", None, "reins hook session-state" ]
 
 /// The command the tool was called before it became `reins`: `agentic-tool hook …`, also by path (`/usr/local/bin/agentic-tool`,
 /// `C:\Tools\agentic-tool.exe`), quoted or not. `update` replaces such entries with the `reins hook …` form (the old name stays
@@ -272,23 +364,97 @@ let secretHooksMissing (target: string) : string list =
       if not (hookInstalled target "PreToolUse" (Some readToolsMatcher) "reins hook pre-read") then yield $"PreToolUse {readToolsMatcher} → reins hook pre-read"
       if not (hookInstalled target "PostToolUse" None "reins hook post-tool") then yield "PostToolUse → reins hook post-tool" ]
 
+/// The hook on what an agent sends to its own chat later is there.
+let laterHookInstalled (target: string) : bool = hookInstalled target "PreToolUse" (Some moreToolsMatcher) "reins hook pre-bash"
+
+/// The file Claude Code writes the permissions of this computer into; Copilot reads it too.
+let localSettings = ".claude/settings.local.json"
+let private hostSettings = ".claude/settings.json"
+let private copilotSettings = [ ".github/copilot/settings.json"; ".github/copilot/settings.local.json" ]
+
+let private isSwitchedOff (o: JsonObject) : bool =
+    match o["disableAllHooks"] with
+    | null -> false
+    | v -> v.GetValueKind() = System.Text.Json.JsonValueKind.True
+
+let private textOf (file: string) : string = try (let text = File.ReadAllText file in if isNothing text then "" else text) with _ -> ""
+let private switchRx = System.Text.RegularExpressions.Regex "\"disableAllHooks\"\\s*:\\s*true"
+
+/// The settings files with hooks of these hosts that are there and cannot be read: nobody knows which hooks are in them.
+let unreadableHooks (hosts: string list) (target: string) : string list =
+    [ hostSettings; localSettings ] @ (if List.contains "copilot" hosts then copilotSettings else []) |> List.choose (settingsFault target)
+
+/// The settings file of the project that switches every hook off (`disableAllHooks`) for one of these hosts, when one does. In a
+/// file that we cannot read, the word is enough: a host may read it.
+let hooksSwitchedOff (hosts: string list) (target: string) : string option =
+    [ hostSettings; localSettings ] @ (if List.contains "copilot" hosts then copilotSettings else [])
+    |> List.tryFind (fun file ->
+        let path = Path.Combine(target, file)
+        match tryParseObject path with
+        | Some o -> isSwitchedOff o
+        | None -> switchRx.IsMatch(textOf path))
+
+/// The events of a `hooks` object that have a hook.
+let private eventsOf (hooks: JsonObject) : string list =
+    [ for KeyValue(event, groups) in hooks do match groups with null -> () | :? JsonArray as a when a.Count = 0 -> () | _ -> event ]
+
+/// A hook on one of these can answer `allow` where the host would have asked or denied.
+let answeringEvents = [ "PreToolUse"; "PermissionRequest" ]
+
+/// The hooks in the local settings, and for Copilot in its own files, that are not ours: each file with its events.
+let otherHooks (host: string) (target: string) : (string * string list) list =
+    [ for file in localSettings :: (if host = "copilot" then copilotSettings else []) do
+          match tryParseObject (Path.Combine(target, file)) |> Option.bind (fun o -> match o["hooks"] with :? JsonObject as h -> Some h | _ -> None) with
+          | Some hooks ->
+              match eventsOf (fst (splitHooks hooks)) with
+              | [] -> ()
+              | events -> file, events |> List.map (String.filter Char.IsLetterOrDigit)
+          | None -> () ]
+
+/// What counts of `localSettings` for the protected files: its hooks and the switch when it is on, and nothing when it has neither.
+/// The rest changes with every permission the human gives. A text that is no JSON, also after `wait` (the host may just be writing
+/// it), counts as a whole when it names one of the two.
+let rec private localPart (retry: (unit -> unit) option) (file: string) : string option =
+    match tryParseObject file, retry with
+    | Some o, _ ->
+        [ match o["hooks"] with
+          | :? JsonObject as h -> for event in eventsOf h do $"{event}={(Option.ofObj h[event]).Value.ToJsonString()}"
+          | _ -> ()
+          if isSwitchedOff o then "disableAllHooks" ]
+        |> function [] -> None | given -> Some(String.Join("\n", given))
+    | None, Some wait when File.Exists file ->
+        wait ()
+        localPart None file
+    | None, _ ->
+        match textOf file with
+        | text when text.Contains "\"hooks\"" || text.Contains "\"disableAllHooks\"" -> Some text
+        | _ -> None
+
+let hooksOfLocalWith (wait: unit -> unit) (file: string) : string option = localPart (Some wait) file
+let hooksOfLocal (file: string) : string option = hooksOfLocalWith (fun () -> System.Threading.Thread.Sleep 100) file
+
+/// Those of `sessionHookSpecs` that are missing, by event.
+let sessionHooksMissing (target: string) : string list =
+    [ for event, matcher, command in sessionHookSpecs do if not (hookInstalled target event matcher command) then event ]
+
 /// Write our hook entries (`specs`) into `<target>/.claude/settings.json`, or remove ours (`[]`).
 /// Creates the file only to install; writes only when something changed. Returns whether it wrote.
 let applyClaudeHooks (target: string) (specs: (string * string option * string) list) : bool =
     let install = not specs.IsEmpty
     let path = Path.Combine(target, ".claude", "settings.json")
-    match tryParseObject path with
-    | None when not install -> false
-    | None when File.Exists(path) ->
-        eprintfn "WARN %s is not a JSON object; hooks not installed" path
+    match readObject path with
+    | JsonFile.Unreadable why when (settingsFault target ".claude/settings.json").IsSome ->
+        eprintfn "WARN %s cannot be read (%s); its hooks stay as they are" path why
         false
-    | existing ->
+    | JsonFile.NotThere | JsonFile.Unreadable _ when not install -> false
+    | found ->
+        let existing = match found with JsonFile.Object o -> Some o | _ -> None
         let current = existing |> Option.defaultWith (fun () -> JsonObject())
         let merged = mergeHooks current specs
         if existing.IsSome && JsonNode.DeepEquals(current, merged) then false
         else
             ensureDir (Path.GetDirectoryName(path))
-            PathSafety.SafeFile.WriteAllText(path, merged.ToJsonString(writeOptions) + Environment.NewLine)
+            PathSafety.SafeFile.Replace(path, merged.ToJsonString(writeOptions) + Environment.NewLine)
             true
 
 /// Returns the list of restored key paths. `allow` says which top-level keys may change.
@@ -316,9 +482,13 @@ let private allowFor (relative: string) : string -> bool =
     else
         fun _ -> false
 
+/// The JSON files among `settingsFiles`.
+let jsonSettings = settingsFiles |> List.filter (fun f -> f.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+
 type Backup = { Root: string; Files: string list }
 
-/// Copy every existing settings file into `.agents/.backup/<utc-ts>/` (keeps the last 5).
+/// Copy every existing settings file into `.agents/.backup/<utc-ts>/` (keeps the last 5). A folder with `speckit/` in it is
+/// never deleted: it may hold the only copy of what a user wrote (SpecKitBackup.fs).
 let snapshot (target: string) : Backup =
     let stamp = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'")
     let backupsRoot = Path.Combine(target, ".agents", backupDirName)
@@ -333,6 +503,7 @@ let snapshot (target: string) : Backup =
             saved.Add(rel)
     if Directory.Exists(backupsRoot) then
         Directory.GetDirectories(backupsRoot)
+        |> Array.filter (fun d -> not (Directory.Exists(Path.Combine(d, "speckit"))))
         |> Array.sortDescending
         |> Array.indexed
         |> Array.filter (fun (i, _) -> i >= keepBackups)
@@ -341,15 +512,16 @@ let snapshot (target: string) : Backup =
     { Root = root; Files = saved |> Seq.toList }
 
 /// Re-apply user values from the backup over whatever the update wrote. Additions made by the
-/// update stay; changed/removed user values are restored. Returns "file: key" entries restored.
-let enforce (target: string) (backup: Backup) =
+/// update stay; changed/removed user values are restored. Returns "file: key" entries restored. `say` gets a line for a file
+/// that could not be read, so that nothing of it was compared.
+let enforceSaying (say: string -> unit) (target: string) (backup: Backup) =
     let restored = ResizeArray<string>()
     for rel in backup.Files do
         let saved = Path.Combine(backup.Root, rel)
         let current = Path.Combine(target, rel)
         if rel.EndsWith(".json", StringComparison.OrdinalIgnoreCase) then
-            match tryParseObject saved, tryParseObject current with
-            | Some snap, Some cur ->
+            match readObject saved, tryParseObject current with
+            | JsonFile.Object snap, Some cur ->
                 // Hook entries the tool owns follow the current apply, not the backup (T048).
                 let snap = if rel = ".claude/settings.json" then alignHooks snap cur else snap
                 let keys = enforceObject cur snap "" (allowFor rel)
@@ -362,13 +534,17 @@ let enforce (target: string) (backup: Backup) =
                     | Some a, Some b when JsonNode.DeepEquals(a, b) && File.ReadAllBytes saved <> File.ReadAllBytes current ->
                         PathSafety.SafeFile.Copy(saved, current, true)
                     | _ -> ()
-            | Some _, None ->
+            | JsonFile.Object _, None ->
                 ensureDir (Path.GetDirectoryName(current))
                 PathSafety.SafeFile.Copy(saved, current, true)
                 restored.Add($"{rel}: (whole file)")
-            | None, _ -> ()
+            | JsonFile.Unreadable _, _ when (settingsFault backup.Root rel).IsNone -> ()
+            | JsonFile.Unreadable why, _ -> say $"WARN {rel} could not be read before ({why}), so its values were not compared and none was put back; the file as it was: {saved}"
+            | JsonFile.NotThere, _ -> ()
         elif not (File.Exists(current)) then
             ensureDir (Path.GetDirectoryName(current))
             PathSafety.SafeFile.Copy(saved, current, true)
             restored.Add($"{rel}: (whole file)")
     restored |> Seq.toList
+
+let enforce (target: string) (backup: Backup) = enforceSaying (eprintfn "%s") target backup

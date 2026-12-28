@@ -24,9 +24,10 @@ tracker issues, then `validate-tasks.ps1 <id>` and human review. Review: `go to 
 
 - Tracker: use `br` only, never `bd` (`rules/beads.mdc`).
 - Read `.agents/instructions/INDEX.md` when present; its rules override convenience defaults.
-- Spec Kit `tasks.md` is canonical; the IMPLEMENTATION-PLAN supplements and links to it.
+- Task list: with manifest `tracker.type` = `beads` the `br` issues, and `tasks.md` is rendered from them (never edited by hand); with another tracker or none, `tasks.md`. The IMPLEMENTATION-PLAN supplements it.
 - Run `/speckit.analyze` before `validate-tasks.ps1`; the gate never passes on a red analyze.
 - One task = one developer focus unit; the coordinator dispatches one developer per task, never bundle tasks.
+- When the brief lists the repos of the workspace: one task changes files of one repo, and the tasks of a repo come before those of a repo that depends on it (module `planning-phase6`).
 - Each parallel-ready task lists its file ownership set; parallel tracks have disjoint files.
 - The mermaid task-dependency DAG is mandatory (checked by `validate-tasks.ps1`).
 - Ordering constraints (migrations, shared types) must appear in the DAG.

@@ -53,7 +53,7 @@ let detectTracker (project: string) : CreateTask option * string =
                     let id = r.Output.Split('\n') |> Array.map (fun l -> l.Trim()) |> Array.filter (fun l -> l <> "") |> Array.tryLast
                     match id with
                     | Some i -> Ok i
-                    | None -> Error "the tracker printed no task id"
+                    | None -> Error(if r.Cut then $"the task is made, but {Tools.cutWords}" else "the tracker printed no task id")
                 | Some code -> Error $"create exited {code}"
                 | None -> Error(if r.TimedOut then "tracker call timed out" else defaultArg r.StartError "tracker call failed")
             Some create, "tracker br"
@@ -191,9 +191,12 @@ let discuss (project: string) (session: string) (round: int option) (findingId: 
 let isRequestId (id: string) : bool = id.StartsWith("OR-", StringComparison.Ordinal)
 
 let private findRequest (project: string) (session: string) (id: string) : Result<Owner.OwnerRequest, string> =
-    match Owner.ownerRequests project session |> List.tryFind (fun r -> r.Id = id) with
-    | Some r -> Ok r
-    | None ->
+    let kept = Path.GetRelativePath(project, Owner.requestsPath project session).Replace('\\', '/')
+    match Settings.fault project kept, Owner.ownerRequests project session |> List.tryFind (fun r -> r.Id = id) with
+    // the decisions on the other requests would be written over
+    | Some why, _ -> Error $"nothing was decided: {why}; put the file right or take it away"
+    | None, Some r -> Ok r
+    | None, None ->
         let known = Owner.ownerRequests project session |> List.map (fun r -> r.Id)
         Error(if known.IsEmpty then $"no owner request {id}: the latest owner assessments of session '{session}' want no change" else $"""no owner request {id} (known: {String.Join(", ", known)})""")
 

@@ -21,13 +21,24 @@ param(
     [string]$SigningIdentity = $env:APPLE_CERTIFICATE_SIGNING_IDENTITY,
     [string]$ProvisioningProfileUuid = $env:APPLE_PROV_PROFILE_UUID,
     [string]$ProvisioningProfileName = '',
-    [switch]$AllowProvisioningUpdates
+    [switch]$AllowProvisioningUpdates,
+    [string]$Folder = ''   # the repo to archive (else REINS_REPO_FOLDER), in a workspace that lists several
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..' '..' 'lib' 'XcodeCommon.ps1')
 
 Test-XcodeCommand
+if ($Folder -or (-not $Workspace -and -not $Project)) {
+    $repoFolder = Resolve-RepoFolder $Folder
+    if ($repoFolder) {
+        $here = (Get-Location).ProviderPath
+        $OutputDir = Get-RepoResultsDir -Base $here -Dir $OutputDir -Folder $repoFolder
+        if ($ArchivePath) { $ArchivePath = [IO.Path]::Combine($here, $ArchivePath) }
+        Set-Location $repoFolder
+        Write-Host ">> folder: $repoFolder"
+    }
+}
 $container = Resolve-XcodeContainer -Workspace $Workspace -Project $Project
 $Scheme = Resolve-XcodeScheme -ContainerArgs $container.Args -Scheme $Scheme
 

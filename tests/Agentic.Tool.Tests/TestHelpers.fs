@@ -1,7 +1,26 @@
 module Agentic.Tool.Tests.TestHelpers
 
+open System
 open System.IO
 open System.Threading
+open Xunit
+
+/// A path as a test writes it into the command of a shell: there a backslash is no part of a path, so on Windows the
+/// slashes go forward, as Git Bash takes them. Elsewhere it is the path itself.
+let inShell (path: string) = path.Replace('\\', '/')
+
+[<Literal>]
+let unixOnly = "what this test sets up exists only on macOS and Linux"
+
+/// A fact that is skipped on Windows, with the reason, so that a run does not count it as passed.
+type NotOnWindowsFactAttribute(reason: string) as this =
+    inherit FactAttribute()
+    do if OperatingSystem.IsWindows() then this.Skip <- reason
+
+type NotOnWindowsTheoryAttribute(reason: string) as this =
+    inherit TheoryAttribute()
+    do if OperatingSystem.IsWindows() then this.Skip <- reason
+
 
 /// Recursive delete that also works for a git repository on Windows, where the files under
 /// `.git/objects` are read-only and `Directory.Delete` would throw UnauthorizedAccessException.

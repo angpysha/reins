@@ -96,7 +96,17 @@ type RunLock =
       Attest: string
       /// `orchestration.gate_words` of the manifest at run start: option -> extra words (NFC, lower case).
       GateWords: (string * string list) list
-      OpenGates: OpenGate list }
+      OpenGates: OpenGate list
+      /// The folder whose accepted secret allowlist counts in the run (`allowlistOwner`); None: the project's own.
+      AllowlistOwner: string option
+      /// The mods and extensions that were there when the run began (`CodePlaces.stamped`); None: made by an older build.
+      OtherCode: string list option }
+
+/// `Secrets.allowlistOwner` as a run lock names it.
+let allowlistOwner (project: string) : string option =
+    match canonicalRoot (Secrets.allowlistOwner project) with
+    | owner when owner = canonicalRoot project -> None
+    | owner -> Some owner
 
 let private str (o: JsonObject) (k: string) : string option =
     match o[k] with
@@ -141,6 +151,8 @@ let toJson (l: RunLock) : JsonObject =
         for w in ws do a.Add(JsonValue.Create(w))
         words[opt] <- a
     o["gate_words"] <- words
+    l.AllowlistOwner |> Option.iter (fun owner -> o["allowlist_owner"] <- JsonValue.Create owner)
+    l.OtherCode |> Option.iter (fun found -> o["other_code"] <- JsonArray([| for x in found -> JsonValue.Create x :> JsonNode |]))
     let opens = JsonArray()
     for g in l.OpenGates do
         let x = JsonObject()
@@ -219,7 +231,9 @@ let ofJson (o: JsonObject) : RunLock option =
               CreatedAt = defaultArg (str o "created_at") ""
               Attest = (if str o "attest" = Some attestHook then attestHook else attestNone)
               GateWords = words
-              OpenGates = opens }
+              OpenGates = opens
+              AllowlistOwner = str o "allowlist_owner"
+              OtherCode = (match o["other_code"] with :? JsonArray -> Some(strings "other_code") | _ -> None) }
     | _ -> None
 
 let private indented = JsonSerializerOptions(WriteIndented = true)
@@ -238,6 +252,16 @@ let read (root: string) (session: string) (runId: string) : Result<RunLock optio
                 | _ -> Error $"the run lock {p} is not a lock of run {runId}"
             | _ -> Error $"the run lock {p} is not a JSON object"
         with ex -> Error $"the run lock {p} is unreadable: {ex.Message}"
+
+/// For who shows the open gates: the file of the lock `l` holds some that are not in `l`, since a value there is of another kind.
+let openGatesNotRead (root: string) (session: string) (l: RunLock) : string option =
+    try
+        let path = (lockPath root session l.RunId).Value
+        match (JsonNode.Parse(File.ReadAllText path)).AsObject()["open_gates"] with
+        | null -> None
+        | :? JsonArray as a when a.Count = l.OpenGates.Length -> None
+        | _ -> Some $"the run lock {path} holds an open gate that cannot be read"
+    with _ -> None // `read` says it
 
 let write (root: string) (l: RunLock) : Result<unit, string> =
     match lockPath root l.Session l.RunId with
@@ -297,6 +321,14 @@ let private topSteps (wf: YamlMappingNode) = match trySequence wf "steps" with S
 
 /// Every gate of the definition in execution order with its branches.
 let gatePlan (wf: YamlMappingNode) : GateRef list = topSteps wf |> List.collect (gatesIn [])
+
+/// A step in the body of a loop or a fan-out: the engine can come to it more than once in a run. No lane may have a gate there
+/// (`Verify.v9Problems`).
+let canRepeat (wf: YamlMappingNode) (id: string) : bool =
+    let rec under (m: YamlMappingNode) =
+        if List.contains (kindOf m) [ "do-while"; "while"; "fan-out" ] then containsId id m
+        else bodies m |> List.exists (snd >> List.exists under)
+    topSteps wf |> List.exists under
 
 /// The gates that must have been answered before the step whose definition id is `target` runs (D1): every gate of
 /// an earlier top-level step (whole subtree), and on the way down to `target` every gate of an earlier sibling in the
@@ -364,6 +396,10 @@ let pinConditions (l: RunLock) (seen: (string * bool) list) : Result<(string * b
 // names the same option; the ledger entry it writes (`source: human-attested`) consumes it.
 // ---------------------------------------------------------------------------
 
+/// Where the host keeps the message that an answer came in (spec 022, Q25): the id of the message, and its file of the chat. Both are
+/// what the hook was given; `ChatOrigin` looks there.
+type SentIn = { Prompt: string; File: string }
+
 type Attestation =
     { RunId: string
       Gate: string
@@ -374,13 +410,22 @@ type Attestation =
       /// SHA-256 of the NFC prompt; the prompt text itself is never stored.
       PromptHash: string
       /// P3 (X5): the Claude Code `session_id` of the chat the message came from (None: the payload had none).
-      Chat: string option }
+      Chat: string option
+      /// None from an older build, or when the host did not say.
+      From: SentIn option }
 
 /// `<state>/runs/<project-id>/<session>/<engine-run-id>.answers.json`; None for a name that is not plain.
 let answersPath (root: string) (session: string) (runId: string) : string option =
     if safeName.IsMatch session && safeName.IsMatch runId then
         Some(Path.Combine(Registry.userRunsDirectory (), projectId root, session, runId + ".answers.json"))
     else None
+
+let sentInTo (o: JsonObject) (from: SentIn option) : unit =
+    from |> Option.iter (fun f ->
+        o["prompt_id"] <- JsonValue.Create f.Prompt
+        o["transcript"] <- JsonValue.Create f.File)
+
+let sentInOf (o: JsonObject) : SentIn option = Option.map2 (fun p f -> { Prompt = p; File = f }) (str o "prompt_id") (str o "transcript")
 
 /// Answers kept per run (the oldest are dropped).
 let answersCap = 50
@@ -400,6 +445,7 @@ let answersToJson (xs: Attestation list) : JsonObject =
         match a.Chat with
         | Some c -> x["chat"] <- JsonValue.Create(c)
         | None -> ()
+        sentInTo x a.From
         arr.Add(x)
     o["answers"] <- arr
     o
@@ -413,7 +459,7 @@ let answersOfJson (o: JsonObject) : Attestation list =
             | :? JsonObject as x ->
                 match str x "engine_run_id", str x "gate", str x "verdict", str x "at" with
                 | Some r, Some g, Some v, Some at ->
-                    Some { RunId = r; Gate = g; Verdict = v; At = at; PromptHash = defaultArg (str x "prompt_hash") ""; Chat = str x "chat" }
+                    Some { RunId = r; Gate = g; Verdict = v; At = at; PromptHash = defaultArg (str x "prompt_hash") ""; Chat = str x "chat"; From = sentInOf x }
                 | _ -> None
             | _ -> None)
         |> Seq.toList
@@ -430,14 +476,20 @@ let readAnswers (root: string) (session: string) (runId: string) : Attestation l
         with _ -> []
     | _ -> []
 
-/// Append one answer (hook only).
+/// Append one answer (hook only). Error, and nothing written, when the earlier ones are there and cannot be read.
 let appendAnswer (root: string) (session: string) (a: Attestation) : Result<unit, string> =
     match answersPath root session a.RunId with
     | None -> Error "answers path refused"
     | Some p ->
+        match Settings.readObject p with
+        | Settings.JsonFile.Unreadable why -> Error $"{p} cannot be read ({why}); it holds the earlier answers. Correct the file, then answer again"
+        | _ ->
         let all = readAnswers root session a.RunId @ [ a ]
         let kept = if all.Length > answersCap then List.skip (all.Length - answersCap) all else all
         Registry.writeUserState p ((answersToJson kept).ToJsonString(indented) + "\n")
+
+/// The answer goes: a withdrawal of the same time, so that one given after it stays.
+let takeBack (root: string) (session: string) (a: Attestation) : Result<unit, string> = appendAnswer root session { a with Verdict = "" }
 
 let promptHash (prompt: string) : string =
     sha256Hex (Encoding.UTF8.GetBytes(prompt.Normalize(NormalizationForm.FormC)))
@@ -476,19 +528,68 @@ let wordsFor (options: string list) (gateWords: (string * string list) list) (op
 
 let private ws = [| ' '; '\t'; '\n'; '\r'; ' ' |]
 
-/// The message as compared: NFC, lower case, trimmed of whitespace and trailing `.`/`!`.
+/// What a message of a chat holds. The desktop app puts notes of its own around what the human types, each between
+/// `<system-reminder>` and `</system-reminder>`, and such a note may quote an agent: the title or the report of a session.
+type Message =
+    /// What the human typed, without the notes of the app; for a message without any, all of it as it is.
+    | Words of string
+    /// Notes of the app and nothing else.
+    | OnlyNotes
+    /// It holds something of an agent or of another session, named here.
+    | Foreign of string
+    /// It holds a part of a note, or notes on both sides of something.
+    | Unclear
+
+let private foreign =
+    [ "<cross-session-message", "a message of another session"; "<task-notification", "a notice of work in the background"
+      "<agent-message", "a message of an agent"; "<side-sessions-event", "a notice of other sessions"
+      "<ci-monitor-event", "a notice of the checks of a pull request"; "<github-webhook-activity", "a notice of GitHub"
+      "<teammate-message", "a message of an agent"; "[system notification", "a notice of the host" ]
+
+/// One whole note at the start of a text, whatever it says: the app has many, and new ones come.
+let private wholeNote =
+    Regex(@"\A<system-reminder>\r?\n(?:(?!</?(?i:system-reminder))[\s\S])*</system-reminder>\s*", RegexOptions.CultureInvariant)
+
+/// What the human typed in a message (spec 023 FR-013). Notes are cut before the words or behind them, never on both sides: a
+/// report in one note could hold the end of it, an answer and the beginning of another. After the cut no part of a note may
+/// be left: the real end of a note whose text was made to look like its end always is.
+let messageOf (prompt: string) : Message =
+    let has (mark: string) (s: string) = s.Contains(mark, StringComparison.OrdinalIgnoreCase)
+    let noted (s: string) = has "<system-reminder" s || has "</system-reminder" s
+    match foreign |> List.tryFind (fun (mark, _) -> has mark prompt) with
+    | Some(_, what) -> Foreign what
+    | None when not (noted prompt) -> Words prompt
+    | None ->
+        let rec cut (s: string) =
+            let m = wholeNote.Match s
+            if m.Success then cut (s.Substring m.Length) else s
+        let at = prompt.IndexOf("<system-reminder", StringComparison.OrdinalIgnoreCase)
+        let before = if at < 0 then prompt else prompt.Substring(0, at)
+        let after = if at < 0 then "" else cut (prompt.Substring at)
+        if noted before || noted after then Unclear
+        elif String.IsNullOrWhiteSpace before then (if after = "" then OnlyNotes else Words after)
+        elif after = "" then Words before
+        else Unclear
+
+/// The last text in a message that made it no answer, as it stands there, and how to write about it in one.
+let textInTheWay (prompt: string) : (string * string) option =
+    [ for mark in "<system-reminder" :: "</system-reminder" :: List.map fst foreign do
+          let at = prompt.LastIndexOf(mark, StringComparison.OrdinalIgnoreCase)
+          if at >= 0 then at, prompt.Substring(at, mark.Length) ]
+    |> List.sortDescending
+    |> List.tryHead
+    |> Option.map (fun (_, there) -> there, there.Substring 1)
+
+/// The message as compared: what the human typed in it, NFC, lower case, trimmed of whitespace and trailing `.`/`!`.
 let answerText (prompt: string) : string =
-    let mutable t = prompt.Normalize(NormalizationForm.FormC).Trim().ToLowerInvariant()
+    let mutable t = (match messageOf prompt with Words w -> w | _ -> "").Normalize(NormalizationForm.FormC).Trim().ToLowerInvariant()
     while t.Length > 0 && (t.EndsWith(".") || t.EndsWith("!") || Char.IsWhiteSpace(t[t.Length - 1])) do
         t <- t.Substring(0, t.Length - 1)
     t.Trim()
 
 let private tokensOf (s: string) = s.Split(ws, StringSplitOptions.RemoveEmptyEntries) |> Array.toList
 
-/// The option a message answers for one gate (pure): Some(option, named) when the message is exactly one answer word
-/// (or alias phrase) plus at most the gate id and the session name, each at most once (`named` = one of them was given).
-/// None for anything else, also when the words of two options fit.
-let exactAnswer (options: string list) (gateWords: (string * string list) list) (gate: string) (session: string) (prompt: string) : (string * bool) option =
+let private answerBy (words: string -> string list) (options: string list) (gate: string) (session: string) (prompt: string) : (string * bool) option =
     let toks = tokensOf (answerText prompt)
     let names = [ normWord gate; normWord session ] |> List.filter (fun n -> n <> "")
     // The rest is a sub-multiset of the names (each name at most once).
@@ -512,10 +613,16 @@ let exactAnswer (options: string list) (gateWords: (string * string list) list) 
                 else None)
     let hits =
         options
-        |> List.choose (fun o -> wordsFor options gateWords o |> List.tryPick fits |> Option.map (fun named -> o, named))
+        |> List.choose (fun o -> words o |> List.tryPick fits |> Option.map (fun named -> o, named))
     match hits with
     | [ hit ] -> Some hit
     | _ -> None
+
+/// The option a message answers for one gate (pure): Some(option, named) when the message is exactly one answer word
+/// (or alias phrase) plus at most the gate id and the session name, each at most once (`named` = one of them was given).
+/// None for anything else, also when the words of two options fit.
+let exactAnswer (options: string list) (gateWords: (string * string list) list) (gate: string) (session: string) (prompt: string) : (string * bool) option =
+    answerBy (wordsFor options gateWords) options gate session prompt
 
 /// One open gate of the project as the hook sees it: session, engine run, the gate, the run's gate words, and the
 /// latest answer recorded for it since its card was issued (None, or a withdrawal: no answer pending).
@@ -524,7 +631,9 @@ type OpenTarget =
       RunId: string
       Open: OpenGate
       Words: (string * string list) list
-      Pending: Attestation option }
+      Pending: Attestation option
+      /// Only the option itself answers it, no other word for it: a yes may still be the answer to a question of the agent.
+      Bare: bool }
 
 /// What the hook does with one human message (pure).
 type PromptOutcome =
@@ -544,21 +653,37 @@ let ageText (issued: DateTime) (now: DateTime) : string =
 
 let replyJust (options: string list) = "reply with just: " + String.Join(" | ", options)
 
+/// What the hook has to see before a chat may answer: its agent's command, through the one tool the hook watches.
+let letAgentRun (command: string) : string = $"run, with its Bash tool: {command}"
+
+/// How a gate that no chat has shown gets its answer (spec 023 FR-013).
+let toAnswerHere (session: string) (gate: string) (options: string list) : string =
+    $"""To answer in a chat, let its agent {letAgentRun $"reins step next {session}"}, and reply after it. Or sign it in a terminal: reins step done {session} {gate} --verdict V --sign (V: {String.Join(" or ", options)})"""
+
+let private answerTo (t: OpenTarget) (prompt: string) : (string * bool) option =
+    if t.Bare then answerBy (fun o -> [ normWord o ]) t.Open.Options t.Open.Gate t.Session prompt
+    else exactAnswer t.Open.Options t.Words t.Open.Gate t.Session prompt
+
 /// P3 (pure): the decision for one message from chat `chat` at `now` over the project's open gates.
-/// - A gate bound to another chat (X5) is never answered from this one.
+/// - A gate bound to another chat (X5) is never answered from this one, and one bound to none from no chat (spec 023 FR-013).
 /// - A message names a gate or session only through `exactAnswer` (X4): naming another gate records nothing here.
 /// - Several gates: a bare answer applies only when exactly one gate's card is from the last 24 hours (U3).
 /// - Withdrawal (X2): a message that is no exact answer for any gate withdraws this chat's pending answers.
 let decidePrompt (targets: OpenTarget list) (chat: string option) (now: DateTime) (prompt: string) : PromptOutcome =
-    let eligible, elsewhere = targets |> List.partition (fun t -> t.Open.Chat.IsNone || t.Open.Chat = chat)
+    let eligible, elsewhere = targets |> List.partition (fun t -> t.Open.Chat.IsSome && t.Open.Chat = chat)
     let issued (t: OpenTarget) = parseTime t.Open.IssuedAt |> Option.defaultValue now
     let isRecent (t: OpenTarget) = (now - issued t).TotalHours <= recentHours
     let matches =
         eligible
-        |> List.choose (fun t -> exactAnswer t.Open.Options t.Words t.Open.Gate t.Session prompt |> Option.map (fun (v, named) -> t, v, named))
+        |> List.choose (fun t -> answerTo t prompt |> Option.map (fun (v, named) -> t, v, named))
     let candidates = matches |> List.filter (fun (t, _, named) -> named || isRecent t)
+    // it would answer this gate if the option itself were not asked for, so it is no clear answer to another one either
+    let otherWord =
+        eligible
+        |> List.tryFind (fun t -> t.Bare && (answerTo t prompt).IsNone && (match exactAnswer t.Open.Options t.Words t.Open.Gate t.Session prompt with Some(_, named) -> named || isRecent t | None -> false))
     let records =
         match candidates with
+        | _ when otherWord.IsSome -> []
         | [ (t, v, _) ] -> [ t, v ]
         | _ -> []
     let ambiguous = candidates.Length > 1
@@ -598,12 +723,46 @@ let decidePrompt (targets: OpenTarget list) (chat: string option) (now: DateTime
           elif onlyOld then
               let (t, _, _) = matches.Head
               yield $"reins: no gate card from the last 24 hours; nothing was recorded. Name the session or the gate, e.g. {example t}"
+          match otherWord with
+          | Some t -> yield $"""reins: such a word may still be the answer to a question about the approved change, so it answers no gate. For the gate {t.Open.Gate} (session {t.Session}) the human types the option itself: {String.Join(" or ", t.Open.Options)}"""
+          | None -> ()
+          // an honest answer that these gates do not have
+          if records.IsEmpty && not eligible.IsEmpty && (tokensOf (answerText prompt) |> List.tryHead |> Option.exists (fun w -> w.Trim(',', '.', ':', '!') = "unread")) then
+              yield "reins: a gate has no unread. Its question stays open as long as nobody answers it; to put it off, in a terminal: reins queue shows it with a name, then reins queue later NAME. In a review of files unread is a line below the line review"
+          // nobody is left without a word who typed an answer below something else
+          if matches.IsEmpty then
+              let last = prompt.TrimEnd().Split '\n' |> Array.last
+              match eligible |> List.tryFind (fun t -> (answerTo t last).IsSome) with
+              | Some t -> yield $"""reins: the last line of this message is an answer, but the message holds more, so nothing was recorded. Type the answer again alone, or sign in a terminal: reins step done {t.Session} {t.Open.Gate} --verdict V --sign (V: {String.Join(" or ", t.Open.Options)})"""
+              | None -> ()
           for t in elsewhere do
-              yield $"reins: gate {t.Open.Gate} (session {t.Session}) waits for an answer in the chat that runs that session; nothing recorded from this message" ]
+              if t.Open.Chat.IsNone then
+                  yield $"reins: gate {t.Open.Gate} (session {t.Session}) was not shown in a chat yet; nothing recorded from this message. {toAnswerHere t.Session t.Open.Gate t.Open.Options}"
+              else
+                  let command = letAgentRun $"reins step next {t.Session}"
+                  yield $"reins: gate {t.Open.Gate} (session {t.Session}) waits for an answer in the chat that runs that session; nothing recorded from this message. To answer here, let the agent {command}, and reply after it" ]
     { Records = records; Withdrawals = withdrawals; Lines = lines }
 
+/// The same while the questions about session `asked` may go on in this chat (pure): whatever is typed here answers no gate of it, and
+/// takes a waiting answer back. `moved`: the gate of `asked` that another chat has shown since; `step next` here would take it away
+/// from there.
+let decideWhileAsking (asked: string) (moved: OpenTarget option) (targets: OpenTarget list) (chat: string option) (now: DateTime) (prompt: string) : PromptOutcome =
+    let here, elsewhere = targets |> List.partition (fun t -> t.Open.Chat.IsSome && t.Open.Chat = chat)
+    let command = letAgentRun $"reins step next {asked}"
+    let others = $"the other gates are answered in another chat or in the dashboard, or the human ends session {asked} in a terminal: reins step close {asked}"
+    { Records = []
+      Withdrawals = [ for t in here do match t.Pending with Some a when a.Verdict <> "" -> t, a.Verdict | _ -> () ]
+      Lines =
+        [ match moved with
+          | Some gate ->
+              $"reins: nothing recorded from this message for a gate: this chat got the questions about session {asked}, the gate {gate.Open.Gate} of session {asked} is shown in another chat by now, and is answered there or in the dashboard. After that this chat is free again. Until then {others}"
+          | None when not here.IsEmpty ->
+              $"reins: nothing recorded from this message for a gate: the questions about session {asked} may still go on in this chat, and a word to them is no answer to a gate. The gate is shown again after the questions: let the agent {command}. When that is refused, {others}"
+          | None -> ()
+          yield! (decidePrompt (elsewhere |> List.filter (fun t -> Some t <> moved)) chat now prompt).Lines ] }
+
 /// The latest answer (or withdrawal) of a run's gate after its card was issued, from the chat the card is bound to
-/// (any chat when unbound). Pure.
+/// (none when it is bound to no chat: spec 023 FR-013). Pure.
 let latestAnswer (lock: RunLock) (answers: Attestation list) (gate: string) : Attestation option =
     match lock.OpenGates |> List.tryFind (fun g -> g.Gate = gate) with
     | None -> None
@@ -614,7 +773,7 @@ let latestAnswer (lock: RunLock) (answers: Attestation list) (gate: string) : At
             answers
             |> List.choose (fun a ->
                 match parseTime a.At with
-                | Some at when a.RunId = lock.RunId && a.Gate = gate && at > issued && (og.Chat.IsNone || a.Chat = og.Chat) -> Some(at, a)
+                | Some at when a.RunId = lock.RunId && a.Gate = gate && at > issued && og.Chat.IsSome && a.Chat = og.Chat -> Some(at, a)
                 | _ -> None)
             |> List.sortBy fst
             |> List.tryLast
@@ -661,24 +820,28 @@ type ProjectMarker =
 
 let markerPath (root: string) : string = Path.Combine(Registry.userRunsDirectory (), projectId root, "project.json")
 
-let readMarker (root: string) : ProjectMarker option =
-    try
-        let p = markerPath root
-        if File.Exists p then
-            match JsonNode.Parse(File.ReadAllText p) with
-            | :? JsonObject as o ->
-                match str o "agent_steps_since" with
-                | Some since ->
-                    let runs =
-                        match o["legacy_runs"] with
-                        | :? JsonArray as a ->
-                            a |> Seq.choose (fun n -> match n with :? JsonValue as v -> (match v.TryGetValue<string>() with | true, s -> Some s | _ -> None) | _ -> None) |> Seq.toList
-                        | _ -> []
-                    Some { AgentStepsSince = since; LegacyRuns = runs }
-                | None -> None
-            | _ -> None
-        else None
-    with _ -> None
+/// Ok None: none was written yet. Error: it is there and cannot be read. Taken for none, every run without a lock would be one
+/// from before agent steps, and a new marker would list all runs of today as such.
+let readMarker (root: string) : Result<ProjectMarker option, string> =
+    let p = markerPath root
+    let unread (why: string) =
+        let since = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", Globalization.CultureInfo.InvariantCulture)
+        Error $"""{p} cannot be read ({why}); it says which runs are older than agent steps. The human puts it back from a backup, or writes this into it, after which no run counts as an older one: {{ "agent_steps_since": "{since}", "legacy_runs": [] }}"""
+    match Settings.readObject p with
+    | Settings.JsonFile.NotThere -> Ok None
+    | Settings.JsonFile.Unreadable why -> unread why
+    | Settings.JsonFile.Object o ->
+        match str o "agent_steps_since" with
+        | None -> unread "it has no agent_steps_since"
+        | Some since ->
+            let runs =
+                match o["legacy_runs"] with
+                | :? JsonArray as a ->
+                    a |> Seq.choose (fun n -> match n with :? JsonValue as v -> (match v.TryGetValue<string>() with | true, s -> Some s | _ -> None) | _ -> None) |> Seq.toList
+                | _ -> []
+            Ok(Some { AgentStepsSince = since; LegacyRuns = runs })
+
+let markerFault (root: string) : string option = match readMarker root with Error e -> Some e | Ok _ -> None
 
 /// The engine run ids on disk now (`.specify/workflows/runs/<id>/`).
 let engineRunIdsOnDisk (root: string) : string list =
@@ -688,11 +851,12 @@ let engineRunIdsOnDisk (root: string) : string list =
         else []
     with _ -> []
 
-/// Write the marker once (an existing one is never changed). Returns the marker in force.
-let ensureMarker (root: string) (now: DateTime) : ProjectMarker option =
+/// Write the marker once (an existing one is never changed). Returns the marker in force; None: it could not be written.
+let ensureMarker (root: string) (now: DateTime) : Result<ProjectMarker option, string> =
     match readMarker root with
-    | Some m -> Some m
-    | None ->
+    | Error e -> Error e
+    | Ok(Some m) -> Ok(Some m)
+    | Ok None ->
         let m = { AgentStepsSince = now.ToUniversalTime().ToString("o"); LegacyRuns = engineRunIdsOnDisk root }
         let o = JsonObject()
         o["version"] <- JsonValue.Create(1)
@@ -702,8 +866,8 @@ let ensureMarker (root: string) (now: DateTime) : ProjectMarker option =
         for r in m.LegacyRuns do a.Add(JsonValue.Create(r))
         o["legacy_runs"] <- a
         match Registry.writeUserState (markerPath root) (o.ToJsonString(indented) + "\n") with
-        | Ok() -> Some m
-        | Error _ -> None
+        | Ok() -> Ok(Some m)
+        | Error _ -> Ok None
 
 /// P2 (pure): may a run without a lock be resumed as legacy? Only one that existed when the marker was written
 /// (and, when the engine state says when it was created, created before `agent_steps_since`). No marker: the project
@@ -722,37 +886,54 @@ let legacyAllowed (marker: ProjectMarker option) (runId: string) (createdAt: str
 // ---------------------------------------------------------------------------
 // P3 (X5): the chat that drives a pipeline session. The pre-bash hook sees `reins step next <session>` in a
 // Bash call with the chat's `session_id` and writes `<state>/runs/<project-id>/<session>/chat.json`; the `step next`
-// that runs right after binds the gate card it issues to that chat. A binding older than `chatBindingSeconds` (the
-// orchestrator ran `step next` some other way) binds nothing.
+// that runs after it binds the gate card it issues to that chat. A binding older than `chatBindingSeconds` binds nothing. An
+// hour, because tests in the same command or an open permission question may lie between the two (spec 023 FR-013).
 // ---------------------------------------------------------------------------
 
-let chatBindingSeconds = 120.0
+let chatBindingSeconds = 3600.0
 
 let chatPath (root: string) (session: string) : string option =
     if safeName.IsMatch session then Some(Path.Combine(Registry.userRunsDirectory (), projectId root, session, "chat.json")) else None
 
-let writeChatBinding (root: string) (session: string) (chat: string) (now: DateTime) : Result<unit, string> =
+/// `entry`: the program of the chat, as its hooks have it in CLAUDE_CODE_ENTRYPOINT.
+let writeChatBindingOf (entry: string option) (root: string) (session: string) (chat: string) (now: DateTime) : Result<unit, string> =
     match chatPath root session with
     | None -> Error "session name refused"
     | Some p ->
         let o = JsonObject()
         o["chat"] <- JsonValue.Create(chat)
+        entry |> Option.iter (fun e -> o["entry"] <- JsonValue.Create e)
         o["at"] <- JsonValue.Create(now.ToUniversalTime().ToString("o"))
         Registry.writeUserState p (o.ToJsonString() + "\n")
 
-/// The chat bound to a session right now: written within `chatBindingSeconds` before `now`.
-let chatBinding (root: string) (session: string) (now: DateTime) : string option =
+let writeChatBinding (root: string) (session: string) (chat: string) (now: DateTime) : Result<unit, string> = writeChatBindingOf None root session chat now
+
+let private lastBinding (root: string) (session: string) (field: string) : string option =
+    try
+        match chatPath root session with
+        | Some p when File.Exists p -> (match JsonNode.Parse(File.ReadAllText p) with :? JsonObject as o -> str o field | _ -> None)
+        | _ -> None
+    with _ -> None
+
+/// The chat that ran `step next` last, however long ago, and its program.
+let lastChat (root: string) (session: string) : string option = lastBinding root session "chat"
+let lastEntry (root: string) (session: string) : string option = lastBinding root session "entry"
+
+/// The chat bound to a session: written within `seconds` before `now`.
+let chatBindingWithin (seconds: float) (root: string) (session: string) (now: DateTime) : string option =
     try
         match chatPath root session with
         | Some p when File.Exists p ->
             match JsonNode.Parse(File.ReadAllText p) with
             | :? JsonObject as o ->
                 match str o "chat", str o "at" |> Option.bind parseTime with
-                | Some c, Some at when (now.ToUniversalTime() - at).TotalSeconds <= chatBindingSeconds && (now.ToUniversalTime() - at).TotalSeconds >= -5.0 -> Some c
+                | Some c, Some at when (now.ToUniversalTime() - at).TotalSeconds <= seconds && (now.ToUniversalTime() - at).TotalSeconds >= -5.0 -> Some c
                 | _ -> None
             | _ -> None
         | _ -> None
     with _ -> None
+
+let chatBinding (root: string) (session: string) (now: DateTime) : string option = chatBindingWithin chatBindingSeconds root session now
 
 // ---------------------------------------------------------------------------
 // G3 (seventh fix round of D): the guard state from per-user state only. A run lock is "open" until the tool itself
@@ -770,7 +951,17 @@ let endedReleased = "released"
 let endedPath (root: string) (session: string) : string option =
     if safeName.IsMatch session then Some(Path.Combine(Registry.userRunsDirectory (), projectId root, session, "session.ended.json")) else None
 
-/// runId -> (how, at) of one session's ended runs. Empty when there are none or the file is unreadable.
+/// Why the ended runs of a session are not known: the file is there and cannot be read. Taken for none, a released run would go on.
+let endedFault (root: string) (session: string) : string option =
+    endedPath root session
+    |> Option.bind (fun p ->
+        let fault (why: string) = Some $"{p} cannot be read ({why}); it says which runs of the session ended. The human corrects it, or deletes it and ends the session with reins step close {session}"
+        match Settings.readObject p with
+        | Settings.JsonFile.NotThere -> None
+        | Settings.JsonFile.Unreadable why -> fault why
+        | Settings.JsonFile.Object o -> (match o["runs"] with :? JsonObject -> None | _ -> fault "it has no runs"))
+
+/// runId -> (how, at) of one session's ended runs. Empty when there are none or the file is unreadable (`endedFault`).
 let readEnded (root: string) (session: string) : Map<string, string * string> =
     try
         match endedPath root session with
@@ -793,9 +984,10 @@ let readEnded (root: string) (session: string) : Map<string, string * string> =
 /// Record that the tool saw `runId` of `session` end (`how`: completed | superseded | released). An existing record is
 /// kept (the first observation counts).
 let markEnded (root: string) (session: string) (runId: string) (how: string) (now: DateTime) : Result<unit, string> =
-    match endedPath root session with
-    | None -> Error "session name refused"
-    | Some p ->
+    match endedPath root session, endedFault root session with
+    | None, _ -> Error "session name refused"
+    | _, Some e -> Error e
+    | Some p, None ->
         let current = readEnded root session
         if current.ContainsKey runId then Ok()
         else
@@ -831,6 +1023,10 @@ let openLocksOf (root: string) (session: string) : string list =
         let ended = readEnded root session
         lockRunIdsIn dir |> List.filter (fun r -> not (ended.ContainsKey r))
 
+/// The human's accepted allowlist (`Secrets.snapshotDir`) lies next to the sessions of a project, and its file looks like a
+/// run lock. This one name is none; a session called like the folder is a session, and any other file in there is a lock.
+let private acceptedAllowlist = ("secrets-allowlist", "accepted")
+
 /// G3: every (session, engine run id) of the project with an open lock. Per-user state only; never throws.
 let openLocks (root: string) : (string * string) list =
     try
@@ -840,8 +1036,15 @@ let openLocks (root: string) : (string * string) list =
             [ for s in Directory.GetDirectories dir |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b)) do
                   let session = Path.GetFileName s |> string
                   if safeName.IsMatch session then
-                      for r in openLocksOf root session do yield session, r ]
+                      for r in openLocksOf root session do
+                          if (session, r) <> acceptedAllowlist then yield session, r ]
     with _ -> []
+
+/// `openLocks` of the workspace `root` belongs to and of all its copies (spec 021), each with its folder: the guard of one
+/// is the guard of all, because a session in a copy reaches the others with `--target` or `cd`.
+let openLocksAround (root: string) : (string * string * string) list =
+    [ for folder in (try Repos.workspaceAndCopies root with _ -> [ root ]) |> List.distinctBy projectId do
+          for (session, run) in openLocks folder do yield folder, session, run ]
 
 /// U6: a lock of `session`/`runId` under ANOTHER project id (the project folder was moved or copied): the project root
 /// it was made for. Never throws.

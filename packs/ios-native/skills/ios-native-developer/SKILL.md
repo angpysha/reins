@@ -23,6 +23,12 @@ Also honour `.agents/instructions/` (see core **Project instructions** /
   shuts down Sep 2026). No Carthage. See `skills/swift-package`.
 - Follow `rules/swift-style.mdc` for naming, concurrency, and error handling.
 
+## Card of a repo
+
+With a `Repo:` line in the brief the build, test and format commands of the brief replace the ones named here
+(`build.command` too). For a script of this pack that the brief does not name, give the repo:
+`-Folder <folder of the repo>`; without it the script stops, because it does not guess which repo is meant.
+
 ## Steps 7.4 / 7.5 / 7.6
 
 - **7.4 code**: small composable SwiftUI views; inject services via `@Environment`, never

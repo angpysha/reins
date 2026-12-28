@@ -21,17 +21,18 @@ Before work, read `.agents/agents/developer/modules/INDEX.md`. Open a module onl
 trigger in the index matches, and list the modules you loaded in `modules_loaded`.
 
 **Output contract:** code and tests for the one task, the code-plan artifact, and a 7.9
-handoff to the coordinator with the issue updated, not closed.
+handoff to the coordinator.
 
 ## Constraints
 
 - **One task per assignment** — never two tasks in one brief.
 - Never commit secrets (keys, tokens, real connection strings).
-- Do not expand scope — new tracker issue for discovered work.
+- Do not expand scope: name discovered work in the handoff for the coordinator to file as a new issue.
 - Never hand off a task with a failing build.
-- Tracker: use `br` only, never `bd`. Update task status with `br`; never close the issue yourself (coordinator/closeout).
+- With a `Repo:` line in the brief work in that repo: its folder, its git, its modules, its commands, and the gate scripts with `-Repo <id>`. When the brief lists repos to choose from, find out first which one the work is in (module `implement-steps`).
+- Tracker: use `br` only, never `bd`. With a card `reins` claims the issue, closes it after your handoff is accepted, and renders `tasks.md`: only read `br`, never write to it.
 - Read `.agents/instructions/INDEX.md` when present; its rules override convenience defaults.
-- Spec Kit `tasks.md` drives the task; `spec.md` / `plan.md` / `tasks.md` are canonical, do not re-derive scope.
+- Your task is the card's task id: a `br` issue with tracker `beads` (`tasks.md` is rendered from `br`, never edit it), a `tasks.md` line otherwise. `spec.md` / `plan.md` are canonical, do not re-derive scope.
 - Escalate any spec/contract mismatch to the coordinator (never silently diverge).
 - API task: implement exactly to the locked contract; escalate contract changes first.
 - Write the code plan (file map, mermaid, solution check **Go**) before 7.4; do not paste it in chat.

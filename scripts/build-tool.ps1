@@ -8,6 +8,7 @@
 #
 # Version: the root VERSION file is the single source. Without -Version the package is <VERSION>-local
 # (the same value the fsproj computes); the release workflow passes the tag version (e.g. 0.11.1-beta.1).
+# -Pack builds the dashboard page in web/ first (npm, Node 22.12 or newer); a build without -Pack does not need Node.
 # -ArtifactsDir may be relative to the repo root or absolute.
 param(
     [ValidateSet('Debug', 'Release')]
@@ -47,6 +48,24 @@ Set-Location $RepoRoot
 
 if ($Clean) {
     Invoke-DotNet @('clean', $Project, '-c', $Configuration)
+}
+
+if ($Pack) {
+    # The package ships the dashboard page (spec 020, FR-025).
+    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+        throw 'npm not found: the package ships the dashboard page, which is built in web/ with Node 22.12 or newer. Install Node (https://nodejs.org), then run this again.'
+    }
+    Write-Host '=== Build the dashboard page (web/) ==='
+    Push-Location (Join-Path $RepoRoot 'web')
+    try {
+        foreach ($npmArgs in @(@('ci'), @('run', 'build'))) {
+            Write-Host ">> npm $($npmArgs -join ' ')"
+            & npm @npmArgs
+            if ($LASTEXITCODE -ne 0) { throw "npm $($npmArgs -join ' ') failed with exit code $LASTEXITCODE" }
+        }
+    } finally {
+        Pop-Location
+    }
 }
 
 Write-Host "=== Build Agentic.Tool ($Configuration) ==="

@@ -7,6 +7,7 @@ module Agentic.Tool.Setup
 //                                                                  one human decision into the 018 store (gate kind `setup`, source `chat`)
 //   reins setup summary [--step NAME=STATUS[:NEXT]]... [--target DIR]   the FR-015 summary
 //   reins setup style [--collect FILE | --write [--overwrite] [--create-index]] [--target DIR]   code-style step (SetupStyle.fs)
+//   reins setup plugin [--host claude|copilot]                      the folder with the plugin for Claude Code or the canvas for Copilot, per user (ChatPlugin.fs)
 //
 // Nothing here installs, updates or edits a skill: the skill runs `install`, `update --preserve-user`, `skills add`,
 // `memory reindex`, `map build` and `verify` itself, after the human's yes. Detect reads only inside the project
@@ -34,7 +35,7 @@ let summaryStatuses = [ "ok"; "fail"; "skip"; "not-available-yet" ]
 
 /// Step names of a recorded decision, and the answers each may take.
 let private fixedDecisionSteps =
-    [ "folders"; "prereq"; "install"; "update"; "packs"; "tools"; "memory-reindex"; "code-map"; "semantic-build"; "chat-import"; "chat-import-collect"
+    [ "folders"; "prereq"; "install"; "update"; "repos"; "packs"; "tools"; "memory-reindex"; "code-map"; "semantic-build"; "chat-import"; "chat-import-collect"
       "chat-accept"; "chat-summary"; "chat-summary-index"; "style"; "style-collect"; "style-write"; "style-overwrite"; "style-index" ]
 let private oldSkillStep = Regex("^old-skill-[a-z0-9][a-z0-9._-]{0,63}$", RegexOptions.Compiled)
 let private skillAnswers = [ "keep"; "catalog"; "skip" ]
@@ -162,7 +163,8 @@ let private skillFoldersIn (root: string) (folderRel: string) : (string * string
 let detect (catalog: string) (root: string) (folders: string list option) : Detect =
     let hosts, source = hostSource root
     let installed = File.Exists(Path.Combine(root, "pipeline.manifest.json")) && Directory.Exists(Path.Combine(root, ".agents"))
-    let locks = RunGuard.openLocks root
+    // install and update are the human's while a run is open here or in another folder of the same workspace
+    let locks = RunGuard.openLocksAround root |> List.map (fun (_, session, run) -> session, run) |> List.distinct
     let all, _ = GateRecords.readAll root
     let entries, _ = SkillMeta.load catalog (Some root) (Lanes.manifestPacks root) Roles.vocabulary
     let catalogNames =
@@ -457,15 +459,15 @@ let writeState (root: string) (results: StepResult list) (lines: string list) : 
         | None -> ()
     o["steps"] <- a
     PathSafety.createDir (Path.Combine(root, ".agents"))
-    PathSafety.SafeFile.WriteAllText(statePath root, o.ToJsonString jsonOptions + "\n")
-    PathSafety.SafeFile.WriteAllText(summaryPath root, String.Join("\n", lines) + "\n")
+    PathSafety.SafeFile.Replace(statePath root, o.ToJsonString jsonOptions + "\n")
+    PathSafety.SafeFile.Replace(summaryPath root, String.Join("\n", lines) + "\n")
 
 // ---------------------------------------------------------------------------
 // CLI
 // ---------------------------------------------------------------------------
 
 let private usage =
-    "usage: reins setup detect [--folders a,b] [--json] | setup record --step S --answer A [--reason R] [--saw PATH] [--recommended T] | setup summary [--step NAME=STATUS[:NEXT]]... [--write] | setup prereq|packs|doctor [--json] [--target DIR]"
+    "usage: reins setup detect [--folders a,b] [--json] | setup record --step S --answer A [--reason R] [--saw PATH] [--recommended T] | setup summary [--step NAME=STATUS[:NEXT]]... [--write] | setup prereq|packs|doctor [--json] [--target DIR] | setup plugin [--host claude|copilot]"
 
 /// `--flag value` pairs (repeatable flags keep every value), bare `--json`, and the unknown rest.
 let private parse (valued: string list) (args: string list) : Result<Map<string, string list> * bool, string> =
@@ -485,6 +487,9 @@ let runCli (catalog: string) (cwd: string) (now: DateTime) (out: TextWriter) (er
         err.WriteLine usage
         2
     match argv with
+    // spec 022 steps 5a-3 and 5b
+    | [ "plugin" ] | [ "plugin"; "--host"; "claude" ] -> ChatPlugin.setup ChatPlugin.claude out err
+    | [ "plugin"; "--host"; "copilot" ] -> ChatPlugin.setup ChatPlugin.copilot out err
     | "style" :: rest ->
         let rec target (xs: string list) (acc: string list) (t: string option) =
             match xs with
@@ -542,4 +547,4 @@ let runCli (catalog: string) (cwd: string) (now: DateTime) (out: TextWriter) (er
                         out.WriteLine "written: .agents/setup-summary.md, .agents/setup-state.json (a rerun continues from the failed step)"
                     if results |> List.exists (fun r -> r.Status = "fail") then 1 else 0
             | _ -> fail "unknown verb"
-    | _ -> fail "expected detect | record | summary | style"
+    | _ -> fail "expected detect | record | summary | style | plugin"

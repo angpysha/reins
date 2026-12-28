@@ -227,6 +227,24 @@ Task: "Fill br-task-graph/preset.yml"
 
 ---
 
+## Phase: the link does not work in practice (found and repaired 2026-12-23; T047 open)
+
+Seen in a real install: the four presets are under `.specify/presets/`, but the installed `speckit-tasks` and `speckit-implement` commands do not hold their text, so the stock Spec Kit instructions apply. `br` had 11 issues of the feature, all still open while steps were done; the run's cards used `T001`-style ids, so all 23 `tracker_mirror` checks failed, and nothing said so. Cause (2026-12-23, reproduced with specify 0.16.4 on Claude and Copilot hosts): the presets declare their commands under `provides.commands`, and Spec Kit reads only `provides.templates`; it ignores the other key without a word. All five presets are affected, the extensions are not. Behind it: `reins update` counts "already installed" as done, so an install stays broken; `preset add` has no `--force`; Spec Kit's scripts need PyYAML as soon as a preset is installed; a second host gets the stock text; the preset text names a path that exists only in this repository; `verify` checks none of this.
+
+- [x] T037 Reproduce in a scratch install (Claude and Copilot hosts) and find why the preset text is not in the installed commands
+- [x] T038 Install, update and apply leave the commands with the preset text; `verify` reports it when tracker is `beads` and the text is missing
+- [x] T039 The `task_id` of an implement card is an id `br show` finds, so `tracker_mirror` works; a failed mirror is visible to the human
+- [x] T040 Decide who claims and closes an issue: the tool, in `step next` and `step done` (owner, 2026-12-23; contracts/implement-lifecycle.md)
+- [x] T046 `step next` claims, holds a card whose issue is blocked, and `step done` closes after acceptance and renders `tasks.md`; the agent texts say so
+- [x] T041 `core/agents/team-lead.md` calls `tasks.md` canonical, which contradicts this spec; behaviour with tracker `none` or without `br` is documented
+- [x] T043 A Python without PyYAML is reported with the command that fixes it, before a lane needs it
+- [x] T044 Every host of the install gets the preset text, not only the active one
+- [x] T045 `tasks.md` rendered from `br` has unique, stable ids that the dossier and the review package can read
+- [x] T042 Proof end to end with the real `br`: issues with dependencies, rendered `tasks.md`, cards with `br` ids, issues closed, mirror ok. Done on macOS with the real engine, `specify`, `br` and `pwsh`, lane `fast` up to `review-final`; a script stood in for the agents and created the issues with `br create`
+- [ ] T047 Not proven yet: a lane driven by a real model, with `/speckit.tasks` creating the issues itself; Windows and Linux
+
+---
+
 ## Notes
 
 - [P] = different files, no incomplete deps

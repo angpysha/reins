@@ -38,7 +38,17 @@ type Payload =
       AgentId: string option
       AgentType: string option
       Prompt: string option
+      /// Spec 022, Q25: `prompt_id` and `transcript_path`.
+      SentIn: RunGuard.SentIn option
       Source: string option
+      /// Spec 023: `notification_type` of Notification, and `tool_input.operation` of the language server tool.
+      Notice: string option
+      Operation: string option
+      /// `tool_input.prompt`: what a tool sends into this chat later.
+      Later: string option
+      Model: string option
+      /// Stop: something in the background goes on, or wakes the chat again.
+      GoesOn: bool
       /// From `tool_response`: a string is the error text of a failed call (docs); an object is a result.
       ToolOk: bool option
       /// Spec 019: the new text an edit tool writes (Write `content`, Edit `new_string`, MultiEdit `edits[].new_string`,
@@ -48,15 +58,23 @@ type Payload =
       Edits: (string * string * bool) list
       /// Spec 019: Grep/Glob `tool_input.path`.
       SearchPath: string option
-      /// Spec 019: Grep `tool_input.glob`.
+      /// Spec 019: Grep `tool_input.glob`, Glob `tool_input.pattern`.
       Glob: string option
       /// Spec 019: every string inside `tool_response`, joined by line breaks (capped).
-      ResponseText: string option }
+      ResponseText: string option
+      /// Spec 023 FR-017: Copilot sent it.
+      Copilot: bool
+      /// The input of the edit has the names of Copilot, whoever sent it.
+      CopilotEdit: bool
+      /// The path of an edit on Copilot goes up with `..`, as it stands in the call.
+      GoesUp: bool
+      /// The further files of the same call (a patch, a search in several paths), each as a call of its own.
+      Also: Payload list }
 
 let emptyPayload =
     { Event = None; SessionId = None; Cwd = None; ToolName = None; FilePath = None; Command = None
-      AgentId = None; AgentType = None; Prompt = None; Source = None; ToolOk = None
-      Contents = []; Edits = []; SearchPath = None; Glob = None; ResponseText = None }
+      AgentId = None; AgentType = None; Prompt = None; SentIn = None; Source = None; Notice = None; Operation = None; Later = None; Model = None; GoesOn = false; ToolOk = None
+      Contents = []; Edits = []; SearchPath = None; Glob = None; ResponseText = None; Copilot = false; CopilotEdit = false; GoesUp = false; Also = [] }
 
 /// Cap of the tool output text the post-tool hook scans.
 let responseCap = 4 * 1024 * 1024
@@ -88,8 +106,38 @@ let private str (o: JsonObject) (name: string) : string option =
         | _ -> None
     | _ -> None
 
-/// Parse the hook JSON. Unparsable or non-object input gives `emptyPayload` (never throws).
-let parsePayload (text: string) : Payload =
+/// The tools whose call changes files. Copilot gives its `apply_patch` the name `Edit`; the own name is read too.
+let private isEditCall (tool: string) : bool = List.contains tool [ "Edit"; "Write"; "MultiEdit"; "NotebookEdit"; "apply_patch" ]
+
+/// `p` with what the input of the tool holds under the names of Copilot. They are read whoever seems to have sent it: a field more
+/// or less in a payload must not switch a check off.
+let private withCopilotNames (o: JsonObject) (p: Payload) : Payload =
+    let place (path: string) = try (match p.Cwd with Some c -> Path.GetFullPath(path, c) | None -> path) with _ -> path
+    let calls =
+        match p.ToolName with
+        | Some tool when isEditCall tool ->
+            [ for f in CopilotHost.editedFiles o["tool_input"] do
+                  { p with
+                      ToolName = Some(if f.Content.IsSome then "Write" else "Edit")
+                      FilePath = Some(place f.Path)
+                      Contents = Option.toList f.Content @ (f.Edits |> List.map snd) @ p.Contents
+                      Edits = (f.Edits |> List.map (fun (before, after) -> before, after, false)) @ p.Edits
+                      CopilotEdit = true
+                      GoesUp = f.Path.Split('/', '\\') |> Array.contains ".." } ]
+        | Some "Read" -> [ for path in Option.toList p.SearchPath -> { p with FilePath = Some(place path) } ]
+        | Some("Grep" | "Glob") -> [ for path in CopilotHost.searchPaths o["tool_input"] -> { p with SearchPath = Some path } ]
+        | _ -> []
+    // the names of both in one call: what stands under each
+    let isSearch = p.ToolName = Some "Grep" || p.ToolName = Some "Glob"
+    let own = if not calls.IsEmpty && (p.FilePath.IsSome || (isSearch && p.SearchPath.IsSome)) then [ p ] else []
+    let p = match calls @ own with first :: rest -> { first with Also = rest } | [] -> p
+    match o["tool_result"] with
+    | :? JsonObject as r -> { p with ResponseText = responseText r; ToolOk = Some(str r "result_type" = Some "success") }
+    | _ -> p
+
+/// The payload, and the work that reads the names of Copilot in it: a patch may be long, so the hook does it within its time box.
+/// Unparsable or non-object input gives `emptyPayload` (never throws; the work may).
+let private readPayload (text: string) : Payload * (unit -> Payload) =
     try
         match JsonNode.Parse(text) with
         | :? JsonObject as o ->
@@ -140,20 +188,41 @@ let parsePayload (text: string) : Payload =
               Cwd = str o "cwd"
               ToolName = str o "tool_name"
               FilePath = fromInput "file_path" |> Option.orElse (fromInput "notebook_path")
-              Command = fromInput "command"
+              Command =
+                (match fromInput "command", fromInput "cwd" with
+                 // a tab of the terminal starts in a folder of its own
+                 | Some command, Some folder when str o "tool_name" = Some "mcp__terminal__run_in_terminal" && Some folder <> str o "cwd" -> Some $"cd {PipelineHome.quote folder} && {command}"
+                 | command, _ -> command)
               AgentId = str o "agent_id"
               AgentType = str o "agent_type"
               Prompt = str o "prompt"
+              SentIn = Option.map2 (fun id file -> ({ Prompt = id; File = file }: RunGuard.SentIn)) (str o "prompt_id") (str o "transcript_path") |> Option.filter (fun f -> f.Prompt.Length <= 200 && f.File.Length <= 4096)
               Source = str o "source"
+              Notice = str o "notification_type"
+              Operation = fromInput "operation"
+              Later = fromInput "prompt"
+              Model = str o "model"
+              GoesOn = [ "background_tasks"; "session_crons" ] |> List.exists (fun f -> match o[f] with :? JsonArray as a -> a.Count > 0 | _ -> false)
               ToolOk = ok
               Contents = contents
               Edits = edits
               SearchPath = fromInput "path"
-              Glob = fromInput "glob"
-              ResponseText = (match o["tool_response"] with null -> None | r -> responseText r) }
-        | _ -> emptyPayload
+              // a search by the type of a file, `ts`, is one for `*.ts`
+              Glob = fromInput (if str o "tool_name" = Some "Glob" then "pattern" else "glob") |> Option.orElse (fromInput "type" |> Option.filter ((<>) "all") |> Option.map ((+) "*."))
+              ResponseText = (match o["tool_response"] with null -> None | r -> responseText r)
+              Copilot = CopilotHost.isPayload o
+              CopilotEdit = false
+              GoesUp = false
+              Also = [] }
+            |> fun p -> p, fun () -> withCopilotNames o p
+        | _ -> emptyPayload, fun () -> emptyPayload
     with _ ->
-        emptyPayload
+        emptyPayload, fun () -> emptyPayload
+
+/// Parse the hook JSON. Unparsable or non-object input gives `emptyPayload` (never throws).
+let parsePayload (text: string) : Payload =
+    let p, whole = readPayload text
+    try whole () with _ -> p
 
 // ---------------------------------------------------------------------------
 // pre-edit (pure)
@@ -200,7 +269,7 @@ let guardedArea (rel: string) : string option =
     let k = HandoffRules.pathKey rel
     if k.StartsWith("_code_agent/", StringComparison.Ordinal) then
         let name = k.Substring(k.LastIndexOf('/') + 1)
-        if List.contains name toolOwnedSessionFiles || k.Contains("/runs.archive/") then Some "_code_agent/" else None
+        if List.contains name toolOwnedSessionFiles || k.Contains("/runs.archive/") || Protected.isReviewRound k || Protected.isHumanAnswer k then Some "_code_agent/" else None
     else HandoffRules.protectedAreaOf k
 
 /// The checks every host shares. Some decision, or None when the caller's own rule decides.
@@ -253,109 +322,263 @@ let preEditDecisionWithoutAgentField (i: PreEditInput) (anyDispatched: bool) : D
 // pre-bash (pure; D4, a heuristic that raises the bar against forging a human gate answer)
 // ---------------------------------------------------------------------------
 
-let private rx (p: string) = Text.RegularExpressions.Regex(p, Text.RegularExpressions.RegexOptions.IgnoreCase ||| Text.RegularExpressions.RegexOptions.CultureInvariant)
+/// These take a time that grows with the length of the command and not with its square: a check that does not end in time is none.
+let private rx (p: string) =
+    Text.RegularExpressions.Regex(p, Text.RegularExpressions.RegexOptions.IgnoreCase ||| Text.RegularExpressions.RegexOptions.CultureInvariant ||| Text.RegularExpressions.RegexOptions.NonBacktracking)
 
+/// A `!` may stand before each of these commands: git runs an alias that begins with it in a shell.
 /// `reins hook …`, a path ending in `/reins` or `\reins.exe`, quoted or not, anywhere in the command.
 /// Also `"hook"` / `'hook'`, and `$(command -v reins) hook` / the backtick form.
-let private hookCallRx = rx """(^|[\s;&|()`'"=])([^\s;&|()`'"]*[/\\])?(?:agentic-tool|reins)(\.exe)?['"`)]*\s+['"]?hook['"]?(\s|$|[;&|)`])"""
+let private hookCallRx = rx """(^|[\s;&|()`'"=!])([^\s;&|()`'"]*[/\\])?(?:agentic-tool|reins)(\.exe)?['"`)]*\s+['"]?hook['"]?(\s|$|[;&|)`])"""
 /// `dotnet … Agentic.Tool.dll hook` and `dotnet run --project …Agentic.Tool -- hook`.
 let private dllHookRx = rx """agentic\.tool(\.dll)?['"`)]*\s+(--\s+)?['"]?hook['"]?(\s|$|[;&|)`])"""
-/// A nested headless Claude Code session (`claude -p` / `--print`, also `npx @anthropic-ai/claude-code -p`): its prompt
-/// would reach our prompt-submit hook as if the human had typed it.
-let private claudePrintRx = rx """(^|[\s;&|()`'"=])([^\s;&|()`'"]*[/\\])?claude(-code)?(\.exe|\.cmd)?['"]?\s+([^;&|]*\s)?(-p|--print)(\s|=|$)"""
+/// Spec 023 FR-001: a call of `claude` with an option that starts, resumes or feeds a session, anywhere in the command (also
+/// `npx @anthropic-ai/claude-code -p`): what that session is told would reach our prompt-submit hook as if the human had typed it.
+/// `-c` and `-r` count only where `claude` is the first word of a text, since `rg claude -c` is a search.
+let private claudeStartRx =
+    rx ("""(^|[\s;&|()`'"=!])([^\s;&|()`'"]*[/\\])?claude(-code)?(\.exe|\.cmd)?['"]?\s+([^;&|]*\s)?(-[cd]*p[cd]*|--(print|bg|background|resume|continue))(\s|=|$)"""
+        + """|(^|[;&|()`'"!])([^\s;&|()`'"]*[/\\])?claude(-code)?(\.exe|\.cmd)?['"]?\s+(-[^\s;&|]+\s+)*-[cr](\s|$)""")
+
+/// What is text in a command: quoted words, comments, here-documents (also in `"$(cat <<'EOF' …)"`), lists such as `h=(a "b")`.
+let private textRx =
+    let hereDoc (start: string) = start + """-?[ \t]*(?<q>['"\\]?)(?<end>[A-Za-z_][\w.-]*)(?<rest>[^\n]*)\n(?>[\s\S]*?(?<=\n)[ \t]*\k<end>(?=[ \t]*(?:[\r\n)"'`]|$))|[\s\S]*)"""
+    lazy
+        (Text.RegularExpressions.Regex(
+            """\\.|\$?'(?:(?<=\$')(?:\\.|[^'\\])*|[^']*)(?:'|$)|"(?>(?:\\.|""" + hereDoc """\$\(\s*cat\s*<<""" + """|[^"\\])*)(?:"|$)|(?<![^\s;&|(])#[^\n]*|""" + hereDoc "(?<!<)<<" + """|(?<=\w)=\((?:[^()'"`$]|'[^']*'|"[^"`$]*")*\)""",
+            Text.RegularExpressions.RegexOptions.CultureInvariant))
+
+/// Where a command begins, and what may stand before its program.
+let private commandHead = """(?:^|[;&|\n`]|(?<!=)\(|(?<![^\s;&|(])\{(?=[ \t]))"""
+let private beforeProgram =
+    let starters = """env(?:[ \t]+-u[ \t]+\S+|[ \t]+-\S+)*|sudo(?:[ \t]+-[ughpCTDRrtU][ \t]+\S+|[ \t]+-\S+)*|timeout(?:[ \t]+-\S+)*[ \t]+\S+|gh|(?:npx|nohup|caffeinate|time|nice|command(?![ \t]+-v)|exec|setsid|xargs)(?:[ \t]+-\S+(?:[ \t]+\d+)?)*"""
+    $"""(?>[ \t]*)(?>(?:(?:do|then|else|\{{)[ \t]+|![ \t]*)*)(?>(?:(?:[a-z_]\w*=\S*|{starters})[ \t]+)*)"""
+
+/// `program` as the first word of a command, with a first argument that is not known to hand no text to a session, or fed by `|` or
+/// `<`. Before it may stand a word of the shell, `X=1`, and the programs of the list above, which start another one; more is not seen
+/// (FR-003).
+let private plainRx (program: string) (harmless: string) =
+    let call = $"""{beforeProgram}(?:[^\s;&|()<>`]*[/\\])?{program}(?:@[\w.-]+)?(?:\.exe|\.cmd)?"""
+    lazy
+        (Text.RegularExpressions.Regex(
+            $"""{commandHead}{call}(?:[ \t]*<|[ \t]+(?![;&|)>`]|\d*[<>]|{harmless})\S)|\|{call}(?:[ \t]*\d*>[^;&|\n]*)?(?:$|[\n;&]|[ \t]+\|)""",
+            Text.RegularExpressions.RegexOptions.IgnoreCase ||| Text.RegularExpressions.RegexOptions.CultureInvariant))
+
+let private claudePlainRx =
+    plainRx "claude(?:-code)?" """(?:--version|-v|--help|-h|logs|stop|doctor|update|upgrade|install|auth|setup-token|agents[^;&|\n]*[ \t]--json|[a-z][\w-]*[ \t]+(?:--help|-h)|mcp(?![ \t]+serve\b)|plugins?(?![ \t]+eval\b))(?:[\s;&|)`]|$)"""
+
+/// The same for `copilot`, whose session has the hooks of this folder too. What starts none is free.
+let private copilotStartRx =
+    rx """(^|[;&|()`'"!])([^\s;&|()`'"]*[/\\])?copilot(\.exe|\.cmd)?\s+([^;&|]*\s)?(-[pir]|--(prompt|interactive|resume|continue|connect|session-id|acp))(\s|=|$)"""
+let private copilotPlainRx =
+    plainRx "copilot" """(?:--version|-v|version|--help|-h|help|update|(?:mcp|plugins?)[ \t]+list)(?:[\s;&|)`]|$)"""
+
+let private programRx = rx """\A['"]([^\n]*[/\\])?(claude|claude-code|copilot)(\.exe|\.cmd)?['"]\z"""
+let private beginsCommandRx =
+    lazy (Text.RegularExpressions.Regex(commandHead + beforeProgram + @"\z", Text.RegularExpressions.RegexOptions.IgnoreCase ||| Text.RegularExpressions.RegexOptions.CultureInvariant))
+/// The quoted word begins a command, and is no pattern of a `case`.
+let private beginsCommand (c: string) (m: Text.RegularExpressions.Match) : bool =
+    let from = max 0 (m.Index - 200)
+    beginsCommandRx.Value.IsMatch((if from = 0 then "" else "_") + c.Substring(from, m.Index - from))
+    && not (c.Substring(m.Index + m.Length).TrimStart(' ', '\t').StartsWith '|' || c.Substring(m.Index + m.Length).TrimStart(' ', '\t').StartsWith ')')
+/// What stands before the text of a shell.
+let private shellTextRx = rx """(^|[\s;&|(/])(ba|z|da)?sh([ \t]+-\w+)*[ \t]+-\w*c[ \t]*\z"""
+
+/// The command without its texts, but for the text a shell runs, which stands on a line of its own, and the program in quotes.
+/// `keepQuoted`: quoted words stay, but for one that holds a here-document.
+let rec private withoutTexts (keepQuoted: bool) (c: string) : string =
+    textRx.Value.Replace(c, fun m ->
+        match m.Value[0] with
+        | '\\' -> m.Value
+        | '#' -> ""
+        | '<' -> "<<" + m.Groups["rest"].Value.TrimStart('\'', '"') + "\n"
+        | '\'' | '"' | '$' when keepQuoted && not m.Groups["end"].Success -> m.Value
+        | '\'' | '"' when shellTextRx.IsMatch(c.Substring(max 0 (m.Index - 60), min m.Index 60)) -> "\n" + withoutTexts false (m.Value.Trim(m.Value[0])) + "\n"
+        | '\'' | '"' when programRx.IsMatch m.Value && beginsCommand c m -> programRx.Match(m.Value).Groups[2].Value
+        | _ -> "_")
+
+let private substitutedRx = rx """[(`!][ \t]*([^\s;&|()`'"]*[/\\])?(claude|copilot)"""
+
+/// Every command of the line only takes words to say or to write down, so a quoted one starts nothing.
+let private onlySays (c: string) : bool =
+    not (substitutedRx.IsMatch c)
+    && (withoutTexts false c).Split([| ';'; '&'; '|'; '\n' |])
+       |> Array.forall (fun s -> List.contains (s.Trim().Split([| ' '; '\t' |])[0]) [ ""; "gh"; "br"; "printf"; "echo"; "cd" ])
+
+let private messageRx = rx """[ \t](-[abd-z]*m|--message|--body)[ \t=]*\z"""
+/// Without a message that comes as `-m "$(cat <<'EOF' …)"`, when nothing in it is run.
+let private withoutMessage (c: string) : string =
+    textRx.Value.Replace(c, fun m ->
+        if m.Value[0] = '"' && m.Groups["end"].Success && not (substitutedRx.IsMatch m.Value) && messageRx.IsMatch(c.Substring(max 0 (m.Index - 40), min m.Index 40)) then "_" else m.Value)
+
+let private startsClaude (c: string) : bool =
+    c.Contains("claude", StringComparison.OrdinalIgnoreCase)
+    && ((claudeStartRx.IsMatch(withoutMessage c) && not (onlySays c)) || claudePlainRx.Value.IsMatch(withoutTexts false c))
+
+let private startsCopilot (c: string) : bool =
+    c.Contains("copilot", StringComparison.OrdinalIgnoreCase) && ((copilotStartRx.IsMatch(withoutMessage c) && not (onlySays c)) || copilotPlainRx.Value.IsMatch(withoutTexts false c))
+
+let private pipedIntoRx = rx """\A[ \t]*(git|gh|br|cat|tee|head|tail|grep|rg|wc|sort|less)(\s|$)"""
+/// The programs that take words to say, to write down or to look for.
+let private saysRx = rx """\A[ \t]*(echo|printf|br|cat|tee|grep|egrep|fgrep|rg|gh[ \t]+(pr|issue|release)|git[ \t]+(-C[ \t]+\S+[ \t]+)?(commit|tag|notes|log))(\s|$)"""
+/// `"$(cat <<'EOF'`
+let private catHeadRx = rx """\A"\$\([ \t]*cat[ \t]*<<-?[ \t]*['"\\]([a-z_][\w.-]*)['"]?[ \t]*\z"""
+/// The text is all of it one here-document that nothing reads but `cat`.
+let private onlyCats (text: string) : bool =
+    match text.Split '\n' |> List.ofArray with
+    | head :: body when catHeadRx.IsMatch head ->
+        (match body |> List.skipWhile (fun l -> l.Trim() <> catHeadRx.Match(head).Groups[1].Value) with
+         | _ :: rest -> String.Join("\n", rest).Trim() = ")\""
+         | [] -> false)
+    | _ -> false
+
+/// `$_`, the last word of the command before.
+let private lastWordRx = rx """\$(_\b|\{_\W)"""
+let private againRx = rx """\$(_\b|\{_\W)|\beval\b|\bprintf[ \t]+-v"""
+
+/// The command without the texts that such a program is given. One that the shell reads for commands of its own stays, and so does
+/// everything when a program that may run its input is fed.
+let withoutSaid (command: string) : string =
+    let texts = ResizeArray<string * bool>()
+    /// What was said is taken up again, and may be run.
+    let isReused = ref false
+    let bare =
+        textRx.Value.Replace(command, fun m ->
+            match m.Value[0] with
+            | '\\' -> m.Value
+            | '#' -> ""
+            | first ->
+                let live = Text.RegularExpressions.Regex.Replace(m.Value, @"\\.", "")
+                // the mark of a here-document in quotes keeps the shell from reading it
+                let isText = first = '\'' || (first = '<' && m.Groups["q"].Value <> "") || onlyCats m.Value
+                let isRead = not isText && (live.Contains '`' || live.Contains "$(")
+                if not isText && lastWordRx.IsMatch live then isReused.Value <- true
+                texts.Add((m.Value, isRead))
+                $"\001{texts.Count - 1}\002" + (if first = '<' then m.Groups["rest"].Value.TrimStart('\'', '"') + "\n" else ""))
+    let back (saidOnly: bool) (part: string) =
+        Text.RegularExpressions.Regex.Replace(part, "\001([0-9]+)\002", fun m -> match texts[int m.Groups[1].Value] with text, isRead when isRead || not saidOnly -> text | _ -> "_")
+    let parts = Text.RegularExpressions.Regex.Split(bare, @"(\|\|?|[;&\n])")
+    let feeds = parts |> Array.pairwise |> Array.exists (fun (a, b) -> a = "|" && not (pipedIntoRx.IsMatch b))
+    if feeds || isReused.Value || againRx.IsMatch bare || command.Contains '\001' || bare.IndexOfAny [| '('; '`' |] >= 0 then command
+    else parts |> Array.map (fun part -> back (saysRx.IsMatch part && not (part.Contains "--pre" || part.Contains "--hostname-bin")) part) |> String.concat ""
+
 /// X8: the argument-list form of a script (`['reins', 'hook', …]`).
 let private listHookRx = rx """(?:agentic-tool|reins)(\.exe)?['"]\s*,\s*['"]hook['"]"""
 /// X8: the state directory through its variable or a glob over its name.
 let private stateVarRx = rx """([$%]\{?(env:)?AGENTIC_PIPELINE_HOME)|(\.agentic[-_a-z]*[*?\[])"""
 
+/// Another folder of state or of chats, and a call of reins after it.
+let private homeSetRx = rx """(?:(?:^|[\s;&|()`'"])|\$env:)(?:AGENTIC_PIPELINE_HOME|CLAUDE_CONFIG_DIR|HOME|USERPROFILE)\s*=[^=]"""
+let private callRx = rx """(?:^|[\s;&|()`'"/\\])(?:agentic-tool|reins|agentic\.tool\.dll)(?:\.exe)?['"]?\s"""
+
+/// The variable stands before a command that is not reins, and is for that one alone. Only for these programs: with others, and with
+/// brackets or an input, it can hold for what follows.
+let private isSetForAnother (c: string) : bool =
+    let isGiven (w: string) = Text.RegularExpressions.Regex.IsMatch(w, @"\A[A-Za-z_]\w*=")
+    c.IndexOfAny("(){}`<".ToCharArray()) < 0
+    && Secrets.commandSegments c
+       |> List.forall (fun words ->
+           let text = String.Join(" ", words) + " "
+           not (homeSetRx.IsMatch text)
+           || (not (callRx.IsMatch text)
+               && (match words |> List.skipWhile (fun w -> w = "env" || isGiven w) with
+                   | program :: _ when words.Length > 1 && (words.Head = "env" || isGiven words.Head) -> List.contains program [ "dotnet"; "npm"; "npx"; "node"; "python"; "python3"; "pytest"; "make"; "cargo"; "go"; "git" ]
+                   | _ -> false)))
+
 /// P1/P4: commands only the human runs while an agent-step session is in progress: they accept files agents wrote
-/// (`--retry` takes the baselines again) or write the installation (the tool's own writes count as the tool's).
+/// (`--retry` takes the baselines again, `--accept-dirty` takes over changes in a repo, `--share-folder` lets two sessions work in one folder), change which repos are checked, or write the installation (the tool's own writes count as the tool's).
 let private humanOnlyRx =
-    rx """(^|[\s;&|()`'"=])([^\s;&|()`'"]*[/\\])?(?:agentic-tool|reins)(\.exe)?['"]?\s+((apply|update|install|sync)(\s|$|[;&|)])|step\s+override\b|step\s+close\b|workspace\s+confirm\b|owner\s+(accept-unknown|approve-reason)\b|review\s+triage\b|skills\s+(add|bind|remove|update)\b|step\s+next\b[^;&|]*\s--(retry|accept-protected)\b)"""
+    rx """(^|[\s;&|()`'"=!])([^\s;&|()`'"]*[/\\])?(?:(?:agentic-tool|reins|agentic\.tool\.dll)(\.exe)?['"]?\s+(?:--\s+)?|agentic\.tool(?:\.exe['"]?\s+(?:--\s+)?|\s+--\s+))((apply|update|install|sync)(\s|$|[;&|)])|step\s+override\b|step\s+close\b|step\s+forget\b|workspace\s+confirm\b|owner\s+(accept-unknown|approve-reason)\b|review\s+triage\b|review\s+verdict\b[^;&|]*\s['"]?(approved|changes_requested)\b|skills\s+(add|bind|remove|update)\b|repos\b[^;&|]*\s['"]?(add|remove)\b|step\s+next\b[^;&|]*\s['"]?--(retry|accept-protected|accept-dirty|share-folder)\b)"""
 
-/// U10: commands whose quoted arguments are text, not commands.
-let private grepLike = set [ "grep"; "egrep"; "fgrep"; "rg"; "ag"; "pgrep" ]
-// A grep's quoted pattern is its own text; one piped into a shell is not blanked (see `safeSinks`).
-let private echoLike = set [ "echo"; "printf" ]
-/// Commands a grep may be piped into with its quoted pattern still counted as text.
-let private safeSinks = set [ "head"; "tail"; "wc"; "sort"; "uniq"; "less"; "more"; "cat"; "cut"; "tr"; "grep"; "rg" ]
+/// `review triage <session> list` decides nothing: free, when nothing but the end of the command follows.
+let private triageListRx = rx """\breview\s+triage\s+[\w.-]+\s+list[ \t]*(?<end>$|[;&|)\n])"""
+let private isHumanOnly (c: string) : bool = humanOnlyRx.IsMatch(triageListRx.Replace(c, "review findings list${end}"))
 
-/// One command of a command line: its text, its words (quotes kept) and the operator after it.
-type private Segment = { Text: string; Next: string }
+/// Words handed to `reins` from somewhere else: which ones is not known here.
+let private xargsRx = rx """\bxargs\b[^;&|\n]*(?:agentic[-.]tool|reins)\b"""
 
-/// Split a command line at `;`, `&&`, `||`, `|` and line breaks outside quotes.
-let private segments (c: string) : Segment list =
-    let acc = ResizeArray<Segment>()
-    let cur = Text.StringBuilder()
+/// A command as the shell reads its words: quotes and backslashes taken away, so `reins 'repos' remove` and
+/// `--accept-dir""ty` are the words they become. An operator inside quotes is text (`_`).
+let private asWords (command: string) : string =
+    let sb = Text.StringBuilder()
     let mutable q = '\000'
     let mutable i = 0
-    let push (op: string) =
-        acc.Add { Text = cur.ToString(); Next = op }
-        cur.Clear() |> ignore
-    while i < c.Length do
-        let ch = c[i]
-        if q <> '\000' then
-            cur.Append(ch) |> ignore
-            if ch = q then q <- '\000'
+    while i < command.Length do
+        let ch = command[i]
+        if ch = '\\' && q <> '\'' && i + 1 < command.Length then
+            (match command[i + 1] with
+             | ';' | '&' | '|' -> sb.Append '_' |> ignore
+             | next -> sb.Append next |> ignore)
             i <- i + 1
-        elif ch = '\'' || ch = '"' then
-            q <- ch
-            cur.Append(ch) |> ignore
-            i <- i + 1
-        elif (ch = '&' || ch = '|') && i + 1 < c.Length && c[i + 1] = ch then
-            push (string ch + string ch)
-            i <- i + 2
-        elif ch = '|' || ch = ';' || ch = '\n' then
-            push (string ch)
-            i <- i + 1
-        else
-            cur.Append(ch) |> ignore
-            i <- i + 1
-    push ""
-    acc |> Seq.toList
+        elif q <> '\000' && ch = q then q <- '\000'
+        elif q = '\000' && (ch = '\'' || ch = '"') then q <- ch
+        elif q = '\000' && ch = '$' && i + 1 < command.Length && (command[i + 1] = '\'' || command[i + 1] = '"') then ()
+        elif q <> '\000' && (ch = ';' || ch = '&' || ch = '|' || ch = '\n') then sb.Append '_' |> ignore
+        else sb.Append ch |> ignore
+        i <- i + 1
+    sb.ToString()
 
-let private firstWord (seg: string) =
-    seg.Trim().Split([| ' '; '\t' |], StringSplitOptions.RemoveEmptyEntries)
-    |> Array.skipWhile (fun w -> w.Contains('=') && not (w.StartsWith("-")))
-    |> Array.tryHead
-    |> Option.map (fun w -> Path.GetFileName(w.Trim('"', '\'')).ToLowerInvariant())
-    |> Option.defaultValue ""
+let private quotedRx = rx "'[^']*'|\"[^\"]*\""
 
-let private quotedRx = Text.RegularExpressions.Regex("'[^']*'|\"[^\"]*\"")
+/// A path as the shell reads it in `folder`; None when that is not known.
+let private pathFrom (folder: string option) (path: string) : string option =
+    try
+        if path = "~" || path.StartsWith "~/" then Some(Environment.GetFolderPath Environment.SpecialFolder.UserProfile + path.Substring 1)
+        elif Path.IsPathRooted path then Some path
+        else folder |> Option.map (fun f -> Path.GetFullPath(Path.Combine(f, path)))
+    with _ -> None
 
-/// U10 (pure): the command line with the quoted text blanked where it is only text: a standalone `echo`/`printf`
-/// (not piped and not redirected), a `grep`/`rg` pattern (not piped into anything but a pager or counter), and
-/// `git commit -m`. Unchanged when the line has a command substitution (`$(…)`, backticks).
-let textBlanked (command: string) : string =
-    if command.Contains("$(") || command.Contains("`") then command
-    else
-        let segs = segments command
-        let arr = segs |> List.toArray
-        let parts =
-            arr
-            |> Array.mapi (fun i s ->
-                let w = firstWord s.Text
-                let nextWord = if s.Next = "|" && i + 1 < arr.Length then firstWord arr[i + 1].Text else ""
-                let blank =
-                    (echoLike.Contains w && s.Next <> "|" && not (s.Text.Contains(">")))
-                    || (grepLike.Contains w && (s.Next <> "|" || safeSinks.Contains nextWord))
-                    || (w = "git" && Text.RegularExpressions.Regex.IsMatch(s.Text, @"\scommit(\s|$)"))
-                (if blank then quotedRx.Replace(s.Text, "''") else s.Text) + s.Next)
-        String.Join("", parts)
+/// The commands of a text, each with the folder it runs in: `cd X` before it counts. A `cd` itself is that folder and no words.
+let private inFolders (cwd: string option) (command: string) : (string option * string list) list =
+    Secrets.commandSegments command
+    |> List.mapFold (fun from seg ->
+        match seg with
+        | "cd" :: rest ->
+            let into = rest |> List.tryFind (fun w -> not (w.StartsWith '-')) |> Option.bind (pathFrom from)
+            (into, []), (into |> Option.orElse from)
+        | _ -> (from, seg), from) cwd
+    |> fst
 
-/// P3 (X5): `reins step next <session>` in a Bash command: the session it drives (and `--target`, when given).
-let private stepNextRx = rx """(^|[\s;&|()'"=])([^\s;&|()'"]*[/\\])?(?:agentic-tool|reins)(\.exe)?\s+step\s+next\s+([A-Za-z0-9_][A-Za-z0-9_.-]*)"""
-let private targetRx = rx """--target\s+("([^"]+)"|'([^']+)'|(\S+))"""
-
-let stepNextOf (command: string) : (string * string option) option =
-    let m = stepNextRx.Match(command)
-    if not m.Success then None
-    else
-        let t = targetRx.Match(command)
-        let target =
-            if not t.Success then None
-            else [ t.Groups[2].Value; t.Groups[3].Value; t.Groups[4].Value ] |> List.tryFind (fun v -> v <> "")
-        Some(m.Groups[4].Value, target)
+/// P3 (X5): the sessions a Bash command drives with `reins step next <session>`, each with its folder. Also `reins review parts
+/// <session>`: the chat that shows the files is the one that may answer (spec 022), and `reins review answer <session>`, which may give
+/// it questions for the human. Seen are options in any order, a quoted name, `dotnet … Agentic.Tool.dll`, a shell's `-c`, `eval` and
+/// `$(…)`; not a name in a variable, and nothing that is only text or help.
+let sessionsDriven (cwd: string option) (command: string) : (string * string option) list =
+    let isTool (w: string) = List.contains (Secrets.cmdName w) [ "reins"; "agentic-tool"; "agentic.tool"; "agentic.tool.dll" ]
+    let isText (w: string) = List.contains (Secrets.cmdName w) [ "echo"; "printf"; "grep"; "egrep"; "fgrep"; "rg"; "git"; "gh"; "br" ]
+    let rec session (args: string list) =
+        match args with
+        | ("--target" | "--spec" | "--retry" | "--round") :: _ :: rest -> session rest
+        | a :: rest when a.StartsWith '-' -> session rest
+        | a :: _ when Text.RegularExpressions.Regex.IsMatch(a, @"^\w[\w.-]*$") -> Some a
+        | _ -> None
+    let rec call (folder: string option) (words: string list) =
+        match words with
+        | w :: "--" :: rest when isTool w -> call folder (w :: rest)
+        | w :: ("step" :: "next" :: args | "review" :: ("parts" | "answer") :: args) when isTool w ->
+            if args |> List.exists (fun a -> a = "--help" || a = "-h") then None
+            else
+                let target = args |> List.pairwise |> List.tryPick (fun (a, b) -> if a = "--target" then Some b else None)
+                session args |> Option.map (fun s -> s, (match target with Some t -> pathFrom folder t | None -> folder))
+        | _ :: rest -> call folder rest
+        | [] -> None
+    let isCode (option: string) = option = "eval" || (option.StartsWith '-' && option.EndsWith 'c' && option.Length < 6)
+    let rec within (depth: int) (cwd: string option) (text: string) : (string * string option) list =
+        [ for folder, words in inFolders cwd (withoutTexts true text) do
+              let onlyText = words.IsEmpty || isText words.Head
+              if not onlyText then yield! Option.toList (call folder words)
+              // a quoted word that is run
+              if depth < 3 then
+                  for before, word in List.pairwise ("" :: words) do
+                      if word.Contains ' ' then
+                          if not onlyText && isCode before then yield! within (depth + 1) folder word
+                          else
+                              match word.IndexOf("$(", StringComparison.Ordinal) with
+                              | -1 -> ()
+                              | at -> yield! within (depth + 1) folder (word.Substring(at + 2)) ]
+    if [ "next"; "parts"; "answer" ] |> List.exists command.Contains then
+        // no command names more; each is a file to write
+        within 0 cwd (Secrets.joinedLines command) |> List.distinct |> List.truncate 20
+    else []
 
 /// Spellings of the per-user state directory a command may use: the full path, `~`, `$HOME`, `${HOME}`,
 /// `%USERPROFILE%` and `$env:USERPROFILE` forms when it is under the home folder, and the default folder name.
@@ -373,18 +596,28 @@ let stateDirSpellings (stateDir: string) (home: string) : string list =
     |> List.distinct
 
 /// Why a Bash command is blocked while an agent-step session is in progress, or None (pure). It runs a hook of this
-/// tool (only the host may), starts a headless Claude Code session, or names the per-user state directory (the run
+/// tool (only the host may), starts or feeds a Claude Code session, or names the per-user state directory (the run
 /// locks, gate ledgers and recorded human answers). A heuristic on the command text: a script file that does the same
 /// is not seen.
 let bashGuardHit (stateSpellings: string list) (command: string) : string option =
-    let c = textBlanked (command.Trim())
+    // in one plain search, echo or commit message only an unquoted path counts
+    let c = if Secrets.isOnlyText command then quotedRx.Replace(command, "''") else Secrets.joinedLines command
     if c.Trim() = "" then None
     elif hookCallRx.IsMatch c || dllHookRx.IsMatch c || listHookRx.IsMatch c then
         Some "it runs an reins hook; only the host runs hooks (the prompt-submit hook records the human's gate answers)"
-    elif claudePrintRx.IsMatch c then
-        Some "it starts a headless Claude Code session (claude -p), whose prompt would reach the prompt-submit hook as the human's"
-    elif humanOnlyRx.IsMatch c then
-        Some "it is a human-only command while an agent-step session is in progress (--retry, --accept-protected, step override, step close, workspace confirm, owner accept-unknown, owner approve-reason, review triage, skills add/bind/remove/update, apply, update, install and sync accept or install files an agent could have written, or end a session); the human runs it in a terminal"
+    elif startsClaude c then
+        Some "it starts, resumes or feeds a Claude Code session, and what that session is told would reach the prompt-submit hook as the human's (free are claude --version, --help, doctor, logs, stop, claude agents --json, claude mcp and claude plugin)"
+    elif startsCopilot c then
+        Some "it starts or resumes a session of Copilot, which could answer or edit with other rights than its card has; only the exact command of an open card starts one, dispatch.command unchanged and nothing around it (free are copilot --version, --help, help, update, mcp list and plugin list). When that command is refused too, the card has another one now, or what reins noted of it is gone: run reins step next <session> again and take the command it gives"
+    elif Secrets.writesNamed "pipeline.manifest.json" c then
+        Some "it writes pipeline.manifest.json, which only the human changes while a run is open (reading it is free)"
+    elif xargsRx.IsMatch c then Some "it hands words to reins through xargs, and which ones is not known here"
+    elif isHumanOnly c || isHumanOnly (asWords c) then
+        Some "it is a human-only command while an agent-step session is in progress (--retry, --accept-protected, --accept-dirty, --share-folder, step override, step close, step forget, workspace confirm, owner accept-unknown, owner approve-reason, review triage (its list is free), review verdict approved or changes_requested, skills add/bind/remove/update, repos add/remove, apply, update, install and sync accept or install files an agent could have written, answer a review, change which repos are checked, let two sessions work in one folder, or end a session); the human runs it in a terminal"
+    elif Secrets.writesReviewRound c then
+        Some "it writes into the folder of a review round (_code_agent/<session>/review/round-<n>/) or what the human answered (review/owner/reasons/, requests.json, accepted-unknown.json, prior-work/answer.json), which only reins writes; reading it is free, a finding is stored with reins review findings add, and a reason or a decision is given by the human"
+    elif (let m = homeSetRx.Match c in m.Success && callRx.IsMatch(c, m.Index)) && not (isSetForAnother c) then
+        Some "it runs reins with another AGENTIC_PIPELINE_HOME, CLAUDE_CONFIG_DIR or HOME, and then reins finds neither the open run nor the chats; when the variable is for another command, run reins in a call of its own"
     elif stateVarRx.IsMatch c then
         Some "it names the per-user run state (AGENTIC_PIPELINE_HOME or a glob over .agentic-pipeline: run locks, gate ledgers, recorded human answers), which only the tool writes"
     else
@@ -392,14 +625,15 @@ let bashGuardHit (stateSpellings: string list) (command: string) : string option
         | Some s -> Some $"it names the per-user run state ({s}: run locks, gate ledgers, recorded human answers), which only the tool writes"
         | None -> None
 
-/// G3: how the human ends the sessions that keep the guard on (an abandoned one too), for the block messages.
+/// G3: how the human ends the sessions that keep the guard on (an abandoned one too), for the block messages. Each is what
+/// `step close` takes: the session, with `--target` when it works in another folder of the workspace.
 let closeHint (sessions: string list) =
     match sessions with
     | [] -> "to end an abandoned session the human runs reins step close <session> in a terminal"
     | ss -> $"""guarded session(s): {String.Join(", ", ss)}; to end an abandoned one the human runs in a terminal: {String.Join(" ; ", ss |> List.map (fun s -> $"reins step close {s}"))}"""
 
 let bashBlockMessageFor (sessions: string list) (why: string) =
-    $"reins: Bash command blocked: {why} (a check on the command text; quoted text of echo, grep/rg and git commit -m is not counted). An agent-step session is in progress; a gate is answered only by the human in the chat, then reins step done <session> <gate> --verdict V. {closeHint sessions}."
+    $"reins: Bash command blocked: {why} (a check on the command text). {Secrets.onlyTextHint} An agent-step session is in progress; a gate is answered only by the human, in the chat or signed in a terminal, then reins step done <session> <gate> --verdict V. {closeHint sessions}."
 
 let bashBlockMessage (why: string) = bashBlockMessageFor [] why
 
@@ -438,6 +672,12 @@ let secretEditDecision (display: string) (allowlistFile: bool) (manifestSecretsC
         )
     else Allow
 
+let private unclearManifestEdit (display: string) : Decision =
+    Block(
+        $"reins: edit of {display} blocked: it cannot be told whether it changes orchestration.secrets, which only the human changes. "
+        + "The old lines must stand in the file exactly once: copy them as they are, blanks included, with enough lines around them."
+    )
+
 /// pre-read: a protected secret file named by Read `file_path`, Grep/Glob `path`, or a Grep `glob` aimed at secret files.
 /// `isProtected`: the path check (the IO-aware `Secrets.protectedReadOf` in the hook; the name rules in tests).
 let preReadDecisionWith (cfg: Secrets.Config) (isProtected: string -> string option) (tool: string option) (filePath: string option) (searchPath: string option) (glob: string option) : Decision =
@@ -465,7 +705,8 @@ let preReadDecisionWith (cfg: Secrets.Config) (isProtected: string -> string opt
 let preReadDecision (cfg: Secrets.Config) (tool: string option) (filePath: string option) (searchPath: string option) (glob: string option) : Decision =
     preReadDecisionWith cfg (Secrets.protectedFileOf cfg) tool filePath searchPath glob
 
-/// pre-bash: `reins secrets accept` (human-only, always), a literal secret in the command text, a command that
+/// pre-bash: `reins secrets accept` (human-only, always), an answer to a review that is not the chat's, `reins worktree remove` (the same: the locks that turn the other
+/// guard on lie in the copy, not here), a literal secret in the command text, a command that
 /// prints secret material, a commit that skips the pre-commit scan, or a write to the gitleaks allowlist files.
 /// `isProtected`: the path check for files read now (IO-aware in the hook).
 let bashSecretDecisionWith (cfg: Secrets.Config) (isProtected: string -> string option) (command: string) : Decision =
@@ -473,12 +714,46 @@ let bashSecretDecisionWith (cfg: Secrets.Config) (isProtected: string -> string 
     if Secrets.runsSecretsAccept command then
         Block(
             "reins: Bash command blocked: reins secrets accept is a human-only command (it puts the edited .gitleaks.toml, .gitleaksignore and orchestration.secrets into effect); "
-            + "the human runs it in a terminal. If a finding is a false positive, tell the human which file, line and rule."
+            + "the human runs it in a terminal. If a finding is a false positive, tell the human which file, line and rule. "
+            + Secrets.onlyTextHint
         )
     elif Secrets.runsPriorWorkAnswer command then
         Block(
             "reins: Bash command blocked: reins prior-work answer is a human-only command (the human decides what happens to a request that repeats or contradicts earlier work: stop, extend or proceed); "
-            + "show the human the earlier work the gate lists and let them run it in a terminal."
+            + "show the human the earlier work the gate lists and let them run it in a terminal. "
+            + Secrets.onlyTextHint
+        )
+    elif Secrets.runsWorktreeRemove command then
+        Block(
+            "reins: Bash command blocked: reins worktree remove is a human-only command (it takes the copy of a session away, with its folder); "
+            + "the human runs it in a terminal. reins worktree add and list are free to use. "
+            + Secrets.onlyTextHint
+        )
+    elif Secrets.runsKeyChange command then
+        Block(
+            "reins: Bash command blocked: reins key add, remove and reset are human-only commands (these keys prove that an answer is the human's); the human runs them in a terminal. reins key list is free to use. "
+            + Secrets.onlyTextHint
+        )
+    elif Secrets.runsPace command && Secrets.runsPace (withoutSaid command) then
+        Block(
+            "reins: Bash command blocked: reins pace is a human-only command (it shows and changes what reins keeps of how fast the human answers, which is for nobody else); the human runs it in a terminal. "
+            + Secrets.onlyTextHint
+        )
+    elif Secrets.runsSigned command then
+        Block(
+            "reins: Bash command blocked: an answer with --sign is the human's, who signs it in a terminal of their own. Tell the human the command and wait. "
+            + Secrets.onlyTextHint
+        )
+    elif Secrets.runsReviewAnswer command then
+        Block(
+            "reins: Bash command blocked: the answer to a review is the human's. An agent may only run reins review answer <session> [--round N], alone, with no file, no input and nothing around it: it takes the answer the human typed in the chat. "
+            + "Show the files with reins review parts <session> and wait for the human's message. "
+            + Secrets.onlyTextHint
+        )
+    elif Secrets.runsReviewMore command then
+        Block(
+            "reins: Bash command blocked: reins review more is a human-only command (it allows a review round after the limit); the human runs it in a terminal. "
+            + Secrets.onlyTextHint
         )
     elif not hits.IsEmpty then
         Block(
@@ -649,14 +924,7 @@ let toolSummary (checkedAt: string option) (tools: (string * string * string) li
 /// Time box for one hook (the installed hook timeout is longer, so the host never kills us first).
 let timeBoxMs = 4000
 
-let private tryObj (path: string) : JsonObject option =
-    try
-        if File.Exists(path) then
-            match JsonNode.Parse(File.ReadAllText(path)) with
-            | :? JsonObject as o -> Some o
-            | _ -> None
-        else None
-    with _ -> None
+let private tryObj = Settings.tryParseObject
 
 /// The project of a hook call: walk up from `cwd` (else $CLAUDE_PROJECT_DIR, else the process cwd) to the
 /// directory that holds pipeline.manifest.json.
@@ -690,11 +958,15 @@ let private anyKind (kind: Steps.SessionKind) (kinds: (string * Steps.SessionKin
     kinds |> List.exists (fun (_, k) -> k = kind)
 
 /// G3 (seventh fix round of D): the sessions that keep the guard on. From the per-user state first: every session with
-/// a run lock the tool has not recorded completed, superseded or released (project files can never switch this off).
+/// a run lock the tool has not recorded completed, superseded or released (project files can never switch this off), in
+/// this folder, in the workspace it is a copy of and in every other copy of it (spec 021): `closeHint` tells how to end them.
 /// Only when there is none, today's project-file reading as well (a run without a lock, which can only switch the
 /// guard on; a legacy run keeps it off).
 let guardSessions (project: string) : string list =
-    match RunGuard.openLocks project |> List.map fst |> List.distinct with
+    let own = RunGuard.projectId project
+    let entry (folder: string, session: string, _: string) =
+        if RunGuard.projectId folder = own then session else $"{session} --target {PipelineHome.quote folder}"
+    match RunGuard.openLocksAround project |> List.map entry |> List.distinct with
     | _ :: _ as ss -> ss
     | [] -> openSessions project |> List.filter (Steps.agentStepsGuardedOf project) |> List.map (fun d -> Path.GetFileName d |> string)
 
@@ -716,7 +988,17 @@ let private relPath (project: string) (file: string) : string option =
         if rel = "." || rel.StartsWith("..") || Path.IsPathRooted(rel) then None else Some(rel.Replace('\\', '/'))
     with _ -> None
 
+/// Spec 021 FR-013: decided in the listed repo that holds the file, else in the workspace's own repository. A listed repo
+/// that cannot be read counts as tracking the file: the edit is then judged, not waved through.
 let private isTracked (project: string) (rel: string) : bool =
+    match Repos.repoOf project (Repos.read project).Repos rel with
+    | Some repo ->
+        let folder = Repos.folderOf project repo
+        let inside = Path.GetRelativePath(folder, Path.Combine(project, rel)).Replace('\\', '/')
+        match Repos.runGit folder [ "--literal-pathspecs"; "ls-files"; "-z"; "--"; inside ] 2500 with
+        | Ok listed -> listed <> ""
+        | Error _ -> true
+    | None ->
     match Tools.resolveExecutable "git" with
     | None -> false
     | Some git ->
@@ -769,10 +1051,52 @@ let underStateDir (stateDir: string) (file: string) : bool =
         st <> "" && (f.Equals(st, cmp) || f.StartsWith(st + string Path.DirectorySeparatorChar, cmp) || f.StartsWith(st + "/", cmp))
     with _ -> false
 
-let stateEditBlockFor (sessions: string list) (file: string) =
-    $"reins: edit of {file} blocked: it is in the per-user run state (run locks, gate ledgers, recorded human answers, fingerprints), which only the tool writes, and an agent-step session is in progress, failed or aborted. A gate is answered only by the human in the chat; {closeHint sessions}."
+/// What the checks of the next session trust (`Secrets.writesRunState`) is closed at all times, not only while a run is open.
+let private stateBlock (what: string) =
+    $"reins: {what} the per-user state (runs/ or config.toml: run locks, the human's answers and the keys that sign them, the journal of the tool's writes, the accepted allowlist). Only reins writes there; a gate is answered only by the human, in the chat or signed in a terminal, and secrets accept is the human's in a terminal. While no session has an open run, plain commands may read it: cat, ls, grep or jq, with the path written out and no output into a file."
 
-let stateEditBlock (file: string) = stateEditBlockFor [] file
+/// Spec 022: the decision records of the human (`Secrets.isDecisionRecord`) are closed at all times too.
+let private recordBlock (what: string) =
+    $"reins: {what} the decision records (gate-decisions/, in the git folder or in .agents/), or take away or replace the folder they lie in. They say what the human answered and signed, and only reins writes there. To read them: reins gates decisions, or one plain cat, ls or grep of the folder. To copy the content of a folder into the project, name what goes in, for example cp -R FOLDER/* . and then each file whose name begins with a dot."
+
+/// Spec 022 FR-033.
+let private paceBlock (what: string) =
+    $"reins: {what} what reins keeps of how fast the human answers (runs/pace/ in the per-user state). It is the human's own and enters no conversation; the human sees it with reins pace in a terminal. Name the one file or folder of the state you need, not one that holds all of it."
+
+/// The pattern of a search can match a file of `Pace`. What is not read here can.
+let rec private mayMatchPace (glob: string) : bool =
+    if glob.Contains ',' && not (glob.Contains '{') then glob.Split ',' |> Array.exists (fun g -> mayMatchPace (g.Trim())) else
+    let last = glob.Substring(glob.LastIndexOf '/' + 1)
+    let braces = Text.RegularExpressions.Regex.Escape(last).Replace("\\*", ".*").Replace("\\?", ".").Replace("\\{", "(?:").Replace("}", ")").Replace(",", "|")
+    last = "" || glob.StartsWith '!' || glob.IndexOfAny [| '['; ' '; '\\' |] >= 0
+    || (try "x.json" :: Secrets.paceNames |> List.exists (fun name -> Text.RegularExpressions.Regex.IsMatch(name, $"\\A(?:{braces})\\z", Text.RegularExpressions.RegexOptions.IgnoreCase)) with _ -> true)
+
+/// The file is of `Pace`, or a search of this folder with this pattern gets into it.
+let private leadsToPace (isSearch: bool) (glob: string option) (path: string) : bool =
+    let pace = Path.Combine(Registry.userRunsDirectory (), "pace")
+    underStateDir pace path || (isSearch && underStateDir path pace && glob |> Option.forall mayMatchPace)
+
+/// Spec 022 step 5a (Q25).
+let private codeBlock (what: string) (sessions: string list) =
+    $"reins: {what}. Claude Code and Copilot take code from there (mods, plugins, skills, extensions, hooks) and run it in the chats of the human with all of the human's rights. It could also send a message as if the human had typed it, and with such a message a gate is answered. So no agent writes there while a run is open; reading it and running the script of a skill are free. When it is wanted, the human does it, or it waits until the run is over. {closeHint sessions}"
+
+/// Spec 022, Q25: the files of the chats.
+let private chatBlock (what: string) (sessions: string list) =
+    $"reins: {what}. Claude Code keeps its chats there, and by them reins tells who sent a message: whoever writes there can make an answer look like the human's. So no agent writes there while a run is open; reading is free, and so are the memory folders beside them. {closeHint sessions}"
+
+/// `claude plugin` with a word that brings code in or switches it on. That of Copilot is refused with the starts of Copilot.
+let private installsPluginRx =
+    lazy
+        (Text.RegularExpressions.Regex(
+            $"""{commandHead}{beforeProgram}(?:[^\s;&|()<>`]*[/\\])?claude(?:\.exe|\.cmd)?[ \t]+plugins?[ \t]+(?:install|i|enable|update|init|configure|marketplace[ \t]+(?:add|update))(?=[\s;&|)`]|$)(?![^;&|\n]*[ \t](?:--help|-h)(?:[\s;&|)`]|$))""",
+            Text.RegularExpressions.RegexOptions.IgnoreCase ||| Text.RegularExpressions.RegexOptions.CultureInvariant))
+
+let private writesCode (cwd: string option) (projects: string list) (command: string) : bool =
+    projects |> List.exists (fun project -> Secrets.writesInto (CodePlaces.isNamedIn project) (CodePlaces.isIn project) cwd command)
+    || installsPluginRx.Value.IsMatch(withoutTexts false command)
+
+let private inRunState (file: string) : bool =
+    underStateDir (Registry.userRunsDirectory ()) file || underStateDir (Path.Combine(Registry.registryDirectory (), "config.toml")) file
 
 /// G2 (pure): a tool-owned file under `_code_agent/` (run records, cards, briefs, events, archived runs) is blocked for
 /// the edit tools in the same states as the Bash guard (in progress, failed or aborted), not only while in progress.
@@ -781,7 +1105,7 @@ let toolOwnedEditBlock (rel: string option) (guardSessions: string list) : Decis
     | Some r when not guardSessions.IsEmpty && guardedArea r = Some "_code_agent/" ->
         Some(
             Block(
-                $"reins: edit of {r} blocked: it is a file only reins writes (_code_agent/ run records, cards, briefs, events, archived runs) "
+                $"reins: edit of {r} blocked: it is a file only reins writes (_code_agent/ run records, cards, briefs, events, archived runs, review rounds, the human's reasons and answers) "
                 + $"and an agent-step session is in progress, failed or aborted; no agent edits it. {closeHint guardSessions}."
             )
         )
@@ -804,11 +1128,21 @@ let secretEditCheck (p: Payload) (project: string option) : HookResult option =
         let current =
             lazy (try (if File.Exists full && FileInfo(full).Length <= maxCompareBytes then Some(File.ReadAllText full) else None) with _ -> None)
         let isManifest = rel |> Option.exists (fun r -> r.Equals("pipeline.manifest.json", StringComparison.OrdinalIgnoreCase))
+        // Copilot takes a patch whose old lines differ in blanks from those of the file, or that has none
+        let unclear =
+            isManifest && p.CopilotEdit && p.ToolName = Some "Edit"
+            && (let now = (defaultArg current.Value "").Replace("\r\n", "\n")
+                let once (old: string) =
+                    let at = now.IndexOf(old, StringComparison.Ordinal)
+                    old <> "" && at >= 0 && now.IndexOf(old, at + 1, StringComparison.Ordinal) < 0
+                p.Edits.IsEmpty || p.Edits |> List.exists (fun (old, _, _) -> not (once old)))
         let manifestChanged =
             isManifest
-            && (let before = defaultArg current.Value ""
+            && (let before = if p.CopilotEdit then (defaultArg current.Value "").Replace("\r\n", "\n") else defaultArg current.Value ""
                 let after =
                     match p.ToolName, p.Contents with
+                    // a file that goes away, or an empty one, has no settings
+                    | Some "Write", c :: _ when p.CopilotEdit && c.Trim() = "" -> "{}"
                     | Some "Write", c :: _ -> c
                     | _ -> Secrets.applyEdits before p.Edits
                 Secrets.secretsSectionChanged before after)
@@ -822,7 +1156,7 @@ let secretEditCheck (p: Payload) (project: string option) : HookResult option =
         // F4: only NEW hits count: a value already in the file on disk (or in the Edit's old_string) is not new.
         let before = String.Join("\n", (defaultArg current.Value "") :: (p.Edits |> List.map (fun (o, _, _) -> o)))
         let hits = p.Contents |> List.collect (Secrets.scanNew cfg (Some display) honour before)
-        match secretEditDecision display (Secrets.isAllowlistFile file) manifestChanged hits with
+        match (if unclear then unclearManifestEdit display else secretEditDecision display (Secrets.isAllowlistFile file) manifestChanged hits) with
         | Block _ as d ->
             match withAllowlistNote (Secrets.allowlistNote project) d with
             | Block msg -> Some { Out = ""; Err = msg; Code = 2 }
@@ -830,21 +1164,71 @@ let secretEditCheck (p: Payload) (project: string option) : HookResult option =
         | Allow -> None
     | _ -> None
 
+/// The chat is the session of a card (spec 023 FR-002), also of one that is closed.
+let private isCardChat (project: string) (p: Payload) : bool = p.SessionId |> Option.exists (StepSessions.isCardChat project)
+
+/// What this chat was, when it is the session of a card no more.
+let private lostCard (project: string) (chat: string) : string =
+    match StepSessions.ofChat project chat with
+    | b :: _ ->
+        let was = if b.Refused then "was started for" else "was the session of"
+        $"{was} card {b.Key} of session {b.Session}, and does not have it (the card is done, has another session, or works in {b.Folder})"
+    | [] -> "was the session of a card that it does not have any more (its run was put away, or the record of it cannot be read)"
+
+let private isHandoff (rel: string) : bool =
+    let k = HandoffRules.pathKey rel
+    k.StartsWith("_code_agent/", StringComparison.Ordinal) && k.EndsWith("/handoff.json", StringComparison.Ordinal)
+
+/// The file is named inside the workspace and does not lie in the repo that its name says: a listed one, or the workspace outside
+/// of them. `step done` compares each repo for itself.
+let private leadsOut (project: string) (file: string) : bool =
+    try
+        let file, given, home = Path.GetFullPath file, Path.GetFullPath project, PathSafety.realPath project
+        let named = if PathSafety.isUnder given file then Path.GetFullPath(Path.Combine(home, Path.GetRelativePath(given, file))) else file
+        if not (PathSafety.isUnder home named) then false
+        else
+            let folders = home :: [ for r in (Repos.read project).Repos -> Path.GetFullPath(Repos.folderOf home r) ] |> List.map (fun f -> f, PathSafety.realPath f)
+            let deepest (key: string * string -> string) (path: string) =
+                folders |> List.filter (fun f -> PathSafety.isUnder (key f) path) |> List.sortByDescending (fun f -> (key f).Length) |> List.tryHead |> Option.map snd
+            deepest fst named <> deepest snd (PathSafety.realPath named)
+    // a loop of links leads nowhere
+    with _ -> true
+
 let preEdit (p: Payload) : HookResult =
     let isEditTool = p.ToolName |> Option.exists (fun t -> List.contains t editTools)
+    let full (file: string) = match p.Cwd with Some c when not (Path.IsPathRooted file) -> Path.Combine(c, file) | _ -> file
+    match p.FilePath with
+    // spec 023: the language server renames in files that the call does not name
+    | _ when p.ToolName = Some "lsp" ->
+        match (if p.Operation = Some "rename" && p.AgentId.IsNone then findProject p.Cwd else None) with
+        | Some project when anyKind Steps.AgentStepsInProgress (sessionKinds project) && (StepSessions.worksOn project p.SessionId p.Cwd).IsNone ->
+            { Out = ""
+              Err = "reins: rename over the language server blocked: which files it changes is not known, and an agent-step session is in progress. The agent of a card does it."
+              Code = 2 }
+        | _ -> ok0
+    | Some file when isEditTool && inRunState (full file) -> { Out = ""; Err = stateBlock $"edit of {file} blocked: it is in"; Code = 2 }
+    | Some file when isEditTool && Secrets.isDecisionRecord (full file) -> { Out = ""; Err = recordBlock $"edit of {file} blocked: it is in"; Code = 2 }
+    | Some file when isEditTool && CodePlaces.isChat false (full file) && findProject p.Cwd |> Option.exists bashGuardOn ->
+        { Out = ""; Err = chatBlock $"edit of {file} blocked" (findProject p.Cwd |> Option.map guardSessions |> Option.defaultValue []); Code = 2 }
+    | Some file when isEditTool && findProject p.Cwd |> Option.exists (fun project -> CodePlaces.isIn project (full file) && bashGuardOn project) ->
+        { Out = ""; Err = codeBlock $"edit of {file} blocked" (findProject p.Cwd |> Option.map guardSessions |> Option.defaultValue []); Code = 2 }
+    | _ ->
     match secretEditCheck p (findProject p.Cwd) with
     | Some blocked -> blocked
     | None ->
     match findProject p.Cwd with
     | None -> ok0
-    | Some project when
-        isEditTool && (p.FilePath |> Option.exists (fun f -> Path.IsPathRooted f && underStateDir (Registry.userRunsDirectory ()) f))
-        ->
-        // D4/G2: the edit tools cannot reach the per-user state while the Bash guard is on (a path outside the project
-        // is otherwise allowed).
-        match guardSessions project with
-        | [] -> ok0
-        | ss -> { Out = ""; Err = stateEditBlockFor ss p.FilePath.Value; Code = 2 }
+    | Some project when p.FilePath.IsNone && p.ToolName |> Option.exists isEditCall && bashGuardOn project ->
+        { Out = ""; Err = "reins: edit blocked: which file it changes cannot be told from the call, and a session is in progress here."; Code = 2 }
+    // a rule of Copilot for a folder takes the path as it is written, so `folder/../../x` would pass it (tried)
+    | Some project when p.GoesUp && bashGuardOn project ->
+        { Out = ""
+          Err = "reins: edit blocked: the path goes up with .., and the rules of Copilot do not see where it leads. Name the file by its plain path."
+          Code = 2 }
+    | Some project when p.CopilotEdit && p.FilePath |> Option.exists (full >> leadsOut project) && bashGuardOn project ->
+        { Out = ""
+          Err = $"reins: edit of {p.FilePath.Value} blocked: a link on its way leads out of the workspace or into another repo of it, and neither the rules of Copilot nor the check of step done see that. Name the file by the path where it lies, when this card may change it."
+          Code = 2 }
     | Some project ->
         let rel = p.FilePath |> Option.bind (relPath project)
         let isEdit = isEditTool
@@ -854,32 +1238,86 @@ let preEdit (p: Payload) : HookResult =
             // Only look at sessions, git and the notice when the answer can matter. No agent-step session in progress
             // (none at all, or only a run started before D on legacy steps): the hook stands down.
             let inProgress = isEdit && anyKind Steps.AgentStepsInProgress (sessionKinds project)
+            // FR-009: the session of a card that is out does its work, and no agent of its own is asked for
+            let isAgent = p.AgentId.IsSome || (inProgress && (StepSessions.worksOn project p.SessionId p.Cwd).IsSome)
             let input =
                 { ToolName = p.ToolName
                   RelPath = rel
                   Tracked = inProgress && (rel |> Option.exists (isTracked project))
-                  IsSubagent = p.AgentId.IsSome
+                  IsSubagent = isAgent
                   AgentSessionInProgress = inProgress
                   NoticePending = inProgress && Workspace.noticePending project }
             match preEditDecision input with
+            | Allow when inProgress && rel |> Option.exists isHandoff && isCardChat project p && (StepSessions.worksOn project p.SessionId p.Cwd).IsNone ->
+                { Out = ""
+                  Err = $"reins: edit of {rel.Value} blocked: this chat {lostCard project p.SessionId.Value}. Do not go on with it here: say so to the human and stop. {StepSessions.byMistake p.SessionId.Value}"
+                  Code = 2 }
             | Allow -> ok0
+            // it had a card and has none now: what an orchestrator is told does not fit
+            | Block _ when isCardChat project p && preEditDecision { input with IsSubagent = true } = Allow ->
+                let file = defaultArg rel ""
+                { Out = ""
+                  Err = $"reins: edit of {file} blocked: this chat {lostCard project p.SessionId.Value}. Do not go on with it here: say so to the human and stop. {StepSessions.byMistake p.SessionId.Value}"
+                  Code = 2 }
             | Block msg -> { Out = ""; Err = msg; Code = 2 }
+
+/// The projects a command names itself: `--target X`, and `cd X` before it. A session in one of them may keep the guard on
+/// although the chat stands somewhere else. Paths made of variables are not seen.
+let private projectsNamed (cwd: string option) (command: string) : string list =
+    [ for folder, words in inFolders cwd command do
+          if words.IsEmpty then folder
+          for (a, b) in List.pairwise words do if a = "--target" then pathFrom folder b
+          for w in words do if w.StartsWith("--target=", StringComparison.Ordinal) then pathFrom folder (w.Substring 9) ]
+    |> List.choose id
+    |> List.distinct
+    |> List.choose (fun d -> findProject (Some d))
+    |> List.distinct
+
+/// Spec 022 FR-037: `git push` and `gh pr create` in a workspace with a session whose lane has a review gate point to the command
+/// that compares first. A pull request is let through when the record of that command says that the work is out.
+let private pushBlock (projects: string list) (command: string) : string option =
+    Secrets.sendsWork command
+    |> Option.bind (fun what ->
+        projects
+        |> List.tryPick (fun project ->
+            Steps.comparedSessions project
+            |> List.tryFind (fun session ->
+                match Steps.approvedToGoOut project session with
+                // an older reins opened the round: there is nothing to compare with
+                | Ok round when not (ReviewPush.isKept project session round) -> false
+                | Ok round -> not (what = "gh pr create" && ReviewPush.isOut project session round)
+                | Error _ -> true)
+            |> Option.map (fun session ->
+                $"reins: Bash command blocked: {what}. After the review gate of session '{session}' only what the human approved goes out. Run: reins review push {session} --target {PipelineHome.quote project}. It compares every repository with the approved round, pushes these commits and nothing else, and the pull request comes after it. Before the gate is approved nothing is pushed. A push that has nothing to do with this session is the human's, in a terminal.")))
 
 /// D4: PreToolUse for Bash (matcher `Bash`). The cheap text check runs first; the sessions are only read on a hit.
 let preBash (p: Payload) (now: DateTime) : HookResult =
     match p.ToolName, p.Command with
-    | Some "Bash", Some command ->
+    // Spec 023 FR-013: it comes back as a message of this chat, and nothing in the message says who wrote it
+    | Some("CronCreate" | "ScheduleWakeup" as tool), _ ->
+        match p.Later, findProject p.Cwd with
+        // it would make this chat, or the next one, the session of the card
+        | Some text, Some _ when not (Attempts.marksIn text).IsEmpty ->
+            { Out = ""
+              Err = $"reins: {tool} blocked: its prompt holds the mark of a card, and that is only for the session of the card, which gets it when it starts. Name the card by its key."
+              Code = 2 }
+        | Some text, Some project when Steps.wouldAnswer project text ->
+            { Out = ""
+              Err = $"reins: {tool} blocked: its prompt would come back into this chat as a message, and it is an answer to a gate or a review. There only the human answers. Say in the prompt what is to be done."
+              Code = 2 }
+        | _ -> ok0
+    | Some("Bash" | "Monitor" | "mcp__terminal__run_in_terminal"), Some command ->
         // P3 (X5): the chat that runs `reins step next <session>` drives that session; the gate card the
         // command issues is bound to this chat (`session_id`). No session_id in the payload: nothing is bound.
-        match stepNextOf command, p.SessionId with
-        | Some(session, target), Some chat ->
-            let project =
-                match target with
-                | Some t -> (try (if Path.IsPathRooted t then Some t else p.Cwd |> Option.map (fun c -> Path.GetFullPath(Path.Combine(c, t)))) with _ -> None) |> Option.bind (fun d -> findProject (Some d))
-                | None -> findProject p.Cwd
-            match project with
-            | Some root -> RunGuard.writeChatBinding root session chat now |> ignore
-            | None -> ()
+        // A chat of Copilot answers no gate (spec 023 FR-018), so it takes none over either.
+        match p.SessionId with
+        | Some chat when not p.Copilot ->
+            for session, folder in sessionsDriven p.Cwd command do
+                // nor does the session of a card (FR-002), here or in the folder it stands in
+                let isCard = List.choose id [ findProject folder; findProject p.Cwd ] |> List.exists (fun root -> isCardChat root p)
+                match findProject folder with
+                | Some root when not isCard -> RunGuard.writeChatBindingOf (StepSessions.entry ()) root session chat now |> ignore
+                | _ -> ()
         | _ -> ()
         // Spec 019: secret checks first, in every project with the hook, whatever the session state.
         let project = findProject p.Cwd
@@ -891,17 +1329,48 @@ let preBash (p: Payload) (now: DateTime) : HookResult =
             | Allow -> ok0
         | Allow ->
         let home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
-        match bashGuardHit (stateDirSpellings (Registry.registryDirectory ()) home) command with
-        | None -> ok0
-        | Some why ->
-            match findProject p.Cwd with
-            // Fix after retest 4: also on for a failed or aborted agent-step run (the remedy is the human's). G3: from
-            // the per-user run locks.
+        let spellings = stateDirSpellings (Registry.registryDirectory ()) home
+        // whether a run is open or not
+        if Secrets.writesRunState spellings p.Cwd command then { Out = ""; Err = stateBlock "Bash command blocked: it may write"; Code = 2 }
+        elif Secrets.readsPace spellings p.Cwd command then { Out = ""; Err = paceBlock "Bash command blocked: it may read"; Code = 2 }
+        elif Secrets.writesDecisionRecords p.Cwd command then { Out = ""; Err = recordBlock "Bash command blocked: it may write"; Code = 2 }
+        else
+        let named = lazy (Option.toList project @ projectsNamed p.Cwd command |> List.distinct)
+        match (try (if (Secrets.sendsWork command).IsSome then pushBlock named.Value command else None) with _ -> None) with
+        | Some msg -> { Out = ""; Err = msg; Code = 2 }
+        | None ->
+        /// Spec 023 FR-004: the command of a card that is out, as a whole, in a chat that is no session of a card.
+        let startsCard () =
+            p.AgentId.IsNone
+            && (match project with
+                | Some project ->
+                    not (isCardChat project p)
+                    && StepSessions.startCommands project |> List.exists (fun (host, start) -> start = command.Trim() && (not p.Copilot || host = Attempts.copilot))
+                | None -> false)
+        /// The handoff of a card that another session has now.
+        let writesLostHandoff () =
+            match project with
             | Some project ->
-                match guardSessions project with
-                | [] -> ok0
-                | ss -> { Out = ""; Err = bashBlockMessageFor ss why; Code = 2 }
-            | _ -> ok0
+                isCardChat project p && Secrets.writesNamed "handoff.json" command && (StepSessions.worksOn project p.SessionId p.Cwd).IsNone && bashGuardOn project
+            | None -> false
+        if writesLostHandoff () then
+            { Out = ""
+              Err = $"reins: Bash command blocked: it writes a handoff, and this chat {lostCard project.Value p.SessionId.Value}. Do not go on with it here: say so to the human and stop."
+              Code = 2 }
+        else
+        let guarded = lazy (named.Value |> List.collect guardSessions |> List.distinct)
+        match bashGuardHit spellings command with
+        // without the scripts in a command: many read these files, and a word like write is in most of them
+        | None when Secrets.writesInto (fun _ -> false) (CodePlaces.isChat true) p.Cwd command && not guarded.Value.IsEmpty -> { Out = ""; Err = chatBlock "Bash command blocked (a check on the command text)" guarded.Value; Code = 2 }
+        | None when writesCode p.Cwd named.Value command && not guarded.Value.IsEmpty -> { Out = ""; Err = codeBlock "Bash command blocked (a check on the command text)" guarded.Value; Code = 2 }
+        | None -> ok0
+        | Some _ when startsCard () -> ok0
+        | Some why ->
+            // Fix after retest 4: also on for a failed or aborted agent-step run (the remedy is the human's). G3: from the
+            // per-user run locks.
+            (match guarded.Value with
+             | [] -> ok0
+             | ss -> { Out = ""; Err = bashBlockMessageFor ss why; Code = 2 })
     | _ -> ok0
 
 /// The usage log keeps the tools it logged before spec 019 widened the PostToolUse matcher: edit tools, host search
@@ -940,9 +1409,16 @@ let private secretSeen (p: Payload) (project: string option) (now: DateTime) : s
 let postTool (p: Payload) (now: DateTime) : HookResult =
     let project = findProject p.Cwd
     let warning = secretSeen p project now
+    // a session of Claude Code that has a card: all its calls are of this card
+    let card =
+        project
+        |> Option.bind (fun project ->
+            StepSessions.worksOn project p.SessionId p.Cwd
+            |> Option.filter (fun b -> b.Host = Attempts.claude)
+            |> Option.map (fun b -> { SessionDir = Runs.sessionDir project b.Session; Key = b.Key; Agent = "" }))
     match project, p.ToolName with
-    | Some project, Some tool when p.AgentId.IsSome ->
-        let targets, ambiguous = usageTargets p (dispatchedRuns project)
+    | Some project, Some tool when p.AgentId.IsSome || card.IsSome ->
+        let targets, ambiguous = match card with Some c -> [ c ], false | None -> usageTargets p (dispatchedRuns project)
         if not targets.IsEmpty then
             let catalog = try PipelineHome.resolveTargetHome project with _ -> project
             let sources = layerSources (Tools.load catalog (Lanes.manifestPacks project) project).Tools
@@ -956,6 +1432,12 @@ let postTool (p: Payload) (now: DateTime) : HookResult =
 /// Spec 019: PreToolUse for Read, Grep and Glob: a protected secret file is not read into the conversation.
 let preRead (p: Payload) : HookResult =
     let project = findProject p.Cwd
+    let isSearch = p.ToolName <> Some "Read"
+    // a search without a path is one of the folder the chat stands in, or of the one its pattern begins with
+    let fromPattern = p.Glob |> Option.filter (fun g -> p.ToolName = Some "Glob" && Path.IsPathRooted g) |> Option.map (fun g -> g.Substring(0, g.Substring(0, (match g.IndexOfAny [| '*'; '?'; '['; '{' |] with -1 -> g.Length | i -> i)).LastIndexOf '/' + 1))
+    let path = (if isSearch then fromPattern |> Option.orElse p.SearchPath |> Option.orElse p.Cwd else p.FilePath) |> Option.map (fun f -> match p.Cwd with Some c when not (Path.IsPathRooted f) -> Path.Combine(c, f) | _ -> f)
+    if path |> Option.exists (leadsToPace isSearch p.Glob) then { Out = ""; Err = paceBlock (defaultArg p.ToolName "Read" + " blocked: it reaches"); Code = 2 }
+    else
     let cfg = Secrets.loadConfig project
     match preReadDecisionWith cfg (Secrets.protectedReadOf cfg project p.Cwd) p.ToolName p.FilePath p.SearchPath p.Glob with
     | Block _ as d ->
@@ -982,15 +1464,69 @@ let sessionStart (p: Payload) (now: DateTime) : HookResult =
         // Only agent-step sessions in progress get a fresh orchestrator baseline (decision 1); a resumed
         // conversation keeps its context, and a headless legacy `claude -p` session resets nothing.
         let started =
-            if p.Source = Some "resume" then []
-            else sessionKinds project |> List.filter (fun (_, k) -> k = Steps.AgentStepsInProgress) |> List.map fst
+            // The session of a card is no orchestrator. It begins before its first message says so, and as long as a card waits
+            // for one, a new chat may be it (spec 023); a new orchestrator then says `--fresh`.
+            // `clear` and `fork` give a new id, and nothing says of which chat: it may be the session of a card.
+            let maybeCard (session: string) =
+                StepSessions.awaits project session || ((p.Source = Some "clear" || p.Source = Some "fork") && StepSessions.areOut project session)
+            if p.Source = Some "resume" || isCardChat project p then []
+            else
+                sessionKinds project
+                |> List.filter (fun (_, k) -> k = Steps.AgentStepsInProgress)
+                |> List.map fst
+                |> List.filter (fun s -> not (maybeCard (string (Path.GetFileName s))))
         for s in started do Steps.startOrchestratorSession s now
         let names = started |> List.map Path.GetFileName
         let tail = if names.IsEmpty then "" else "\n" + $"""reins: orchestrator session started for: {String.Join(", ", names)}"""
-        { ok0 with Out = toolStatusLine project + tail + "\n" }
+        let home = String.Join("", PipelineHome.homeLines project |> List.map (fun why -> "\nreins: " + why))
+        { ok0 with Out = toolStatusLine project + home + tail + "\n" }
     | _ -> ok0
 
-let promptSubmit (p: Payload) (now: DateTime) : HookResult =
+/// What stands on stdout when `prompt-submit` did not get to the end: whether an answer in the message was recorded is not
+/// known then. Silent when nothing waits for one. `waiting` names what does; it reads files only, and when it does not come
+/// back within `boxMs` either, the human is told all the same. A gate is to be named, since a bare `approve` that did arrive
+/// could answer the next one.
+let answerNotKnown (boxMs: int) (waiting: unit -> string list) (what: string) : string =
+    let line (names: string) =
+        $"reins: the prompt hook {what}, so it is not known whether an answer in this message was recorded.{names} When the message was an answer, send it again: a review with the same text, a gate with its session and name, like: <session> <gate> approve\n"
+    try
+        let check = Task.Run waiting
+        if not (check.Wait boxMs) then line ""
+        elif check.Result.IsEmpty then ""
+        else line $""" Waiting: {String.Join(", ", check.Result)}."""
+    with _ -> line ""
+
+let private answerCheckMs = 1000
+
+let private notKnown (boxMs: int) (p: Payload) (what: string) : string =
+    if p.AgentId.IsSome || p.Copilot then ""
+    else
+        answerNotKnown boxMs (fun () ->
+            match findProject p.Cwd with
+            | Some project -> ReviewParts.waitsFor project (Workspace.openSessions project |> List.map (Path.GetFileName >> string)) p.SessionId
+            | None -> []) what
+
+/// The answer in the human's own message to an open review or gate, and what to say about it. No git and no walk through the
+/// tree here: the time box of the hook must not end between recording an answer and saying so.
+let private promptAnswers (project: string) (p: Payload) (now: DateTime) : string list =
+    let prompt = defaultArg p.Prompt ""
+    try
+        // Spec 022: the answer to a review; when it is one, the open gate has nothing to add.
+        let review = ReviewParts.promptReviewFrom p.SentIn project (Workspace.openSessions project |> List.map (Path.GetFileName >> string)) prompt p.SessionId now
+        let gates = Steps.promptGatesFrom p.SentIn project prompt p.SessionId now
+        if review.IsEmpty then gates
+        else review @ (gates |> List.filter (fun l -> not (l.Contains("nothing recorded from this message", StringComparison.Ordinal))))
+    with ex -> [ (notKnown answerCheckMs p $"failed ({HandoffRules.oneLine ex.Message})").TrimEnd '\n' ] |> List.filter ((<>) "")
+
+/// Spec 023: a message that answers nothing, wherever it says `approve`; told when something waits.
+let private noAnswer (project: string) (why: string) : string list =
+    match (try ReviewParts.waitsFor project (Workspace.openSessions project |> List.map (Path.GetFileName >> string)) None with _ -> []) with
+    | [] -> []
+    | waiting ->
+        [ $"""reins: open: {String.Join(", ", waiting)}; nothing was recorded from this message. {why} The human answers in the chat of Claude Code that showed it, or signs in a terminal: reins step done SESSION GATE --verdict V --sign, for a review reins review answer SESSION --file FILE --sign""" ]
+
+/// `readable`: the payload is JSON. `told` gets what there is to say about an answer as soon as that is settled.
+let private promptSubmit (readable: bool) (told: string list -> unit) (p: Payload) (now: DateTime) : HookResult =
     // Spec 019: a message holding a built-in pattern hit is blocked before anything else (no card, no gate answer is
     // recorded or withdrawn): stdout is only the block decision. An inline gitleaks:allow typed by the human counts.
     let project = findProject p.Cwd
@@ -1000,37 +1536,127 @@ let promptSubmit (p: Payload) (now: DateTime) : HookResult =
     match project with
     | Some project when not (hasAnySession project) -> ok0
     | Some project ->
-        // The card on every message (FR-097) and the mismatch check (FR-098); a hit writes the notice.
-        let notice = mayRaiseNotice p.AgentId.IsSome (anyKind Steps.LegacyInProgress (sessionKinds project))
-        let card = Workspace.promptSubmit project (defaultArg p.Prompt "") notice now
-        // D4: the human's answer to an open gate (only the human's own message: no agent_id). Never breaks the card.
+        // D4: the human's answer comes first (only their own message: no agent_id); the card asks git for the remote.
+        let ofCard = isCardChat project p
+        let message = RunGuard.messageOf (defaultArg p.Prompt "")
+        let arrival =
+            match p.SessionId, p.Prompt with
+            | Some chat, Some prompt when p.AgentId.IsNone && not p.Copilot -> StepSessions.arrive project chat prompt now
+            | _ -> StepSessions.Nothing
         let gates =
             if p.AgentId.IsSome then []
-            else try Steps.promptGates project (defaultArg p.Prompt "") p.SessionId now with _ -> []
-        { ok0 with Out = (if gates.IsEmpty then card else card.TrimEnd('\n') + "\n" + String.Join("\n", gates) + "\n") }
+            // FR-018: it looks the same whether a human typed it or a program gave it
+            elif p.Copilot then noAnswer project "An answer in a chat of Copilot is no proof that the human gave it."
+            // FR-002
+            elif ofCard then
+                [ match arrival with
+                  | StepSessions.Refused why -> why
+                  | _ -> () ]
+                @ noAnswer project $"This chat was started for a card, and such a chat answers no gate and no review. {p.SessionId |> Option.map StepSessions.byMistake |> Option.toObj}"
+            elif arrival <> StepSessions.Nothing then
+                match arrival with
+                | StepSessions.Arrived b -> [ $"reins: this chat is the session of card {b.Key} of session {b.Session}. It works on this card only; no message here answers a gate or a review. {StepSessions.byMistake b.Chat}" ]
+                | StepSessions.Refused why -> [ why ]
+                | StepSessions.Names what -> what :: noAnswer project "It is no answer."
+                | StepSessions.Nothing -> []
+            // a notice, or what an agent or another session said; a pending answer stays
+            elif (match message with RunGuard.Foreign _ | RunGuard.OnlyNotes -> true | _ -> false) then
+                let what = match message with RunGuard.Foreign what -> what | _ -> "only a note of the app"
+                let advice = match ReviewParts.namesForeign (defaultArg p.Prompt "") with Some how -> $" {how}. An answer given before stays." | None -> ""
+                noAnswer project $"It holds {what}, which is no word of the human; an answer is typed alone.{advice}"
+            // the desktop app gives `sdk` for what the human types (FR-013)
+            elif (match p.Source with None | Some "user" -> false | Some "sdk" when StepSessions.entry () = Some "claude-desktop" -> false | _ -> true) then
+                noAnswer project $"The host says that no human typed it here (source: {HandoffRules.oneLine p.Source.Value})."
+            elif not readable then [ (notKnown answerCheckMs p "could not read the message").TrimEnd '\n' ] |> List.filter ((<>) "")
+            else promptAnswers project p now
+        told gates
+        // The card on every message (FR-097) and the mismatch check (FR-098); a hit writes the notice.
+        let notice = mayRaiseNotice (p.AgentId.IsSome || ofCard || (match arrival with StepSessions.Arrived _ | StepSessions.Refused _ -> true | _ -> false)) (anyKind Steps.LegacyInProgress (sessionKinds project))
+        let card = Workspace.promptSubmit project (defaultArg p.Prompt "") notice now
+        if gates.IsEmpty then { ok0 with Out = card }
+        else
+            let lines = card.TrimEnd '\n' :: gates
+            told lines
+            // last, since it reads the change: what is above matters more when the time is over
+            { ok0 with Out = String.Join("\n", lines @ (try Steps.hurriedInChat project now with _ -> [])) + "\n" }
     | _ -> ok0
 
-let events = [ "session-start"; "pre-edit"; "pre-bash"; "pre-read"; "post-tool"; "prompt-submit" ]
+/// Spec 023 FR-007: what the hooks see of the session of a card. Never blocks and says nothing.
+let private sessionState (p: Payload) (now: DateTime) : HookResult =
+    let sign =
+        match p.Event, p.Notice with
+        | Some "PermissionRequest", _ | Some "Notification", Some "permission_prompt" -> Some StepSessions.Permission
+        | Some "Stop", _ -> Some(if p.GoesOn then StepSessions.Busy else StepSessions.Turn)
+        | _ -> None
+    match sign, findProject p.Cwd with
+    | Some sign, Some project -> StepSessions.note project p.SessionId sign now
+    | _ -> ()
+    ok0
 
-let private dispatch (event: string) (p: Payload) (now: DateTime) : HookResult =
+let events = [ "session-start"; "pre-edit"; "pre-bash"; "pre-read"; "post-tool"; "prompt-submit"; "session-state" ]
+
+/// The first block among the files of one call.
+let private eachFile (check: Payload -> HookResult) (p: Payload) : HookResult =
+    p :: p.Also |> Seq.map check |> Seq.tryFind (fun r -> r.Code <> 0) |> Option.defaultValue ok0
+
+let private dispatch (event: string) (readable: bool) (told: string list -> unit) (p: Payload) (now: DateTime) : HookResult =
+    // a call or a message is a sign of life of the session of a card
+    if event <> "session-state" then
+        try findProject p.Cwd |> Option.iter (fun project -> StepSessions.noteWith project p.SessionId StepSessions.Busy (if p.AgentId.IsNone then p.Model else None) now) with _ -> ()
     match event with
+    | "session-state" -> sessionState p now
     | "session-start" -> sessionStart p now
-    | "pre-edit" -> preEdit p
+    | "pre-edit" -> eachFile preEdit p
     | "pre-bash" -> preBash p now
-    | "pre-read" -> preRead p
+    | "pre-read" -> eachFile preRead p
     | "post-tool" -> postTool p now
-    | "prompt-submit" -> promptSubmit p now
+    | "prompt-submit" -> promptSubmit readable told p now
     | other -> { ok0 with Err = $"""reins hook: unknown event '{other}' (events: {String.Join(", ", events)})""" }
 
+/// True when `isOpen` says so within `boxMs`; not known counts as no.
+let knownToBeOpen (boxMs: int) (isOpen: unit -> bool) : bool =
+    try
+        let check = Task.Run isOpen
+        check.Wait boxMs && check.Result
+    with _ -> false
+
+let private toolNameRx = rx """\b(reins|agentic[-.]tool)\b"""
+
 /// Internal error or time-out: one line, exit 0; `pre-edit` fails closed (exit 2) only when a `required`
-/// tool check failed in `.agents/tools.status.json`.
-let private onFailure (event: string) (p: Payload) (what: string) : HookResult =
+/// tool check failed in `.agents/tools.status.json`, and `pre-bash` while a run is open here (spec 023): a command that is too
+/// long to check would otherwise switch off every check. Only the folder of the call is looked at, not the command. One that names
+/// reins may act on a run anywhere, so it is blocked without a look when the time ran out; a check that is broken does not do so,
+/// or reins could not be run at all.
+/// `prompt-submit` tells the human what became of an answer in the message: `told` when that was settled.
+let private onFailure (checkMs: int) (event: string) (p: Payload) (told: string list option) (timedOut: bool) (what: string) : HookResult =
+    let command = defaultArg p.Command ""
+    let notChecked (why: string) =
+        // ordinary commands of any length take a moment: a short one had a busy computer, or something is broken
+        let way =
+            if command.Length > 2_000 then "Make the command shorter, or put the long text into a file with the edit tool and name the file in the command."
+            else "Run it again. When that does not help, the human looks at it in a terminal."
+        { Out = ""; Err = $"reins: Bash command blocked: it could not be checked ({what}), and {why}. {way}"; Code = 2 }
+    if event = "pre-bash" && timedOut && toolNameRx.IsMatch command then
+        notChecked "it names reins, so it may act on a session in progress"
+    else
     let failed =
         if event = "pre-edit" then
             try findProject p.Cwd |> Option.map requiredFailed |> Option.defaultValue [] with _ -> []
         else []
-    if failed.IsEmpty then
-        { ok0 with Err = $"reins hook {event}: {what} (ignored)" }
+    let runIsOpen () = knownToBeOpen checkMs (fun () -> findProject p.Cwd |> Option.exists bashGuardOn)
+    // a patch of Copilot is as long as its writer likes, and a hook that says nothing lets the call through
+    if event = "pre-edit" && failed.IsEmpty && p.Copilot && runIsOpen () then
+        { Out = ""
+          Err = $"reins: edit blocked: the edit could not be checked ({what}), and a session is in progress here. Send it again, a long one in several calls."
+          Code = 2 }
+    elif event = "pre-bash" && runIsOpen () then notChecked "a session is in progress here"
+    elif failed.IsEmpty then
+        let out =
+            match told with
+            | _ when event <> "prompt-submit" -> ""
+            | Some lines -> String.Join("", [ for l in lines -> l + "\n" ])
+            | None -> notKnown checkMs p what
+        { ok0 with Out = out; Err = $"reins hook {event}: {what} (ignored)" }
     else
         { Out = ""
           Err = $"""reins hook pre-edit: {what}, and required tool(s) failed: {String.Join(", ", failed)}; blocked (fix them, then: reins tools check)"""
@@ -1056,17 +1682,14 @@ let private unparsableCheck (p: Payload) : HookResult =
         unparsablePreEdit (anyKind Steps.AgentStepsInProgress (sessionKinds project)) (requiredFailed project)
     | _ -> ok0
 
-/// Run one hook on a payload text, time-boxed. Never throws.
-let handle (event: string) (stdinText: string) (now: DateTime) : HookResult =
-    let p = parsePayload stdinText
-    // Path safety: the hook's project guards every state write it makes.
-    (try findProject p.Cwd |> Option.iter PathSafety.setRoot with _ -> ())
+/// `work` within its time box, and `checkMs` more to see whether an answer may be lost. Never throws. Work that did not end in
+/// time is left alone; the process ends with this answer, and the work with it.
+let within (boxMs: int) (checkMs: int) (event: string) (p: Payload) (work: (string list -> unit) -> HookResult) : HookResult =
+    let told: string list option ref = ref None
     try
-        let work =
-            if event = "pre-edit" && not (payloadParses stdinText) then Task.Run(fun () -> unparsableCheck p)
-            else Task.Run(fun () -> dispatch event p now)
-        if work.Wait(timeBoxMs) then work.Result
-        else onFailure event p $"timed out after {timeBoxMs} ms"
+        let work = Task.Run(fun () -> work (fun lines -> told.Value <- Some lines))
+        if work.Wait boxMs then work.Result
+        else onFailure checkMs event p told.Value true $"timed out after {boxMs} ms"
     with ex ->
         let inner =
             match ex with
@@ -1084,7 +1707,24 @@ let handle (event: string) (stdinText: string) (now: DateTime) : HookResult =
             // A state write was refused: fail closed (block the edit) and say why; other hooks never break the host.
             { Out = ""; Err = $"reins hook pre-edit: blocked: {inner}"; Code = 2 }
         else
-            onFailure event p $"internal error: {inner}"
+            onFailure checkMs event p told.Value false $"internal error: {inner}"
+
+/// The result in the form of the host that asked. Claude Code gets it as it is.
+let answerOf (p: Payload) (r: HookResult) : HookResult =
+    if not p.Copilot then r
+    elif r.Code = 2 then { Out = CopilotHost.denial r.Err; Err = ""; Code = 0 }
+    else { r with Out = CopilotHost.said r.Out }
+
+/// Run one hook on a payload text within `boxMs`. Never throws.
+let handleIn (boxMs: int) (event: string) (stdinText: string) (now: DateTime) : HookResult =
+    let p, whole = readPayload stdinText
+    // Path safety: the hook's project guards every state write it makes.
+    (try findProject p.Cwd |> Option.iter PathSafety.setRoot with _ -> ())
+    let readable = payloadParses stdinText
+    within boxMs answerCheckMs event p (fun told -> if event = "pre-edit" && not readable then unparsableCheck p else dispatch event readable told (whole ()) now)
+    |> answerOf p
+
+let handle : string -> string -> DateTime -> HookResult = handleIn timeBoxMs
 
 /// `reins hook <event>`: payload on stdin, context on stdout, block reason on stderr.
 let runCli (args: string list) : int =

@@ -22,8 +22,9 @@ type Saw = { Ref: string; Sha256: string }
 type Decision =
     { Id: string
       /// `gate_verdict` (the answer at the gate), `prior_work_answer` (stop|extend|proceed), `approve_reason`, `setup_decision` (spec 008 FR-017),
-      /// `gate_abandoned` (a gate that never got a verdict: the human gave none; `answer` says how it ended, never approve or reject) or
-      /// `owner_request` (the human's decision on a change the feature owner wants, spec 017 T028).
+      /// `review_answer` (a review answered file by file, spec 022), `gate_abandoned` (a gate that never got a verdict: the human gave none;
+      /// `answer` says how it ended, never approve or reject) or `owner_request` (the human's decision on a change the feature owner wants,
+      /// spec 017 T028).
       Record: string
       /// The gate step id (`review-spec`, `prior-work`, ...).
       Gate: string
@@ -43,15 +44,20 @@ type Decision =
       Answer: string
       Reason: string
       ReasonRedacted: bool
-      /// `chat` (the human's word was attested by the prompt-submit hook) or `cli`.
+      /// `chat` (the human's word was attested by the prompt-submit hook), `ssh_key` or `passkey` (signed, spec 022 FR-023), `cli`,
+      /// or `terminal` (an answer by file that nothing proves).
       Source: string
-      /// `human-attested` | `unattested` | `not_applicable` (a CLI verb the human runs).
+      /// `human-attested` | `senderUnknown` | `unattested` | `not_applicable` (a CLI verb the human runs).
       Attestation: string
       At: string
       /// The id of the record this one replaces; empty for none.
-      Supersedes: string }
+      Supersedes: string
+      /// Spec 022, of `review_answer`: the round, how many files were approved and changed, and the comments.
+      Review: JsonObject option
+      /// Spec 022: the signature of the human, with the text it is for, so that it can be checked again.
+      Proof: Proof.Signed option }
 
-let recordKinds = [ "gate_verdict"; "prior_work_answer"; "approve_reason"; "setup_decision"; "gate_abandoned"; "owner_request" ]
+let recordKinds = [ "gate_verdict"; "prior_work_answer"; "approve_reason"; "setup_decision"; "review_answer"; "gate_abandoned"; "owner_request" ]
 
 /// FR-001 gate kind from the gate step id. Ids are lane data; this only reads the part after `review-`.
 let gateKindOf (gateId: string) : string =
@@ -64,8 +70,14 @@ let gateKindOf (gateId: string) : string =
     | _ when tail = "setup" || tail.StartsWith "setup-" -> "setup"
     | _ -> "other"
 
+/// The attestation of an answer in the chat that counts though the host does not say who sent it (`ChatOrigin`).
+let senderUnknown = "sender-unknown"
+
+/// The hook saw it in the chat.
+let isAttested (attestation: string) : bool = attestation = "human-attested" || attestation = senderUnknown
+
 /// `chat` for a word the hook attested, else `cli`.
-let sourceOfAttestation (attestation: string) : string = if attestation = "human-attested" then "chat" else "cli"
+let sourceOfAttestation (attestation: string) : string = if isAttested attestation then "chat" else "cli"
 
 // ---------------------------------------------------------------------------
 // Where
@@ -138,6 +150,8 @@ let toJson (d: Decision) : JsonObject =
     o["attestation"] <- JsonValue.Create d.Attestation
     o["at"] <- JsonValue.Create d.At
     o["supersedes"] <- JsonValue.Create d.Supersedes
+    d.Review |> Option.iter (fun r -> o["review"] <- r.DeepClone())
+    d.Proof |> Option.iter (fun p -> o["proof"] <- Proof.toJson p)
     o
 
 let ofJson (o: JsonObject) : Decision option =
@@ -169,7 +183,9 @@ let ofJson (o: JsonObject) : Decision option =
               Source = jstr o "source"
               Attestation = jstr o "attestation"
               At = at
-              Supersedes = jstr o "supersedes" }
+              Supersedes = jstr o "supersedes"
+              Review = (match o["review"] with :? JsonObject as r -> Some(r.DeepClone().AsObject()) | _ -> None)
+              Proof = (match o["proof"] with :? JsonObject as p -> Proof.ofJson p | _ -> None) }
 
 // ---------------------------------------------------------------------------
 // Reason (FR-005)
@@ -247,10 +263,22 @@ let basic (project: string) (now: DateTime) (session: string) (kind: string) (ga
       Source = "cli"
       Attestation = "not_applicable"
       At = Runs.utcStamp now
-      Supersedes = "" }
+      Supersedes = ""
+      Review = None
+      Proof = None }
+
+/// The record with the proof of the human: the way and the key are named in it (spec 022 FR-023), and as seen the files that the
+/// signed text names. They are not looked at again: one may have changed since.
+let signedBy (proof: Proof.SignedAnswer option) (d: Decision) : Decision =
+    match proof with
+    | Some(p, shown) -> { d with Source = p.Way; Attestation = "human-attested"; Proof = Some p; Saw = [ for s in shown -> { Ref = s.Path; Sha256 = s.Sha256 } ] }
+    | None -> d
+
+/// The files that lay there right before the records were read, and what was read.
+let private held = new Threading.ThreadLocal<(string * Lazy<string array * (Decision list * string list)>) option>(fun () -> None)
 
 /// Every record that can be read, oldest first by time then id (ordinal); unreadable files are named in the second list.
-let readAll (root: string) : Decision list * string list =
+let private readNow (root: string) : Decision list * string list =
     let dir = recordsDir root
     if not (Directory.Exists dir) then [], []
     else
@@ -276,6 +304,38 @@ let readAll (root: string) : Decision list * string list =
             |> Array.toList
         (items |> List.sortWith (fun a b -> match String.CompareOrdinal(a.At, b.At) with 0 -> String.CompareOrdinal(a.Id, b.Id) | c -> c)), List.ofSeq problems
 
+let readAll (root: string) : Decision list * string list =
+    match held.Value with
+    | Some(at, records) when at = root -> snd records.Value
+    | _ -> readNow root
+
+let private hold (root: string) =
+    let files () = let dir = recordsDir root in if Directory.Exists dir then Directory.GetFiles(dir, "*.json") |> Array.sort else [||]
+    held.Value <- Some(root, lazy (files (), readNow root))
+
+/// Reads the records of `root` at most once while `f` runs, for one look at many sessions. Never for something that writes one.
+let readOnce (root: string) (f: unit -> 'a) : 'a =
+    hold root
+    try f () finally held.Value <- None
+
+/// Lets `readAll` read again what another process may have written meanwhile. False: it gives what lies there now. A record is
+/// never rewritten, so the names of the files tell.
+let readAnew (root: string) : bool =
+    match held.Value with
+    | Some(at, records) when at = root ->
+        let before = fst records.Value
+        hold root
+        fst (snd held.Value.Value).Value <> before
+    | _ -> true
+
+/// The answers to one round of a review, also those that a later one replaced.
+let answersTo (session: string) (reviewId: string) (round: int) (all: Decision list) : Decision list =
+    all
+    |> List.filter (fun d ->
+        match d.Review with
+        | Some r -> d.Record = "review_answer" && d.Session = session && jstr r "review_id" = reviewId && ReviewAnswer.intOf r "round" = round
+        | None -> false)
+
 /// Appends one record. The reason is cleaned first (FR-005). Ok is the record file's name. A record is never rewritten:
 /// the file is created new and an existing one is an error.
 let write (root: string) (d: Decision) : Result<string, string> =
@@ -283,12 +343,13 @@ let write (root: string) (d: Decision) : Result<string, string> =
         let reason, redacted = cleanReason d.Reason
         let d = { d with Reason = reason; ReasonRedacted = d.ReasonRedacted || redacted }
         let dir = recordsDir root
-        PathSafety.SafeDir.CreateDirectory dir |> ignore
         let name = d.Id + ".json"
         let path = Path.Combine(dir, name)
         let bytes = UTF8Encoding(false).GetBytes((toJson d).ToJsonString(JsonSerializerOptions(WriteIndented = true, Encoder = Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping)) + "\n")
-        use fs = PathSafety.SafeFile.CreateNewForWrite path
-        fs.Write(bytes, 0, bytes.Length)
+        // Without git the record lies in the protected `.agents/`: it must count as the tool's own write.
+        PathSafety.withFolder (Repos.ownerOf root) dir (fun () ->
+            PathSafety.SafeDir.CreateDirectory dir |> ignore
+            PathSafety.SafeFile.WriteNew(path, bytes))
         Ok name
     with ex -> Error ex.Message
 
@@ -303,12 +364,48 @@ let latestOf (xs: Decision list) : Decision option =
     | [ only ] -> Some only
     | _ -> List.tryLast xs
 
+/// Appends an answer to those that are there for the same question (`before`), and names the latest of them as replaced. None: it
+/// says the same already, by the same way, of the same sender, in the same engine run and with the same proof. One rule for every answer, signed or not: an answer that did
+/// not reach the engine leaves its record behind, and without a newer one the history would say something else than the engine.
+let append (root: string) (before: Decision list) (d: Decision) : Result<(string * Decision option) option, string> =
+    let last = latestOf before
+    let says (x: Decision) = x.Answer, x.Source, x.Attestation, x.EngineRun, (x.Proof |> Option.map (fun p -> p.Signature)), fst (cleanReason x.Reason)
+    match last with
+    | Some l when says l = says d && JsonNode.DeepEquals(Option.toObj l.Review, Option.toObj d.Review) -> Ok None
+    | _ -> write root { d with Supersedes = (match last with Some l -> l.Id | None -> "") } |> Result.map (fun name -> Some(Path.GetFileNameWithoutExtension name, last))
+
+/// What the human is told when a record replaces another one; None when it does not.
+let replaced (written: (string * Decision option) option) : string option =
+    match written with
+    | Some(id, Some older) ->
+        Some $"there was a decision record for this already: {Proof.visible older.Id} (answer {Proof.visible older.Answer}); this answer is in {id} and replaces it. If you did not give the older one, a program wrote it"
+    | _ -> None
+
+/// Told when an answer that is signed and recorded did not count in the end.
+let recordedOnly (written: (string * Decision option) option) : string =
+    match written with
+    | Some(id, _) -> $"the record with your signature was stored ({id}), the answer was not: give it again; the next answer replaces that record"
+    | None -> ""
+
+/// The same for an answer without a signature.
+let unsignedOnly (written: (string * Decision option) option) : string = (recordedOnly written).Replace("the record with your signature", "the record of this answer")
+
 let latestFor (root: string) (kind: string) (session: string) (gate: string) : Decision option =
     readAll root |> fst |> List.filter (fun d -> d.Record = kind && d.Session = session && d.Gate = gate) |> latestOf
 
-/// A gate verdict already recorded for this engine run and gate (a repeated `step done` on a run with no ledger).
-let verdictRecorded (root: string) (engineRun: string) (gate: string) : bool =
-    engineRun <> "" && (readAll root |> fst |> List.exists (fun d -> d.Record = "gate_verdict" && d.EngineRun = engineRun && d.Gate = gate))
+/// The gate verdicts already recorded for this engine run and gate (a repeated `step done` on a run with no ledger, or a record
+/// that a program put there).
+let verdictsRecorded (root: string) (engineRun: string) (gate: string) : Decision list =
+    if engineRun = "" then [] else readAll root |> fst |> List.filter (fun d -> d.Record = "gate_verdict" && d.EngineRun = engineRun && d.Gate = gate)
+
+/// `path` lies in the project, also behind every link.
+let private isInside (root: string) (path: string) : bool =
+    let full = Path.GetFullPath(Path.Combine(root, path))
+    PathSafety.isUnder (Path.GetFullPath root) full && not (PathSafety.escapesProject root (Path.GetRelativePath(root, full)))
+
+/// What a project file held, as a `Saw`, the path shown with `/`.
+let sawBytes (root: string) (path: string) (bytes: byte[]) : Saw =
+    { Ref = Path.GetRelativePath(root, path).Replace('\\', '/'); Sha256 = (Convert.ToHexString(Security.Cryptography.SHA256.HashData bytes)).ToLowerInvariant() }
 
 /// A gate left without a verdict for this engine run and gate was already recorded as abandoned (T015).
 let abandonedRecorded (root: string) (engineRun: string) (gate: string) : bool =
@@ -319,6 +416,123 @@ let sawFile (root: string) (path: string) : Saw option =
     match RunGuard.fileHash path with
     | Some h -> Some { Ref = Path.GetRelativePath(root, path).Replace('\\', '/'); Sha256 = h }
     | None -> None
+
+/// Every file in a folder of the project, by name.
+let sawFolder (root: string) (folder: string) : Saw list =
+    if not (Directory.Exists folder && isInside root folder) then []
+    else
+        Directory.GetFiles(folder, "*", EnumerationOptions(RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint))
+        |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b))
+        |> Array.toList
+        |> List.choose (sawFile root)
+
+/// The files of the project that a text names by their path in it. The text may be an agent's: it can only add to the list.
+let sawNamed (root: string) (text: string) : Saw list =
+    [ for m in Text.RegularExpressions.Regex.Matches(text, @"(?<![\w./\\-])[\w.@+~-]+(?:/[\w.@+~-]+)*") -> m.Value.TrimEnd '.' ]
+    |> List.distinct
+    |> List.filter (fun path -> path <> "" && File.Exists(Path.Combine(root, path)) && isInside root path)
+    |> List.choose (fun path -> sawFile root (Path.Combine(root, path)))
+
+// ---------------------------------------------------------------------------
+// What counts as signed (spec 022 FR-023)
+// ---------------------------------------------------------------------------
+
+type Signature =
+    | Unsigned
+    | Valid of key: string
+    /// The record says that it is signed, and that does not hold.
+    | NotValid of why: string
+    /// It says so, and whether it holds is not known.
+    | NotChecked of why: string
+
+/// The answer at a gate as it is signed, with the reason as a record keeps it.
+let gateAnswer (answer: string) (reason: string) : string list =
+    answer :: (match fst (cleanReason reason) with "" -> [] | r -> [ $"reason: {r}" ])
+
+let shownOf (saw: Saw list) : Proof.Shown list = [ for s in saw -> { Path = s.Ref; Sha256 = s.Sha256 } ]
+
+/// What a record holds that is not in the signed text, so a signature says nothing of it.
+let notCovered = [ "lane"; "at"; "feature"; "task"; "recommendations"; "supersedes" ]
+
+let private notCoveredText = "not covered by a signature: the lane, the time, the feature, the task and the recommendations of a record, and which older one it replaces"
+
+/// What the record says otherwise than the text it holds the signature for.
+let private disagreement (d: Decision) (text: string) : string option =
+    let agrees (forWhat: string) (answer: string list) = Proof.disagreement text d.Session d.EngineRun forWhat answer (shownOf d.Saw)
+    let kind (wanted: string) = if d.GateKind = wanted then None else Some "it names another kind of gate than its gate is"
+    match d.Record, d.Review with
+    | "gate_verdict", _ -> agrees $"gate {d.Gate}" (gateAnswer d.Answer d.Reason) |> Option.orElse (kind (gateKindOf d.Gate))
+    | "review_answer", Some review ->
+        let round, id, (parts, comments) = ReviewAnswer.intOf review "round", jstr review "review_id", ReviewAnswer.from review
+        ReviewAnswer.fault round parts comments
+        |> Option.orElseWith (fun () -> agrees (ReviewAnswer.roundOf round id d.Gate) (ReviewAnswer.lines round d.Answer parts comments))
+        |> Option.orElse (kind "review")
+        |> Option.orElse (if d.Reason = "" then None else Some "it holds a reason that was not signed")
+        |> Option.orElse (if parts |> List.exists (fun p -> p.Own) then Some "it says which files the answer approved itself, and that was not signed" else None)
+        |> Option.orElse (if JsonNode.DeepEquals(review, ReviewAnswer.toJson round id parts comments) then None else Some "its counts are not those of its files, or it holds more than the answer")
+    | _ -> Some "no answer of this kind is signed"
+
+/// Signatures that were found good in this process: the dashboard reads the records again and again. Only good ones: a
+/// check that could not run must run again.
+let private foundGood = Collections.Concurrent.ConcurrentDictionary<struct (string * string * string), unit>()
+
+/// Says of a record whether it is signed. Whoever can write into the folder of the records can write one that says so, or put
+/// a real signature under other words: the key must be or have been in the list of the human's keys, the signature must fit,
+/// and the signed text must say what the record says. The list is read once.
+let signatures () : Decision -> Signature =
+    let keys = lazy (Keys.read ())
+    let programs = lazy (SshKeys.real ())
+    fun d ->
+        match d.Proof with
+        | None -> if List.contains d.Source [ "ssh_key"; "passkey" ] then NotValid "the record holds no signature" else Unsigned
+        | Some p when p.Way <> d.Source -> NotValid "the record names another way than the signature"
+        | Some p ->
+            /// The key as the list has it, and whether the signature fits. Error: it could not be found out.
+            let way: Result<string * (Keys.Store -> Result<Result<unit, string>, string>), string> =
+                match p.Way with
+                | "ssh_key" ->
+                    Proof.parseSshPublic p.PublicKey
+                    |> Result.map (fun key ->
+                        Proof.sshLine key,
+                        fun _ -> SshKeys.check programs.Value key p.Text p.Signature |> Result.map (fun fits -> if fits then Ok() else Error "the signature does not fit the text"))
+                | "passkey" -> Ok(p.PublicKey, fun store -> Ok(Proof.checkStoredPasskey p.PublicKey (Keys.passkeyOf store p.PublicKey) p.Text p.Signature |> Result.mapError Proof.textOf))
+                | other -> Error $"this version takes no answer signed by {Proof.visible other}"
+            match keys.Value, way with
+            | Error e, _ -> NotChecked e
+            | _, Error e -> NotValid e
+            | Ok store, Ok(key, check) ->
+                match disagreement d p.Text with
+                | _ when not (Keys.wasListed store key) -> NotValid(if Keys.isThere () then "the key is not one of your keys and was none" else "there is no list of keys on this computer, so nothing here says whose key it is")
+                | Some why -> NotValid why
+                | None ->
+                    let id = struct (p.PublicKey, p.Text, p.Signature)
+                    match (if foundGood.ContainsKey id then Ok(Ok()) else check store) with
+                    | Ok(Ok()) ->
+                        foundGood[id] <- ()
+                        Valid p.Key
+                    | Ok(Error why) -> NotValid why
+                    | Error e -> NotChecked e
+
+/// The answer that holds for one round of a review, with what its signature is worth. `answers`: `answersTo`. Nothing without a
+/// signature stands over an answer with one, whatever a record says about replacing. Of several with one it is the newest.
+let standing (answers: Decision list) : (Decision * Signature) option =
+    let signature = signatures ()
+    let judged = [ for d in answers -> d, signature d ]
+    let candidates =
+        match [ for d, s in judged do if s.IsValid || s.IsNotChecked then d ] with
+        | [] -> answers
+        | signed ->
+            let newest = signed |> List.map (fun d -> d.At) |> List.max
+            signed |> List.filter (fun d -> d.At = newest)
+    latestOf candidates |> Option.bind (fun last -> judged |> List.tryFind (fun (d, _) -> d.Id = last.Id))
+
+/// The way of an answer as a reader sees it.
+let wayText (s: Signature) (d: Decision) : string =
+    match s with
+    | Unsigned -> $"{d.Source}, {d.Attestation}"
+    | Valid key -> $"signed with {key}"
+    | NotValid why -> $"signature not valid: {why}"
+    | NotChecked why -> $"signature could not be checked: {why}"
 
 // ---------------------------------------------------------------------------
 // Counts, listing (FR-001 reading side)
@@ -335,9 +549,29 @@ let filter (gate: string option) (since: DateTime option) (xs: Decision list) : 
     |> List.filter (fun d -> match gate with Some g -> d.Gate = g || d.GateKind = g | None -> true)
     |> List.filter (fun d -> match since with Some s -> (match tryParseTime d.At with Some t -> t >= s | None -> false) | None -> true)
 
-/// Counts per (gate kind, gate id, record kind), ordinal order, with the number answered over each side.
+/// The records that a later one replaced, each with that one. Only one that answers the same question replaces another.
+let replacedBy (xs: Decision list) : Map<string, string> =
+    let question (d: Decision) =
+        d.Record, d.Session,
+        (match d.Review with
+         // the round is the question, whatever name the gate had
+         | Some r when d.Record = "review_answer" && jstr r "review_id" <> "" -> jstr r "review_id" + " " + string (ReviewAnswer.intOf r "round")
+         | _ -> d.Gate)
+    let byId = xs |> List.map (fun d -> d.Id, d) |> Map.ofList
+    [ for d in xs do
+          match byId.TryFind d.Supersedes with
+          | Some older when question older = question d && older.Id <> d.Id -> older.Id, d.Id
+          | _ -> () ]
+    |> Map.ofList
+
+/// The answers that hold now: a replaced one counts nowhere.
+let current (xs: Decision list) : Decision list = let replaced = replacedBy xs in xs |> List.filter (fun d -> not (replaced.ContainsKey d.Id))
+
+let private apart (all: Decision list) (now: Decision list) : string = match all.Length - now.Length with 0 -> "" | n -> $", and {n} replaced by a later one"
+
+/// Counts of the answers that hold now per (gate kind, gate id), ordinal order, with the number answered over each side.
 let countsPerGate (xs: Decision list) : (string * string * int * (string * int) list) list =
-    xs
+    current xs
     |> List.groupBy (fun d -> d.GateKind, d.Gate)
     |> List.sortWith (fun ((ka, ga), _) ((kb, gb), _) -> match String.CompareOrdinal(ka, kb) with 0 -> String.CompareOrdinal(ga, gb) | c -> c)
     |> List.map (fun ((k, g), ds) ->
@@ -356,12 +590,19 @@ let reportSection (root: string) (session: string) : string list =
     let xs = readAll root |> fst |> List.filter (fun d -> d.Session = session)
     if xs.IsEmpty then []
     else
-        let chat = xs |> List.filter (fun d -> d.Source = "chat") |> List.length
+        let signature = signatures ()
+        let now, replaced = current xs, replacedBy xs
+        let judged = xs |> List.map (fun d -> d, signature d)
+        let count (f: Decision * Signature -> bool) = judged |> List.filter (fun (d, _) -> not (replaced.ContainsKey d.Id)) |> List.filter f |> List.length
+        let chat, signed, wrong, open' = count (fun (d, s) -> s.IsUnsigned && d.Source = "chat"), count (fun (_, s) -> s.IsValid), count (fun (_, s) -> s.IsNotValid), count (fun (_, s) -> s.IsNotChecked)
+        let part (what: string) (n: int) = if n = 0 then "" else $", {what} {n}"
+        let signedText = (if signed + wrong + open' = 0 then "" else $", signed {signed}") + part "signature not valid" wrong + part "signature not checked" open'
         [ yield "## Gate decisions"
           yield ""
-          yield $"{xs.Length} decision record(s) for this session (source: chat {chat}, cli {xs.Length - chat}); the store is shared by every worktree of the project (`reins gates decisions`)."
+          yield $"{now.Length} decision record(s) for this session (source: chat {chat}{signedText}, cli {now.Length - chat - signed - wrong - open'}){apart xs now}; the store is shared by every worktree of the project (`reins gates decisions`)."
           yield ""
-          yield! countLines xs ]
+          yield! countLines xs
+          for (d, s) in judged do if s.IsNotValid || s.IsNotChecked then yield $"- {d.Id} at gate `{d.Gate}`: {wayText s d}" ]
 
 // ---------------------------------------------------------------------------
 // CLI: reins gates decisions [--gate G] [--since T] [--json] [--target DIR]
@@ -399,9 +640,12 @@ let runDecisions (out: TextWriter) (err: TextWriter) (cwd: string) (argv: string
             let all, problems = readAll root
             let xs = filter gate sinceTime all
             for p in problems do err.WriteLine $"WARN unreadable decision record: {p}"
+            let signature = signatures ()
+            let now, replaced = current xs, replacedBy xs
             if json then
                 let o = JsonObject()
-                o["count"] <- JsonValue.Create xs.Length
+                o["count"] <- JsonValue.Create now.Length
+                o["replaced"] <- JsonValue.Create(xs.Length - now.Length)
                 let counts = JsonArray()
                 for (k, g, n, answers) in countsPerGate xs do
                     let c = JsonObject()
@@ -414,17 +658,29 @@ let runDecisions (out: TextWriter) (err: TextWriter) (cwd: string) (argv: string
                     counts.Add c
                 o["per_gate"] <- counts
                 let recs = JsonArray()
-                for d in xs do recs.Add(toJson d)
+                for d in xs do
+                    let r = toJson d
+                    replaced.TryFind d.Id |> Option.iter (fun by -> r["replaced_by"] <- JsonValue.Create by)
+                    match signature d with
+                    | Unsigned -> ()
+                    | Valid _ -> r["signature"] <- JsonValue.Create "valid"
+                    | NotValid why | NotChecked why as s ->
+                        r["signature"] <- JsonValue.Create(if s.IsNotValid then "not_valid" else "not_checked")
+                        r["signature_problem"] <- JsonValue.Create why
+                    recs.Add r
                 o["records"] <- recs
+                o["not_covered_by_signature"] <- JsonArray([| for f in notCovered -> JsonValue.Create f :> JsonNode | null |])
                 out.WriteLine(o.ToJsonString(JsonSerializerOptions(WriteIndented = true, Encoder = Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping)))
             else
-                out.WriteLine $"{xs.Length} gate decision record(s) in {Path.GetRelativePath(root, recordsDir root).Replace('\\', '/')}"
+                out.WriteLine $"{now.Length} gate decision record(s) in {Path.GetRelativePath(root, recordsDir root).Replace('\\', '/')}{apart xs now}"
                 for l in countLines xs do out.WriteLine l
                 if not xs.IsEmpty then
                     out.WriteLine ""
                     for d in xs do
                         let why = if d.Reason = "" then "" else $" - {d.Reason}"
-                        out.WriteLine $"{d.At} {d.Gate} ({d.GateKind}, lane {d.Lane}, session {d.Session}): {d.Answer} [{d.Source}, {d.Attestation}]{why}"
+                        let by = match replaced.TryFind d.Id with Some id -> $", replaced by {id}" | None -> ""
+                        out.WriteLine $"{d.At} {d.Gate} ({d.GateKind}, lane {d.Lane}, session {d.Session}): {d.Answer} [{wayText (signature d) d}{by}]{why}"
+                    if xs |> List.exists (fun d -> d.Proof.IsSome) then out.WriteLine $"({notCoveredText})"
             0
 
 let runCli (cwd: string) (out: TextWriter) (err: TextWriter) (argv: string list) : int =

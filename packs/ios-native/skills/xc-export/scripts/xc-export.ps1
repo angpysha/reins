@@ -12,7 +12,8 @@ param(
     [string]$Method = '',
     [string]$ExportOptionsPlist = '',
     [ValidateSet('Automatic', 'Manual')]
-    [string]$SigningStyle = ''
+    [string]$SigningStyle = '',
+    [string]$Folder = ''   # the repo the archive is of (else REINS_REPO_FOLDER), in a workspace that lists several
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,6 +24,18 @@ Test-XcodeCommand
 if (-not $Method) {
     Write-Error 'Pass -Method: development | ad-hoc | app-store-connect | enterprise | developer-id | mac-application'
     exit 1
+}
+
+if ($Folder -or -not $ArchivePath) {
+    $repoFolder = Resolve-RepoFolder $Folder
+    if ($repoFolder) {
+        $here = (Get-Location).ProviderPath
+        $OutputDir = Get-RepoResultsDir -Base $here -Dir $OutputDir -Folder $repoFolder
+        if ($ArchivePath) { $ArchivePath = [IO.Path]::Combine($here, $ArchivePath) }
+        if ($ExportDir) { $ExportDir = [IO.Path]::Combine($here, $ExportDir) }
+        Set-Location $repoFolder
+        Write-Host ">> folder: $repoFolder"
+    }
 }
 
 if (-not $ArchivePath) {

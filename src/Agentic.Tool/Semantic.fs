@@ -72,7 +72,7 @@ let setProvider (project: string) (provider: string) : Result<unit, string> =
     else
         let path = Path.Combine(project, "pipeline.manifest.json")
         match Settings.tryParseObject path with
-        | None -> Error "pipeline.manifest.json not found or not valid JSON (run `reins install` first)"
+        | None -> Error(Settings.fault project "pipeline.manifest.json" |> Option.defaultValue "pipeline.manifest.json not found (run `reins install` first)")
         | Some root ->
             try
                 let ci =
@@ -207,12 +207,12 @@ let private runProcess (exe: string) (args: string list) (cwd: string) (stdin: s
         | proc ->
             use p = proc
             let sb = StringBuilder()
-            let err = p.StandardError.ReadToEndAsync()
+            let err = Piped.text p.StandardError
             (match stdin with
              | Some text -> (try p.StandardInput.Write text; p.StandardInput.Flush() with _ -> ())
              | None -> (try p.StandardInput.Close() with _ -> ()))
             let reader =
-                Threading.Tasks.Task.Run(fun () ->
+                Piped.onThread (fun () ->
                     let mutable stop = false
                     while not stop do
                         let line = p.StandardOutput.ReadLine()
@@ -373,14 +373,41 @@ let modelOf (text: string) : string =
 let private ignoreIndex (project: string) (name: string) : string list =
     if name = codesearchName then Apply.ensureIgnored project [ ".codesearch.db/" ] else []
 
+let private rootGit (project: string) (args: string list) : string option =
+    match Tools.resolveExecutable "git" with
+    | Some g -> (match Tools.runArgvStdout g args project 15_000 with | Some 0, o -> Some o | _ -> None)
+    | None -> None
+
+/// Nothing is written into a listed repo, and no parent repository answers for it.
+let private repoGit (project: string) (r: Repos.Repo) (args: string list) : string option =
+    Repos.runGit (Repos.folderOf project r) args 15_000 |> Result.toOption
+
+/// The commit the index is built for. With a repo table (spec 021) the one index of the workspace holds the code of several
+/// repositories, so it is the commits of all: a new commit in any of them makes the index stale. A repo that cannot be read
+/// counts as unknown.
+let private headOf (project: string) : string option =
+    match Repos.listed project with
+    | [] -> CodeMap.headCommit project
+    | listed ->
+        let one (r: Repos.Repo) =
+            match Repos.runGit (Repos.folderOf project r) [ "rev-parse"; "--verify"; "--quiet"; "HEAD^{commit}" ] 15_000 with
+            | Ok h -> $"{r.Id} {h.Trim()}"
+            | Error _ -> $"{r.Id} unknown"
+        let own = match CodeMap.headCommit project with Some h -> [ "workspace " + h ] | None -> []
+        Some(String.Join(", ", own @ List.map one listed))
+
+/// Said with every use of the index in a workspace with a repo table.
+let private reposNote (project: string) : string option =
+    if (Repos.listed project).IsEmpty then None
+    else Some "one index for the whole workspace: when a .gitignore of the workspace names a repo, the provider may have left that repo out"
+
 let build (project: string) (cfg: Config) (p: Provider) : Result<Stamp, string> =
     try
         // no time limit: the build runs until the provider exits (Ctrl+C stops it)
         let limitMs = Threading.Timeout.Infinite
-        let head = CodeMap.headCommit project |> Option.defaultValue "unknown"
-        let dirty = (match Tools.resolveExecutable "git" with
-                     | Some g -> (match Tools.runArgvStdout g [ "status"; "--porcelain"; "-uno" ] project 15_000 with | Some 0, o -> o.Trim() <> "" | _ -> false)
-                     | None -> false)
+        let head = headOf project |> Option.defaultValue "unknown"
+        let dirtyIn (git: string list -> string option) = match git [ "status"; "--porcelain"; "-uno" ] with Some o -> o.Trim() <> "" | None -> false
+        let dirty = dirtyIn (rootGit project) || Repos.listed project |> List.exists (fun r -> dirtyIn (repoGit project r))
         let name = indexName project
         let result =
             if cfg.Provider = codesearchName then
@@ -426,7 +453,7 @@ let status (project: string) (cfg: Config) : Freshness =
             match readStamp project with
             | None -> NotBuilt
             | Some s ->
-                let head = CodeMap.headCommit project
+                let head = headOf project
                 Built(s, head, (head <> Some s.Commit || s.Provider <> cfg.Provider))
 
 let private shown (path: string) = path.Replace('\\', '/')
@@ -600,14 +627,14 @@ let leads (project: string) (query: string) (limit: int) : Leads =
                             |> List.map (fun h ->
                                 let score = match h.Score with Some x -> ", score " + scoreText x | None -> ""
                                 ({ Path = h.Path; Symbol = ""; Kind = "semantic"; Line = string h.Line; Why = $"lead only{score}: confirm with an exact search" }: CodeMap.Candidate))
-                        { Provider = cfg.Provider; State = "fresh"; Model = s.Model; Items = items; Note = None }
+                        { Provider = cfg.Provider; State = "fresh"; Model = s.Model; Items = items; Note = reposNote project }
         with ex -> { Provider = cfg.Provider; State = "error"; Model = ""; Items = []; Note = Some $"semantic error: {ex.Message}; no semantic leads" }
 
 /// The label of a leads state for the brief and the report.
 let stateLabel (l: Leads) : string option =
     match l.State with
     | "off" -> None
-    | "fresh" -> Some("[semantic] " + l.Provider + ", fresh" + (if l.Model <> "" then ", model " + l.Model else ""))
+    | "fresh" -> Some("[semantic] " + l.Provider + ", fresh" + (if l.Model <> "" then ", model " + l.Model else "") + (match l.Note with Some n -> "; " + n | None -> ""))
     | other -> Some(defaultArg l.Note $"semantic {l.Provider}: {other}")
 
 /// Merge the leads into the full-text candidates of a reuse check: the full-text candidates keep the first slots, the leads
@@ -678,30 +705,32 @@ let private jsonString (o: JsonObject) (key: string) : string =
 let private porcelainRx = Regex(@"^\s*[MADRCUT?!]{1,2}\s+(.+)$", RegexOptions.Compiled)
 
 /// The last change to tracked files: the HEAD commit time, or the write time of a tracked file with uncommitted changes, whichever is later.
+let private lastChangeIn (folder: string) (git: string list -> string option) : DateTimeOffset option * bool =
+    let commitTime =
+        git [ "log"; "-1"; "--format=%ct" ]
+        |> Option.bind (fun o -> match Int64.TryParse(o.Trim()) with | true, sec -> Some(DateTimeOffset.FromUnixTimeSeconds sec) | _ -> None)
+    let changed =
+        match git [ "status"; "--porcelain"; "-uno" ] with
+        | Some o ->
+            o.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            |> Array.choose (fun l ->
+                let m = porcelainRx.Match(l.TrimEnd('\r'))
+                if not m.Success then None
+                else
+                    let rest = m.Groups[1].Value
+                    let path = (match rest.LastIndexOf " -> " with | -1 -> rest | i -> rest.Substring(i + 4)).Trim('"')
+                    let full = Path.Combine(folder, path)
+                    Some(if File.Exists full then Some(DateTimeOffset(File.GetLastWriteTimeUtc full, TimeSpan.Zero)) else None))
+            |> Array.toList
+        | None -> []
+    let times = (commitTime :: changed) |> List.choose id
+    (if times.IsEmpty then None else Some(List.max times)), not changed.IsEmpty
+
+/// With a repo table the last change of all listed repos and the workspace itself.
 let private lastChange (project: string) : DateTimeOffset option * bool =
-    match Tools.resolveExecutable "git" with
-    | None -> None, false
-    | Some g ->
-        let commitTime =
-            match Tools.runArgvStdout g [ "log"; "-1"; "--format=%ct" ] project 15_000 with
-            | Some 0, o -> (match Int64.TryParse(o.Trim()) with | true, sec -> Some(DateTimeOffset.FromUnixTimeSeconds sec) | _ -> None)
-            | _ -> None
-        let changed =
-            match Tools.runArgvStdout g [ "status"; "--porcelain"; "-uno" ] project 15_000 with
-            | Some 0, o ->
-                o.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                |> Array.choose (fun l ->
-                    let m = porcelainRx.Match(l.TrimEnd('\r'))
-                    if not m.Success then None
-                    else
-                        let rest = m.Groups[1].Value
-                        let path = (match rest.LastIndexOf " -> " with | -1 -> rest | i -> rest.Substring(i + 4)).Trim('"')
-                        let full = Path.Combine(project, path)
-                        Some(if File.Exists full then Some(DateTimeOffset(File.GetLastWriteTimeUtc full, TimeSpan.Zero)) else None))
-                |> Array.toList
-            | _ -> []
-        let times = (commitTime :: (changed |> List.map id)) |> List.choose id
-        (if times.IsEmpty then None else Some(List.max times)), not changed.IsEmpty
+    let read = lastChangeIn project (rootGit project) :: [ for r in Repos.listed project -> lastChangeIn (Repos.folderOf project r) (repoGit project r) ]
+    let times = read |> List.choose fst
+    (if times.IsEmpty then None else Some(List.max times)), read |> List.exists snd
 
 type private Found = { FName: string; FAt: DateTimeOffset option; FModel: string; FPartial: bool }
 
@@ -755,12 +784,12 @@ let private findMcp (project: string) (p: Provider) (stampName: string option) :
 
 /// Read-only: what exists for this project at the provider, and whether it is fresh. Never builds, never writes (see `syncStamp`).
 let detect (project: string) (cfg: Config) (p: Provider) : Detection =
-    let head = CodeMap.headCommit project
+    let head = headOf project
     let change, dirty = lastChange project
     let stamp = readStamp project |> Option.filter (fun s -> s.Provider = cfg.Provider)
     let none : Detection =
         { State = Absent; Basis = ""; IndexName = indexName project; IndexedAt = None; IndexModel = ""; Head = head; LastChange = change
-          TreeDirty = dirty; StampCommit = stamp |> Option.map (fun s -> s.Commit); FromProvider = false; Notes = [] }
+          TreeDirty = dirty; StampCommit = stamp |> Option.map (fun s -> s.Commit); FromProvider = false; Notes = Option.toList (reposNote project) }
     let found, readNote =
         if cfg.Provider = codesearchName then findCodesearch project p, None
         else
@@ -775,7 +804,7 @@ let detect (project: string) (cfg: Config) (p: Provider) : Detection =
         | None -> { none with State = Absent; Basis = $"the provider's list could not be read: {why}" }
     | None, None ->
         let where = if cfg.Provider = codesearchName then "no .codesearch.db in the project (or `codesearch stats` finds no database)" else "list_codebases has no codebase with this project's path or name"
-        { none with Basis = where; Notes = (if stamp.IsSome then [ "a reins stamp exists but the index is gone; it is ignored" ] else []) }
+        { none with Basis = where; Notes = none.Notes @ (if stamp.IsSome then [ "a reins stamp exists but the index is gone; it is ignored" ] else []) }
     | Some f, _ ->
         let name = if f.FName <> "" then f.FName else none.IndexName
         let model = if f.FModel <> "" then f.FModel else (match stamp with Some s -> s.Model | None -> "")

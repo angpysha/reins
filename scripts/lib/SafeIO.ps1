@@ -2,7 +2,7 @@
 # delete files (path safety, contracts/registries.md). Every helper takes the project root and refuses
 # (throws, nothing written) when the real path - links followed on every segment - leaves it. Recursive deletes
 # and copies never traverse a link (symlink, junction or any reparse point). Dot-sourced by PipelineScripts.ps1
-# and by the scripts that do not use the rest of that library (dashboard.ps1, session-ui.ps1).
+# and by the scripts that do not use the rest of that library (session-ui.ps1).
 # A scan test (tests/Agentic.Tool.Tests, "installed pwsh scripts write only through SafeIO.ps1") fails on any
 # raw Set-Content, Out-File, Add-Content, Copy-Item, Move-Item, Remove-Item or New-Item outside this file.
 

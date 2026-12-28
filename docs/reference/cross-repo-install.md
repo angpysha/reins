@@ -44,7 +44,7 @@ From the `ai-dev-pipeline` repo root:
 
 ```powershell
 pwsh ./scripts/install-local.ps1     # build, pack, uninstall old, install new
-reins version                 # e.g. 0.11.1
+reins version                 # e.g. 0.11.1 (package 0.11.1-local)
 reins help                    # commands + quick examples
 ```
 

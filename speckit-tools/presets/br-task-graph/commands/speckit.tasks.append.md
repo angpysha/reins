@@ -1,62 +1,55 @@
-## Mandatory: `br`-first task graph (before `tasks.md`)
+## Task graph in `br` first (replaces the task list steps above)
 
-When this preset is installed, `/speckit.tasks` MUST treat **beads rust (`br`)** as the
-canonical task graph. Do **not** invent a markdown-first task list and sync it into beads
-later. **Never** use legacy `bd`.
+The text above was written for a hand-made `tasks.md`. In this project **beads rust (`br`)**
+holds the task graph, and `tasks.md` is only rendered from it. Where the text above disagrees
+with this section and the sections after it, **these sections win**:
 
-### 1. Hard gate — beads ready
+- **Do not write or edit `tasks.md`.** The steps "Generate tasks.md" and "Create tasks.md"
+  above do not apply: a script renders the file from `br`.
+- **Do not number tasks.** The "Checklist Format", the "Sequential number (T001, T002, ...)"
+  rule and the "Format validation" above do not apply to you. Every task is a `br` issue and
+  its id is the id `br` gives it. The renderer adds the `T001` labels.
+- Keep from above: loading the design documents, one phase per user story, dependencies, and
+  what may run in parallel. Put all of it into the issues, not into markdown.
+- Do these sections before the post-execution hooks and the completion report above. Take the
+  counts for the report from `br`.
+- "Done When" above asks for a `tasks.md` with task IDs and file paths. That holds when every task
+  is a `br` issue with its files and dependencies, and the script has rendered the file.
 
-Run before any create/reconcile:
+**Never** use the legacy tool `bd`.
 
-```powershell
-pwsh -NoProfile -File core/skills/tasks-beads/scripts/Assert-BeadsReady.ps1
-# After apply: .agents/skills/tasks-beads/scripts/Assert-BeadsReady.ps1
-# or .agents/skills/tasks-beads/scripts/Assert-BeadsReady.ps1
-```
-
-If this fails: **stop the phase**. The CRITICAL ❌ banner is the only allowed outcome —
-do not write `tasks.md`, do not invent placeholder tasks.
-
-### 2. Derive proposed work
-
-From `spec.md`, `plan.md`, and optional `data-model.md` / `contracts/`, propose tasks with:
-
-- Clear titles and descriptions (include file scope when known)
-- Dependencies (what blocks what)
-- Parent/epic when the feature has one
-
-### 3. Create / reconcile in `br` (idempotent)
-
-Use feature label: `speckit:<feature-directory-basename>`  
-Example: `speckit:011-speckit-tasks-beads`
+### 1. Hard gate: `br` is ready
 
 ```bash
-br create "<title>" -t task -d "<description>" -l "speckit:<feature>" --json
-# Prefer --parent <epic-id> when an epic exists
-br dep add <issue> <depends-on>
-br ready --json
+pwsh -NoProfile -File .agents/skills/tasks-beads/scripts/Assert-BeadsReady.ps1
 ```
 
-Before creating: search existing issues with the feature label (`br list -l … --json`) and
-**update/reconcile** instead of duplicating.
+If this fails, **stop the phase** and show its CRITICAL banner. Do not write `tasks.md` and do
+not invent placeholder tasks.
 
-Parallelism is expressed via **dependencies + `br ready`**, not markdown-only ordering.
+### 2. Create or reconcile the issues
 
-### 4. Render projection (required to finish)
+The feature label is `speckit:<feature>`, where `<feature>` is the name of the feature folder
+under `specs/`. First look at what exists, and update it instead of creating it twice:
 
-After the graph is reconciled, render `tasks.md` (see **render-tasks** preset / skill):
-
-```powershell
-pwsh -NoProfile -File core/skills/tasks-beads/scripts/Render-TasksFromBr.ps1 `
-  -FeatureLabel 'speckit:<feature>' `
-  -OutFile 'specs/<feature>/tasks.md' `
-  -FeatureTitle '<Feature Name>'
+```bash
+br list -l "speckit:<feature>" -a --limit 0 --json
 ```
 
-Tasks phase is **not complete** until the projection exists and matches `br`.
+Then, for the feature and for each task:
 
-### Out of scope
+```bash
+br create "<feature name>" -t epic -l "speckit:<feature>" --json
+br create "<task title>" -t task --parent <epic-id> -l "speckit:<feature>" -d "<description>" --json
+br dep add <issue-id> <id-it-depends-on>
+```
 
-- GitHub Issues / Azure DevOps as the primary tracker for this path
-- Silent markdown → `br` import
-- Using `bd`
+- Title: a clear action. Put the user story in front when there is one: `[US1] Add the login form`.
+- Description: a one-line summary first, then a line `files: path/a, path/b`.
+- Two tasks that change the same file depend on each other. Order and parallel work come only
+  from dependencies: `br ready` shows what may start now.
+
+### 3. Ids you report
+
+When a step card asks for `parallel_tasks`, the `id` of each entry is the **`br` id** exactly as
+`br show <id> --json` prints it, never a `T001` label. List a task after the tasks it depends on.

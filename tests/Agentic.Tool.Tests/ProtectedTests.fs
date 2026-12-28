@@ -46,13 +46,18 @@ let ``P1 the protected set: one list, volatile host files and guarded engine run
           ".claude/agents/developer.md", true
           ".claude/skills/x/SKILL.md", true
           ".claude/hooks/x.sh", true
-          ".claude/settings.local.json", false
+          // only its hooks and disableAllHooks count
+          ".claude/settings.local.json", true
+          ".github/copilot/settings.json", true
+          ".github/copilot/hooks/x.json", true
+          ".github/copilot-instructions.md", false
           ".claude/projects/x.jsonl", false
           ".claude/CLAUDE.md", false
           ".cursor/rules/x.mdc", true
           ".cursor/hooks.json", true
           ".windsurf/workflows/x.md", true
           ".github/hooks/x", true
+          ".github/extensions/x/extension.mjs", true
           ".github/workflows/ci.yml", false
           ".gemini/settings.json", true
           ".opencode/agents/x.md", true
@@ -70,12 +75,37 @@ let ``P1 the protected set: one list, volatile host files and guarded engine run
           "_code_agent/s1/state.json", false
           "_code_agent/s1/runs.archive/r0/k/handoff.json", true
           "_code_agent/s1/.lock", false
+          // a review round: the reviewer stores findings with a command, nobody writes these files
+          "_code_agent/s1/review/round-2/verdict.json", true
+          "_code_agent/s1/review/round-2/round.json.tmp", true
+          "_code_agent/s2/review/round-1/shown.json", true
+          "_code_agent/s1/review/notes.md", false
+          // what the human answered to the owner; the assessments are the agents'
+          "_code_agent/s1/review/owner/reasons/final.json", true
+          "_code_agent/s2/review/owner/reasons/prior-work.json", true
+          "_code_agent/s1/review/owner/requests.json", true
+          "_code_agent/s1/review/owner/accepted-unknown.json", true
+          "_code_agent/s1/review/owner/final/owner-final.json", false
+          "_code_agent/s1/review/owner/assignment.json", false
+          // the human's answer to the prior-work gate, and what else stands there
+          "_code_agent/s1/prior-work/answer.json", true
+          "_code_agent/s2/prior-work/answer.json.tmp", true
+          "_code_agent/s1/prior-work/notes.md", false
+          "_code_agent/s1/review.md", false
+          // written outside the session lock, by any step done: a comparison afterwards would refuse a good handoff
+          "_code_agent/s1/usage.json", false
+          "_code_agent/s1/usage.json.tmp", false
+          "_code_agent/s1/runs/k/usage.json", true
+          "_code_agent/s1/.usage.lock", false
           // another session with an agent card out: its tool-owned files only
           "_code_agent/s2/runs/k/handoff.json", false
           "_code_agent/s2/runs/k/run.json", true
           // another session with nothing out: everything
           "_code_agent/s3/runs/k/handoff.json", true
           "_code_agent/s3/state.json", true
+          "_code_agent/s3/.usage.lock", false
+          "_code_agent/s3/usage.json", false
+          "_code_agent/s3/usage.json.tmp", false
           "_code_agent/other-session/handoff-note.txt", true
           "_code_agent/stray.txt", true ]
     for (p, want) in cases do
@@ -84,6 +114,57 @@ let ``P1 the protected set: one list, volatile host files and guarded engine run
     Assert.True(Protected.isProtected ctx ".Claude\\Settings.json")
     Assert.True(Protected.isVolatile ".claude/settings.local.json")
     Assert.False(Protected.isVolatile ".claude/settings.json")
+
+[<Fact>]
+let ``a key that stands twice in a settings file stops nothing, and hides no switch`` () =
+    withTemp (fun root ->
+        for text in [ """{"permissions":{},"permissions":{}}"""; """{"a":[{"b":1,"b":2}]}""" ] do
+            write root "x.json" text
+            Assert.True((Settings.tryParseObject (Path.Combine(root, "x.json"))).IsNone, text)
+        let off (text: string) =
+            write root ".claude/settings.local.json" text
+            Settings.hooksSwitchedOff [ "claude" ] root
+        Assert.Equal(Some ".claude/settings.local.json", off """{"permissions":{},"permissions":{},"disableAllHooks" : true}""")
+        Assert.Equal(None, off """{"permissions":{},"permissions":{},"disableAllHooks":false}""")
+        Assert.Empty(Settings.otherHooks "claude" root))
+
+[<Fact>]
+let ``of the local settings of Claude Code only the hooks and their switch count`` () =
+    withTemp (fun root ->
+        let file = ".claude/settings.local.json"
+        let states =
+            [ """{"permissions":{"allow":["Bash(ls)"]}}""", ""
+              """{"permissions":{"allow":["Bash(ls)","Bash(cat)"]},"model":"x"}""", ""
+              """{"hooks":{},"disableAllHooks":false}""", ""
+              """{"hooks":{"Stop":[],"PreToolUse":null},"disableAllHooks":null}""", ""
+              """{"hooks":{"Stop":[{"hooks":[]}]},"permissions":{}}""", "added"
+              """{ "permissions": {"allow":["x"]},  "hooks": { "Stop": [ {"hooks": []} ], "PreToolUse": [] }, "disableAllHooks": false }""", ""
+              """{"hooks":{"Stop":[{"hooks":[]}]},"disableAllHooks":true}""", "changed"
+              """{"disableAllHooks":true,"hooks":{"Stop":[{"hooks":[]}]}}""", ""
+              "{\"hooks\": nonsense", "changed"
+              "{\"permissions\": {\"allow\": [\"Bash(ls hooks)\"", "removed"
+              // the same key twice: the hosts take the last one, here the text counts
+              """{"permissions":{},"permissions":{},"disableAllHooks":true}""", "added"
+              "{}", "removed" ]
+        write root file "{}"
+        let mutable before = Protected.walk root Set.empty
+        for text, what in states do
+            write root file text
+            let after = Protected.walk root Set.empty
+            Assert.Equal<(string * string) list>((if what = "" then [] else [ file, what ]), Protected.diff before after |> List.map (fun c -> c.Path, c.What))
+            before <- after
+        // a file that is just being written is read once more
+        let full = Path.Combine(root, file)
+        write root file "{\"hooks\": {"
+        Assert.Equal(None, Settings.hooksOfLocalWith (fun () -> write root file "{}") full)
+        let mutable waits = 0
+        write root file "{\"hooks\": {"
+        Assert.Equal(Some "{\"hooks\": {", Settings.hooksOfLocalWith (fun () -> waits <- waits + 1) full)
+        Assert.Equal(1, waits)
+        write root file "{}"
+        // a file of the settings of Copilot counts as a whole
+        write root ".github/copilot/settings.json" "{}"
+        Assert.Equal<string list>([ ".github/copilot/settings.json" ], Protected.diff before (Protected.walk root Set.empty) |> List.map (fun c -> c.Path)))
 
 [<Fact>]
 let ``P1 fingerprint: added, removed and changed entries; links recorded, never followed; volatile files skipped`` () =
@@ -177,6 +258,36 @@ let ``P1 violations: the tool's own writes are excused by content; an agent's ed
     Assert.Contains("cards implement__task__1 were out at the same time", r)
 
 [<Fact>]
+let ``the files of a usage collection count in no comparison, also with a print of an older build or a tamper line`` () =
+    let t0 = DateTime(2026, 11, 26, 10, 0, 0, DateTimeKind.Utc)
+    let usage = [ "_code_agent/s1/usage.json"; "_code_agent/s2/usage.json"; "_code_agent/s2/usage.json.tmp" ]
+    let print: Protected.CardPrint = { TakenAt = t0.ToString("o"); AtWork = []; Guarded = []; Ms = 0L; RootsV = Protected.rootsVersion; Entries = [ for p in usage -> entry p "a" ] }
+    let tampered: Protected.Journal = { Last = Map.empty; Tampers = [ for p in usage -> p, t0.AddSeconds 3.0, "f:other" ] }
+    for now in [ []; [ for p in usage -> entry p "b" ] ] do
+        for journal in [ Protected.emptyJournal; tampered ] do
+            Assert.Empty(Protected.violations "s1" print now Set.empty Set.empty journal (fun _ -> "f:b"))
+            Assert.Empty(Protected.betweenSteps "s1" print now Set.empty Set.empty journal (fun _ -> "f:b"))
+    // an agent still may not write it
+    Assert.Contains("usage.json", Protected.toolOwnedSessionFiles)
+
+[<Fact>]
+let ``a review round counts for a print of this build, not for a card an older build sent out`` () =
+    let print v = ({ TakenAt = "2026-12-24T10:00:00Z"; AtWork = [ "s2" ]; Guarded = []; Entries = []; Ms = 0L; RootsV = v }: Protected.CardPrint)
+    let added p = ({ Path = p; Kind = "f"; Size = 1L; MTime = 1L; Hash = Some "h"; Link = None }: Protected.Entry)
+    let now = [ for s in [ "s1"; "s2"; "s3" ] -> added $"_code_agent/{s}/review/round-1/verdict.json" ]
+    let hit v = Protected.violations "s1" (print v) now Set.empty Set.empty Protected.emptyJournal (fun _ -> "f:h") |> List.map (fun (p, _) -> p.Substring(12, 2))
+    Assert.Equal<string list>([ "s1"; "s2"; "s3" ], hit Protected.rootsVersion)
+    Assert.Equal<string list>([ "s3" ], hit 3)
+    Assert.Equal(Some "_code_agent/", Hooks.guardedArea "_code_agent/s1/review/round-1/comments.md")
+    Assert.Equal(None, Hooks.guardedArea "_code_agent/s1/review/notes.md")
+    let reasons = [ added "_code_agent/s1/review/owner/reasons/final.json"; added "_code_agent/s2/review/owner/requests.json" ]
+    let hitThere v = Protected.violations "s1" (print v) reasons Set.empty Set.empty Protected.emptyJournal (fun _ -> "f:h") |> List.length
+    Assert.Equal(2, hitThere Protected.rootsVersion)
+    Assert.Equal(0, hitThere 6)
+    Assert.Equal(Some "_code_agent/", Hooks.guardedArea "_code_agent/s1/review/owner/requests.json")
+    Assert.Equal(None, Hooks.guardedArea "_code_agent/s1/review/owner/final/owner-final.json")
+
+[<Fact>]
 let ``P1 the observer journals the tool's writes and a tamper before an overwrite`` () =
     withTemp (fun root ->
         Registry.withStateDirectory (Path.Combine(root, "userstate")) (fun () ->
@@ -220,20 +331,35 @@ let ``P2 legacy cut-off: only a run listed when the project was updated, created
         Registry.withStateDirectory (Path.Combine(root, "userstate")) (fun () ->
             Directory.CreateDirectory(Path.Combine(root, ".specify", "workflows", "runs", "aa11")) |> ignore
             let first = RunGuard.ensureMarker root (DateTime(2026, 11, 26, 10, 0, 0, DateTimeKind.Utc))
-            Assert.Equal<string list>([ "aa11" ], first.Value.LegacyRuns)
+            Assert.Equal<string list>([ "aa11" ], (Result.toOption first).Value.Value.LegacyRuns)
             Directory.CreateDirectory(Path.Combine(root, ".specify", "workflows", "runs", "bb22")) |> ignore
             // written once: a second call keeps the first list
             let again = RunGuard.ensureMarker root DateTime.UtcNow
-            Assert.Equal(first, again)))
+            Assert.Equal(first, again)
+            // half a file is not none: a new list would take in every run of today
+            File.WriteAllText(RunGuard.markerPath root, "{\"version\":1,")
+            for r in [ RunGuard.readMarker root; RunGuard.ensureMarker root DateTime.UtcNow ] do
+                match r with
+                | Error e -> Assert.Contains("project.json cannot be read (line 1", e)
+                | Ok m -> failwith $"read: {m}"
+            Assert.Equal("{\"version\":1,", File.ReadAllText(RunGuard.markerPath root))
+            Assert.Contains("bb22", Protected.guardedRuns root)))
 
 [<Fact>]
-let ``P3 chat binding is fresh only for two minutes`` () =
+let ``P3 chat binding is fresh for an hour, and for the usage numbers only for two minutes`` () =
     withTemp (fun root ->
         Registry.withStateDirectory (Path.Combine(root, "userstate")) (fun () ->
             let t = DateTime(2026, 11, 26, 10, 0, 0, DateTimeKind.Utc)
             Assert.Equal(Ok(), RunGuard.writeChatBinding root "s1" "chat-a" t)
             Assert.Equal(Some "chat-a", RunGuard.chatBinding root "s1" (t.AddSeconds 30.0))
-            Assert.Equal(None, RunGuard.chatBinding root "s1" (t.AddMinutes 3.0))
+            Assert.Equal(Some "chat-a", RunGuard.chatBinding root "s1" (t.AddMinutes 59.0))
+            Assert.Equal(None, RunGuard.chatBinding root "s1" (t.AddMinutes 61.0))
+            // which chat ran a command that names none is a guess: a terminal half an hour later is not the chat
+            let chat = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa"
+            Assert.Equal(Ok(), RunGuard.writeChatBinding root "s1" chat t)
+            let ranIn (at: DateTime) = Attempts.withChats None None (fun () -> Attempts.currentChat root "s1" at |> Option.map (fun c -> c.Id))
+            Assert.Equal(Some chat, ranIn (t.AddSeconds 30.0))
+            Assert.Equal(None, ranIn (t.AddMinutes 30.0))
             Assert.Equal(None, RunGuard.chatBinding root "s2" (t.AddSeconds 1.0))))
 
 [<Fact>]
@@ -324,7 +450,7 @@ let ``G1 the baseline is the session's: a restart inherits it, the human's accep
                     // a restart: a new run lock of the same session; the baseline is the session's, so nothing is adopted
                     let lock: RunGuard.RunLock =
                         { ProjectRoot = RunGuard.canonicalRoot project; Session = "s1"; RunId = "r2"; WorkflowId = "w"; Status = "locked"; Reason = None; Hash = "h"
-                          Gates = []; Conditions = []; Ledger = []; CreatedAt = "t"; Attest = "hook"; GateWords = []; OpenGates = [] }
+                          Gates = []; Conditions = []; Ledger = []; CreatedAt = "t"; Attest = "hook"; GateWords = []; OpenGates = []; AllowlistOwner = None; OtherCode = None }
                     Assert.Equal(Ok(), RunGuard.write project lock)
                     Assert.Equal<(string * string) list>([ ".agents/rules/sneaky.mdc", "added" ], changes ())
                     // another session has its own baseline (a brand-new session starts fresh)

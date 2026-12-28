@@ -137,6 +137,9 @@ let secretHits (e: Entry) : string =
 // Store
 // ---------------------------------------------------------------------------
 
+/// Every write of the memory: from a linked worktree it goes into the main folder, and there only into the memory folder.
+let inStore (root: string) (f: unit -> 'a) : 'a = PathSafety.withFolder (Repos.ownerOf root) (memoryDir root) f
+
 let private ensureDirs (root: string) =
     let m = memoryDir root
     if not (Directory.Exists m) then
@@ -183,11 +186,12 @@ let private syncMarks (root: string) =
         let want = Map.tryFind (id e) sup |> Option.defaultValue ""
         if field "superseded_by" e <> want then
             let fields = if want = "" then Map.remove "superseded_by" e.Fields else Map.add "superseded_by" want e.Fields
-            PathSafety.writeAllText (entryPath root (id e)) (render { e with Fields = fields })
+            inStore root (fun () -> PathSafety.writeAllText (entryPath root (id e)) (render { e with Fields = fields }))
 
 let private writeEntry (root: string) (e: Entry) =
-    ensureDirs root
-    PathSafety.writeAllText (entryPath root (id e)) (render e)
+    inStore root (fun () ->
+        ensureDirs root
+        PathSafety.writeAllText (entryPath root (id e)) (render e))
     syncMarks root
 
 // ---------------------------------------------------------------------------
@@ -335,9 +339,10 @@ let reindexAll (root: string) : ReindexResult =
     root'["fingerprint"] <- JsonValue.Create(fingerprint root)
     root'["docs"] <- docs
     root'["sections"] <- sectionsNode recs
-    ensureDirs root
-    PathSafety.createDir (indexDir root)
-    PathSafety.writeAllText (indexFile root) (root'.ToJsonString())
+    inStore root (fun () ->
+        ensureDirs root
+        PathSafety.createDir (indexDir root)
+        PathSafety.writeAllText (indexFile root) (root'.ToJsonString()))
     { Entries = entries.Length; Skipped = bad.Length; Sections = recs.Length; Reindexed = reindexed; Dropped = dropped }
 
 /// Read-only: `none` (no entry files), `absent` (entries but no index), `fresh` or `stale` (the entry files changed since the
@@ -381,7 +386,7 @@ let loadIndexAll (root: string) : Doc list * MemoryDocs.Record list =
                 let recs, reindexed, dropped = MemoryDocs.sync stored (scanAll root)
                 if not reindexed.IsEmpty || dropped > 0 then
                     n["sections"] <- sectionsNode recs
-                    PathSafety.writeAllText (indexFile root) (n.ToJsonString())
+                    inStore root (fun () -> PathSafety.writeAllText (indexFile root) (n.ToJsonString()))
                 Some(docs, recs)
         with _ -> None
     match (if File.Exists(indexFile root) then read () else None) with
@@ -508,7 +513,7 @@ let private recallCore (withDocs: bool) (scopeOk: Entry -> bool) (root: string) 
         top
         |> List.map (fun h ->
             let h = match h.Indexed with
-                    | Some d -> { h with Check = MemoryDocs.checkFiles root cache (field "commit" d.Entry) d.Entry.Body }
+                    | Some d -> { h with Check = MemoryDocs.checkFiles root cache (field "commit" d.Entry) d.Entry.Body @ MemoryDocs.checkRepoFiles root (field "repo_files" d.Entry) d.Entry.Body |> List.distinct }
                     | None -> h
             match Map.tryFind (keyOf h) marks with
             | Some ws -> { h with Conflict = ws |> List.map (fun (_, _, label) -> label) |> List.distinct |> List.sortWith (fun a b -> String.CompareOrdinal(a, b)) }
@@ -616,7 +621,12 @@ let briefEntryLine (f: Found) : string =
         let e = d.Entry
         let val' k = match field k e with "" -> "-" | v -> v
         let where = match field "run" e, field "commit" e with | "", "" -> "run=-" | "", c -> $"commit={c}" | r, _ -> $"run={r}"
-        let check = if f.Check.IsEmpty then "ok" else "changed: " + String.concat ", " f.Check
+        let unknown, changed = f.Check |> List.partition (fun c -> c.EndsWith(" " + MemoryDocs.notChecked, StringComparison.Ordinal))
+        let check =
+            if f.Check.IsEmpty then "ok"
+            else
+                String.concat "; " [ if not changed.IsEmpty then yield "changed: " + String.concat ", " changed
+                                     yield! unknown ]
         $"""- {citation (id e)} {entryDocPath (id e)} ({field "type" e}, {field "scope" e}) author={val' "author"} origin={val' "origin"} date={val' "date"} {where} check={check}"""
 
 /// T029: SHA-256 (hex) of the question with its whitespace collapsed; the text itself is never stored.
@@ -663,6 +673,13 @@ let private findEntry (root: string) (idArg: string) : Entry =
     | Ok e -> e
     | Error m -> raise (Usage $"entry {idArg} is unreadable: {m}")
 
+/// With a repo table: what the cited files of the repos hold now (021 FR-015), to be compared at recall. Not for an entry
+/// taken from an old chat, which speaks of the files as they were then.
+let private withFileMarks (root: string) (e: Entry) : Entry =
+    match (if field "origin" e = "chat_import" then "" else MemoryDocs.repoFileMarks root e.Body) with
+    | "" -> { e with Fields = Map.remove "repo_files" e.Fields }
+    | marks -> { e with Fields = Map.add "repo_files" marks e.Fields }
+
 let private checkAndWrite (root: string) (e: Entry) =
     match validate e with
     | m :: _ -> raise (Usage m)
@@ -691,7 +708,7 @@ let private runAdd (root: string) (out: TextWriter) (opts: Map<string, string>) 
     let body = get "--body" |> Option.defaultWith (fun () -> raise (Usage "memory add needs --body TEXT"))
     let e = { Fields = fields; Body = body }
     if field "type" e = "" then raise (Usage "memory add needs --type (decision | fact | dead_end | preference | open_question)")
-    checkAndWrite root e
+    checkAndWrite root (withFileMarks root e)
     out.WriteLine $"added {id e}"
 
 let private runEdit (root: string) (out: TextWriter) (opts: Map<string, string>) (idArg: string) =
@@ -702,7 +719,7 @@ let private runEdit (root: string) (out: TextWriter) (opts: Map<string, string>)
         | Some v when k <> "supersedes" || true -> e <- { e with Fields = (if v.Trim() = "" then Map.remove k e.Fields else Map.add k (v.Trim()) e.Fields) }
         | _ -> ()
     match Map.tryFind "--body" opts with
-    | Some b -> e <- { e with Body = b }
+    | Some b -> e <- (if b = e.Body then e else withFileMarks root { e with Body = b })
     | None -> ()
     if e = old then raise (Usage "memory edit: nothing to change (give --body, --type, --scope, --scope-ref, --state, ...)")
     checkAndWrite root e
@@ -826,8 +843,8 @@ let runMemory (defaultTarget: string) (now: DateTime) (out: TextWriter) (err: Te
                     if not (Map.containsKey "--force" opts) then
                         raise (Usage $"{i} is superseded by {names} (its supersedes points here); delete {names} first, or use --force to delete {i} and drop that reference")
                     for o in pointing do
-                        PathSafety.writeAllText (entryPath root (id o)) (render { o with Fields = Map.remove "supersedes" o.Fields })
-                PathSafety.deleteFile (entryPath root i)
+                        inStore root (fun () -> PathSafety.writeAllText (entryPath root (id o)) (render { o with Fields = Map.remove "supersedes" o.Fields }))
+                inStore root (fun () -> PathSafety.deleteFile (entryPath root i))
                 syncMarks root
                 out.WriteLine $"deleted {i}"
                 0
@@ -922,6 +939,7 @@ let entryExists (root: string) (entryId: string) : bool = idRx.IsMatch entryId &
 
 /// Validate (Entry table, then secrets) and write one entry; nothing is written on an error. The message never carries matched text.
 let tryWriteEntry (root: string) (e: Entry) : Result<unit, string> =
+    let e = withFileMarks root e
     match validate e with
     | m :: _ -> Error m
     | [] ->

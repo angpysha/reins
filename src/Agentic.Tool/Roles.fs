@@ -225,12 +225,6 @@ let resolve (agents: Agent list) (lanes: Lane list) : Resolution =
 // .agents/registry.json
 // ---------------------------------------------------------------------------
 
-let private toolVersion () =
-    let asm = Assembly.GetExecutingAssembly()
-    match asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>() with
-    | null -> string (asm.GetName().Version)
-    | a -> a.InformationalVersion.Split('+').[0]
-
 let private catalogVersion (catalog: string) =
     let p = Path.Combine(catalog, "VERSION")
     if File.Exists(p) then File.ReadAllText(p).Trim() else "unknown"
@@ -352,6 +346,10 @@ let applyTierOverrides (target: string) (limits: RoleLimits) : RoleLimits * stri
         | _ -> limits, []
     | None -> limits, []
 
+/// Problems of the manifest's `orchestration.run_in` (spec 023 FR-005).
+let runInErrors (target: string) : string list =
+    HostAdapters.runInProblems (Settings.tryParseObject (Path.Combine(target, "pipeline.manifest.json"))) vocabulary |> List.map (fun e -> "run_in: " + e)
+
 type RegistryBuild =
     { Discovery: Discovery
       Resolution: Resolution
@@ -382,7 +380,7 @@ let build
         | Error e -> None, [ $"roles_yml: {e}" ]
     let skills, skillErrors = SkillMeta.load catalog (Some target) packs vocabulary
     let errors =
-        discovery.Errors @ agentErrors @ resolution.Errors @ limitErrors @ skillErrors
+        discovery.Errors @ agentErrors @ resolution.Errors @ limitErrors @ runInErrors target @ skillErrors
         |> List.distinct
         |> List.sortWith (fun a b -> String.CompareOrdinal(a, b))
     // Same scan without the enabled/disabled filters: agents[] lists disabled ones too (enabled: false).
@@ -400,7 +398,7 @@ let build
 /// Registry document. Lanes by (order, id), roles in vocabulary order, errors sorted.
 let toJson (catalog: string) (b: RegistryBuild) : JsonObject =
     let root = JsonObject()
-    root["generated_by"] <- JsonValue.Create($"reins {toolVersion ()}")
+    root["generated_by"] <- JsonValue.Create($"reins {PipelineHome.packageVersion ()}")
     root["catalog_version"] <- JsonValue.Create(catalogVersion catalog)
     root["generated_at"] <- JsonValue.Create(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"))
     match speckitVerified catalog with

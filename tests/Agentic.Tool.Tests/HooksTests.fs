@@ -114,7 +114,7 @@ let ``no agent-step session, other tools, untracked, outside and exempt paths ar
     // D: protected areas are blocked while an agent-step session is in progress, for anyone, tracked or not
     for p in [ "_code_agent/s/events.jsonl"; "_code_agent/s/runs.archive/r0/x/run.json"; ".agents/rules/x.mdc"; ".specify/workflows/runs/r1/workflow.yml"; ".specify/workflows/pipeline-micro/workflow.yml"
                "_code_agent/s/runs/implement/card.json"; "_code_agent/s/runs/implement/run.json"; ".git/hooks/pre-commit"; ".claude/settings.json"
-               "pipeline.manifest.json"; ".mcp.json"; ".github/hooks/x.json"; ".SPECIFY/workflows/runs/r1/state.json" ] do
+               "pipeline.manifest.json"; ".mcp.json"; ".github/hooks/x.json"; ".github/extensions/x/extension.mjs"; ".SPECIFY/workflows/runs/r1/state.json" ] do
         Assert.True(isBlock (preEditDecision { baseInput with RelPath = Some p; Tracked = false; IsSubagent = true }), p)
         Assert.True(isBlock (preEditDecisionWithoutAgentField { baseInput with RelPath = Some p } true), p)
     // no session in progress: stand down
@@ -249,7 +249,7 @@ let private commands (o:Text.Json.Nodes.JsonObject) (event: string) =
 [<Fact>]
 let ``mergeHooks keeps the user entry and adds ours once`` () =
     let merged = Settings.mergeHooks (parse userSettings) specs
-    Assert.Equal<string list>([ "echo user"; "reins hook pre-edit"; "reins hook pre-bash"; "reins hook pre-read" ], commands merged "PreToolUse")
+    Assert.Equal<string list>([ "echo user"; "reins hook pre-edit"; "reins hook pre-bash"; "reins hook pre-bash"; "reins hook pre-read" ], commands merged "PreToolUse")
     let preBash = (nn ((nn (nn merged.["hooks"]).["PreToolUse"]).AsArray().[2])).AsObject()
     Assert.Equal("Bash", (nn preBash.["matcher"]).GetValue<string>())
     Assert.Equal<string list>([ "reins hook post-tool" ], commands merged "PostToolUse")
@@ -304,7 +304,7 @@ let ``update keeps the user hook and follows the switch for ours`` () =
         Assert.True(Settings.applyClaudeHooks dir specs)
         Assert.Empty(Settings.enforce dir backup2)
         let after2 = parse (File.ReadAllText(settingsPath))
-        Assert.Equal<string list>([ "echo user"; "reins hook pre-edit"; "reins hook pre-bash"; "reins hook pre-read" ], commands after2 "PreToolUse")
+        Assert.Equal<string list>([ "echo user"; "reins hook pre-edit"; "reins hook pre-bash"; "reins hook pre-bash"; "reins hook pre-read" ], commands after2 "PreToolUse")
     finally
         Directory.Delete(dir, true)
 

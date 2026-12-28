@@ -322,3 +322,12 @@ let ``T034 the step key prior_work is read from the persisted workflow`` () =
 let ``T036 the requirements role runs at tier strong`` () =
     let text = File.ReadAllText(Path.Combine(catalog (), "core", "roles.yml"))
     Assert.Matches(@"(?m)^\s*requirements:\s*strong\b", text)
+
+[<Fact>]
+let ``a retry leaves out what the step wrote, not an old file its handoff names`` () =
+    let shown: MemoryPrior.Shown list = [ { Source = "spec"; Path = "specs/001-old/spec.md"; Heading = "Old"; Date = "2026-01-01"; Status = "done" } ]
+    let card = JsonObject()
+    MemoryPrior.putOnCard card { Shown = shown; Candidates = [ "spec", 1 ]; Leads = []; LeadsNote = None } shown
+    let named = [ "specs/001-old/spec.md"; "./specs/001-old/spec.md"; "specs/003-new/spec.md" ]
+    Assert.Equal<string list>([ "specs/003-new/spec.md" ], MemoryPrior.notListedBefore (Some card) named)
+    Assert.Equal<string list>(named, MemoryPrior.notListedBefore None named)

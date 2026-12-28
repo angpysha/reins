@@ -28,6 +28,9 @@ pwsh $Build -Scheme MyMacApp -Platform macOS
 pwsh $Build -Scheme MyTVApp -Platform tvOS
 ```
 
+In a workspace that lists several repos the script needs the one to work on: `-Folder <folder of the repo>` (or the
+variable `REINS_REPO_FOLDER`); it does not guess.
+
 Platforms: `iOS` | `macOS` | `tvOS` | `watchOS` | `visionOS`
 
 ## Release workflow

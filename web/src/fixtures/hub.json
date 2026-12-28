@@ -1,0 +1,4445 @@
+{
+  "version": 1,
+  "generated_at": "2026-12-22T14:00:00Z",
+  "tool_version": "0.20.0",
+  "registry_path": "/Users/you/.agentic-pipeline/workspace-registry.json",
+  "workspaces": [
+    {
+      "id": "466b826e7c6a",
+      "name": "Shop",
+      "path": "/Users/you/work/shop",
+      "registered_at": "2026-11-03T09:00:00Z",
+      "source": "install",
+      "temporary": false,
+      "availability": "ok",
+      "status": "waiting_on_gate",
+      "counts": {
+        "sessions": 2,
+        "in_progress": 0,
+        "waiting_on_gate": 1,
+        "failed": 0,
+        "completed": 1,
+        "legacy": 0,
+        "secret_events": 4
+      },
+      "updated_at": "2026-12-22T13:52:10Z",
+      "host": [
+        "claude",
+        "cursor"
+      ],
+      "tracker": "beads",
+      "packs": [
+        "dotnet-minimal",
+        "node-typescript"
+      ],
+      "agents": [
+        "architect",
+        "ba-analyst",
+        "developer",
+        "tester"
+      ],
+      "dispatch": "native-subagent",
+      "spec_kit": "ok",
+      "constitution": true,
+      "vision": "Vision: one checkout for every shop",
+      "skills": {
+        "shared": [
+          "code-review-checklist",
+          "api-conventions",
+          "release-notes"
+        ],
+        "agents": [
+          {
+            "agent": "developer",
+            "skills": [
+              "node-typescript-implement",
+              "reuse-check"
+            ]
+          },
+          {
+            "agent": "tester",
+            "skills": [
+              "test-plan"
+            ]
+          }
+        ],
+        "custom": [
+          "shop-copy-style"
+        ]
+      },
+      "gate_decisions": {
+        "count": 26,
+        "replaced": 2,
+        "per_gate": [
+          {
+            "gate": "review-spec",
+            "kind": "spec",
+            "count": 10,
+            "answers": {
+              "approve": 9,
+              "reject": 1
+            }
+          },
+          {
+            "gate": "review-plan",
+            "kind": "plan",
+            "count": 9,
+            "answers": {
+              "approve": 6,
+              "reject": 3
+            }
+          },
+          {
+            "gate": "review-final",
+            "kind": "final",
+            "count": 7,
+            "answers": {
+              "approve": 7,
+              "reject": 0
+            }
+          }
+        ]
+      },
+      "repos": [
+        {
+          "id": "shop-api",
+          "path": "shop-api",
+          "role": "Orders and catalogue API",
+          "packs": [
+            "dotnet-minimal"
+          ],
+          "depends_on": [],
+          "own_install": null,
+          "git": {
+            "branch": "feature/checkout-coupons",
+            "head": "4f1c2ab",
+            "changed_files": 7,
+            "read_at": "2026-12-22T13:59:48Z"
+          },
+          "status": "in_progress",
+          "current": [
+            {
+              "session": "20261222-checkout-coupons",
+              "key": "fan__impl__1",
+              "state": "dispatched"
+            }
+          ],
+          "problems": []
+        },
+        {
+          "id": "shop-web",
+          "path": "shop-web",
+          "role": "Storefront",
+          "packs": [
+            "node-typescript"
+          ],
+          "depends_on": [
+            "shop-api"
+          ],
+          "own_install": null,
+          "git": {
+            "branch": "main",
+            "head": "9d03e7c",
+            "changed_files": 0,
+            "read_at": "2026-12-22T13:59:48Z"
+          },
+          "status": "idle",
+          "current": [],
+          "problems": []
+        }
+      ],
+      "sessions": [
+        {
+          "session": "20261222-checkout-coupons",
+          "status": "waiting_on_gate",
+          "session_status": "in_progress",
+          "workflow_id": "agentic-full",
+          "engine_run_id": "531ac260",
+          "engine_status": "paused",
+          "twin_status": "in_progress",
+          "engine_error": null,
+          "lock": "locked",
+          "attest": "hook",
+          "legacy": false,
+          "ended": null,
+          "current": [
+            {
+              "kind": "agent",
+              "key": "fan__impl__1",
+              "step_id": "fan:impl:1",
+              "role": "implement",
+              "agent": "developer",
+              "state": "dispatched",
+              "repo": "shop-api"
+            },
+            {
+              "kind": "gate",
+              "key": "review-tasks",
+              "step_id": "review-tasks",
+              "role": "human",
+              "agent": "",
+              "state": "waiting on gate",
+              "repo": null
+            }
+          ],
+          "steps": [
+            {
+              "key": "specify",
+              "step_id": "specify",
+              "task": null,
+              "role": "requirements",
+              "agent": "ba-analyst",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-22T09:02:11Z",
+              "dispatched_at": "2026-12-22T09:02:11Z",
+              "closed_at": "2026-12-22T09:21:40Z",
+              "duration_s": 1169,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": null,
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "ba-analyst",
+                  "dispatched_at": "2026-12-22T09:02:11Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T09:02:19Z",
+                  "to": "2026-12-22T09:21:22Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-6",
+                      "calls": 41,
+                      "input": 512,
+                      "cache_read": 3120450,
+                      "cache_write": 118230,
+                      "output": 21480,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.823444
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "plan",
+              "step_id": "plan",
+              "task": null,
+              "role": "design",
+              "agent": "architect",
+              "tier": "strong",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-22T09:30:02Z",
+              "dispatched_at": "2026-12-22T09:30:02Z",
+              "closed_at": "2026-12-22T09:58:47Z",
+              "duration_s": 1725,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": null,
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "architect",
+                  "dispatched_at": "2026-12-22T09:30:02Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T09:30:11Z",
+                  "to": "2026-12-22T09:58:30Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-haiku-5-5",
+                      "calls": 12,
+                      "input": 96,
+                      "cache_read": 402110,
+                      "cache_write": 38400,
+                      "output": 5210,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.011436
+                    },
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-opus-5-6",
+                      "calls": 58,
+                      "input": 1240,
+                      "cache_read": 6874200,
+                      "cache_write": 241300,
+                      "output": 39870,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 3.3837
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "tasks",
+              "step_id": "tasks",
+              "task": null,
+              "role": "planning",
+              "agent": "architect",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-22T10:05:00Z",
+              "dispatched_at": "2026-12-22T10:05:00Z",
+              "closed_at": "2026-12-22T10:16:30Z",
+              "duration_s": 690,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": null,
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "architect",
+                  "dispatched_at": "2026-12-22T10:05:00Z",
+                  "link": "by_time",
+                  "why": null,
+                  "from": "2026-12-22T10:05:21Z",
+                  "to": "2026-12-22T10:16:02Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-6",
+                      "calls": 23,
+                      "input": 260,
+                      "cache_read": 1480300,
+                      "cache_write": 64200,
+                      "output": 11820,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.42725
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "fan__impl__0",
+              "step_id": "fan:impl:0",
+              "task": "task-31",
+              "role": "implement",
+              "agent": "developer",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 2,
+              "refusals": 1,
+              "opened_at": "2026-12-22T10:20:00Z",
+              "dispatched_at": "2026-12-22T10:20:00Z",
+              "closed_at": "2026-12-22T11:04:12Z",
+              "duration_s": 2652,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": "shop-api",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T10:20:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T10:20:09Z",
+                  "to": "2026-12-22T10:47:51Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-6",
+                      "calls": 74,
+                      "input": 980,
+                      "cache_read": 8230100,
+                      "cache_write": 196400,
+                      "output": 34110,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 1.65707
+                    }
+                  ]
+                },
+                {
+                  "attempt": 2,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T10:49:30Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T10:49:38Z",
+                  "to": "2026-12-22T11:03:40Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-6",
+                      "calls": 31,
+                      "input": 402,
+                      "cache_read": 4105700,
+                      "cache_write": 58300,
+                      "output": 12950,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.686624
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "fan__impl__1",
+              "step_id": "fan:impl:1",
+              "task": "task-32",
+              "role": "implement",
+              "agent": "developer",
+              "tier": "simple",
+              "state": "dispatched",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-22T13:40:05Z",
+              "dispatched_at": "2026-12-22T13:40:05Z",
+              "closed_at": null,
+              "duration_s": null,
+              "result": null,
+              "gate_outcome": null,
+              "error": null,
+              "way": "session",
+              "session": {
+                "host": "claude",
+                "state": "asked_for_permission",
+                "since": "2026-12-22T13:52:30Z",
+                "why": null,
+                "title": "reins 20261222-checkout-coupons fan__impl__1",
+                "open": "the session \"reins 20261222-checkout-coupons fan__impl__1\" in the list of the desktop app; or in a terminal: claude agents",
+                "open_command": "claude agents",
+                "stop": "in that session of the desktop app; or in a terminal: claude stop, with its id from claude agents",
+                "stop_command": null
+              },
+              "older_sessions": [
+                {
+                  "host": "copilot",
+                  "state": "working",
+                  "since": "2026-12-22T13:58:00Z",
+                  "why": null,
+                  "title": "reins-fan__impl__1",
+                  "open": "in a terminal: tail -f '/Users/you/work/shop/session.jsonl'",
+                  "open_command": "tail -f '/Users/you/work/shop/session.jsonl'",
+                  "stop": "in a terminal: kill 4711",
+                  "stop_command": "kill 4711"
+                }
+              ],
+              "repo": "shop-api",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T13:40:05Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T13:40:14Z",
+                  "to": "2026-12-22T13:51:47Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-6",
+                      "calls": 19,
+                      "input": 230,
+                      "cache_read": 1120800,
+                      "cache_write": 71900,
+                      "output": 8340,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.37569
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "gates": [
+            {
+              "gate": "review-spec",
+              "state": "approved",
+              "verdict": "approve",
+              "source": "human-attested",
+              "at": "2026-12-22T09:28:15Z",
+              "answer_recorded": null,
+              "answer_at": null
+            },
+            {
+              "gate": "review-plan",
+              "state": "approved",
+              "verdict": "approve",
+              "source": "human-attested",
+              "at": "2026-12-22T10:03:20Z",
+              "answer_recorded": null,
+              "answer_at": null
+            },
+            {
+              "gate": "review-tasks",
+              "state": "pending",
+              "verdict": null,
+              "source": null,
+              "at": null,
+              "answer_recorded": null,
+              "answer_at": null
+            },
+            {
+              "gate": "review-final",
+              "state": "not reached",
+              "verdict": null,
+              "source": null,
+              "at": null,
+              "answer_recorded": null,
+              "answer_at": null
+            }
+          ],
+          "secret_events": [],
+          "report": false,
+          "runs_total": 5,
+          "problems": [],
+          "updated_at": "2026-12-22T13:52:10Z",
+          "repos": [
+            "shop-api"
+          ],
+          "copy": null,
+          "review": null,
+          "usage": {
+            "state": "collected",
+            "collected_at": "2026-12-22T13:52:08Z",
+            "cards": 5,
+            "cards_without_data": 0,
+            "total": {
+              "calls": 354,
+              "tokens": 39174260,
+              "input": 5930,
+              "cache_read": 37814260,
+              "cache_write": 1191530,
+              "output": 162540,
+              "credits": null,
+              "usd": 12.459374,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "later_attempts": {
+              "calls": 31,
+              "tokens": 4177352,
+              "input": 402,
+              "cache_read": 4105700,
+              "cache_write": 58300,
+              "output": 12950,
+              "credits": null,
+              "usd": 0.686624,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "orchestration": [
+              {
+                "day": "2026-12-22",
+                "host": "claude",
+                "model": "claude-opus-5-6",
+                "calls": 96,
+                "input": 2210,
+                "cache_read": 12480600,
+                "cache_write": 402800,
+                "output": 28760,
+                "reasoning": null,
+                "credits": null,
+                "usd": 5.09416
+              }
+            ],
+            "earlier_cards": [],
+            "over_limits": [
+              "$12.46 at API list price, over usage.limits.session_usd $8.00"
+            ],
+            "problems": []
+          }
+        },
+        {
+          "session": "20261219-product-search",
+          "status": "completed",
+          "session_status": "completed",
+          "workflow_id": "agentic-full",
+          "engine_run_id": "8be01d77",
+          "engine_status": "completed",
+          "twin_status": "completed",
+          "engine_error": null,
+          "lock": "locked",
+          "attest": "hook",
+          "legacy": false,
+          "ended": {
+            "how": "completed",
+            "at": "2026-12-19T16:44:09Z"
+          },
+          "current": [],
+          "steps": [
+            {
+              "key": "specify",
+              "step_id": "specify",
+              "task": null,
+              "role": "requirements",
+              "agent": "ba-analyst",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-19T08:10:00Z",
+              "dispatched_at": "2026-12-19T08:10:00Z",
+              "closed_at": "2026-12-19T08:31:00Z",
+              "duration_s": 1260,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": null,
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "ba-analyst",
+                  "dispatched_at": "2026-12-19T08:10:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-19T08:10:12Z",
+                  "to": "2026-12-19T08:30:44Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-19",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-5",
+                      "calls": 38,
+                      "input": 470,
+                      "cache_read": 2610400,
+                      "cache_write": 102700,
+                      "output": 18930,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.70803
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "fan__impl__0",
+              "step_id": "fan:impl:0",
+              "task": "task-24",
+              "role": "implement",
+              "agent": "developer",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-19T09:15:00Z",
+              "dispatched_at": "2026-12-19T09:15:00Z",
+              "closed_at": "2026-12-19T10:42:30Z",
+              "duration_s": 5250,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": "shop-api",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-19T09:15:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-19T09:15:10Z",
+                  "to": "2026-12-19T10:42:02Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-19",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-5",
+                      "calls": 112,
+                      "input": 1630,
+                      "cache_read": 14205300,
+                      "cache_write": 318200,
+                      "output": 52480,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 2.74409
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "fan__impl__1",
+              "step_id": "fan:impl:1",
+              "task": "task-25",
+              "role": "implement",
+              "agent": "developer",
+              "tier": "strong",
+              "state": "closed",
+              "attempt": 3,
+              "refusals": 2,
+              "opened_at": "2026-12-19T11:00:00Z",
+              "dispatched_at": "2026-12-19T11:00:00Z",
+              "closed_at": "2026-12-19T13:20:05Z",
+              "duration_s": 8405,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": "shop-web",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-19T11:00:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-19T11:00:08Z",
+                  "to": "2026-12-19T11:52:30Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-19",
+                      "host": "claude",
+                      "model": "claude-opus-5-5",
+                      "calls": 66,
+                      "input": 1120,
+                      "cache_read": 7920300,
+                      "cache_write": 224100,
+                      "output": 36240,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 3.43384
+                    }
+                  ]
+                },
+                {
+                  "attempt": 2,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-19T11:55:00Z",
+                  "link": "none",
+                  "why": "several cards or agents fit, and no mark tells which",
+                  "from": null,
+                  "to": null,
+                  "amounts": []
+                },
+                {
+                  "attempt": 3,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-19T12:40:00Z",
+                  "link": "by_time",
+                  "why": null,
+                  "from": "2026-12-19T12:40:20Z",
+                  "to": "2026-12-19T13:19:31Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-19",
+                      "host": "claude",
+                      "model": "claude-opus-5-5",
+                      "calls": 49,
+                      "input": 870,
+                      "cache_read": 6110900,
+                      "cache_write": 131800,
+                      "output": 24300,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 2.37066
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "test",
+              "step_id": "test",
+              "task": null,
+              "role": "test",
+              "agent": "tester",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-19T13:30:00Z",
+              "dispatched_at": "2026-12-19T13:30:00Z",
+              "closed_at": "2026-12-19T14:02:00Z",
+              "duration_s": 1920,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": "shop-web",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "tester",
+                  "dispatched_at": "2026-12-19T13:30:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-19T13:30:07Z",
+                  "to": "2026-12-19T14:01:12Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-19",
+                      "host": "claude",
+                      "model": "claude-haiku-5-5",
+                      "calls": 57,
+                      "input": 640,
+                      "cache_read": 3904200,
+                      "cache_write": 88100,
+                      "output": 17620,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.058929
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "review-final",
+              "step_id": "review-final",
+              "task": null,
+              "role": "human",
+              "agent": "",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-19T14:05:00Z",
+              "dispatched_at": "2026-12-19T14:05:00Z",
+              "closed_at": "2026-12-19T16:44:09Z",
+              "duration_s": 9549,
+              "result": "done",
+              "gate_outcome": "approve",
+              "error": null,
+              "way": null,
+              "session": null,
+              "older_sessions": [],
+              "repo": null,
+              "usage": null
+            }
+          ],
+          "gates": [
+            {
+              "gate": "review-spec",
+              "state": "approved",
+              "verdict": "approve",
+              "source": "human-attested",
+              "at": "2026-12-19T09:01:00Z",
+              "answer_recorded": null,
+              "answer_at": null
+            },
+            {
+              "gate": "review-plan",
+              "state": "rejected",
+              "verdict": "reject",
+              "source": "unattested",
+              "at": "2026-12-19T09:08:00Z",
+              "answer_recorded": null,
+              "answer_at": null
+            },
+            {
+              "gate": "review-final",
+              "state": "approved",
+              "verdict": "approve",
+              "source": "step done",
+              "at": "2026-12-19T16:44:09Z",
+              "answer_recorded": null,
+              "answer_at": null
+            }
+          ],
+          "secret_events": [
+            {
+              "at": "2026-12-19T10:12:44Z",
+              "type": "secret_detected",
+              "agent": "developer",
+              "key": "fan__impl__0",
+              "file": "shop-api/config/payments.example.json",
+              "line": 14,
+              "rule": "generic-api-key"
+            },
+            {
+              "at": "2026-12-19T10:12:44Z",
+              "type": "secret_detected",
+              "agent": "developer",
+              "key": "fan__impl__0",
+              "file": "shop-api/tests/fixtures/keys.txt",
+              "line": 3,
+              "rule": "private-key",
+              "commit": "a1b2c3d"
+            },
+            {
+              "at": "2026-12-19T11:40:02Z",
+              "type": "secret_seen",
+              "agent": "developer",
+              "tool": "Bash",
+              "rule": "aws-access-token"
+            },
+            {
+              "at": "2026-12-19T13:31:10Z",
+              "type": "secret_scan_failed",
+              "key": "test",
+              "reason": "gitleaks timed out after 60 s"
+            }
+          ],
+          "report": true,
+          "runs_total": 5,
+          "problems": [
+            "events.jsonl: 1 malformed line(s) skipped"
+          ],
+          "updated_at": "2026-12-19T16:44:09Z",
+          "repos": [
+            "shop-api",
+            "shop-web"
+          ],
+          "copy": null,
+          "review": {
+            "round": 2,
+            "review_id": "review-2",
+            "opened_at": "2026-12-19T15:42:00Z",
+            "verdict": "approved",
+            "verdict_at": "2026-12-19T16:20:00Z",
+            "verdict_from": "chat",
+            "verdict_problem": null,
+            "verdict_back": null,
+            "verdict_new_round": null,
+            "answer_waiting": false,
+            "limit_reached": false,
+            "unread": 0,
+            "parts": [
+              {
+                "number": 1,
+                "path": "shop-api/src/Search/Query.cs",
+                "repo": "shop-api",
+                "state": "approved",
+                "approved_in": 2,
+                "note": null,
+                "marks": [],
+                "loss": []
+              },
+              {
+                "number": 2,
+                "path": "shop-api/src/Search/Index.cs",
+                "repo": "shop-api",
+                "state": "approved",
+                "approved_in": 1,
+                "note": null,
+                "marks": [],
+                "loss": []
+              },
+              {
+                "number": 3,
+                "path": "shop-web/src/search/SearchBox.tsx",
+                "repo": "shop-web",
+                "state": "approved",
+                "approved_in": 1,
+                "note": null,
+                "marks": [],
+                "loss": []
+              }
+            ],
+            "parts_total": 3,
+            "marks": {
+              "looked": true,
+              "notes": []
+            },
+            "comments": [
+              {
+                "id": "R1",
+                "kind": "remark",
+                "path": "shop-web/src/search/SearchBox.tsx",
+                "repo": "shop-web",
+                "lines": null,
+                "text": "A shorter placeholder would read better",
+                "reply": null
+              }
+            ]
+          },
+          "usage": {
+            "state": "collected",
+            "collected_at": "2026-12-19T16:44:05Z",
+            "cards": 5,
+            "cards_without_data": 2,
+            "total": {
+              "calls": 426,
+              "tokens": 47631950,
+              "input": 7130,
+              "cache_read": 46196600,
+              "cache_write": 1247600,
+              "output": 180620,
+              "credits": null,
+              "usd": 13.061849,
+              "calls_without_credits": 0,
+              "calls_without_usd": 23
+            },
+            "later_attempts": {
+              "calls": 49,
+              "tokens": 6267870,
+              "input": 870,
+              "cache_read": 6110900,
+              "cache_write": 131800,
+              "output": 24300,
+              "credits": null,
+              "usd": 2.37066,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "orchestration": [
+              {
+                "day": "2026-12-19",
+                "host": "claude",
+                "model": "claude-lab-preview",
+                "calls": 23,
+                "input": 510,
+                "cache_read": 2104800,
+                "cache_write": 96300,
+                "output": 9120,
+                "reasoning": null,
+                "credits": null,
+                "usd": null
+              },
+              {
+                "day": "2026-12-19",
+                "host": "claude",
+                "model": "claude-opus-5-5",
+                "calls": 81,
+                "input": 1890,
+                "cache_read": 9340700,
+                "cache_write": 286400,
+                "output": 21930,
+                "reasoning": null,
+                "credits": null,
+                "usd": 3.7463
+              }
+            ],
+            "earlier_cards": [
+              {
+                "key": "fan__impl__0",
+                "repo": "shop-api",
+                "attempts": [
+                  {
+                    "attempt": 1,
+                    "agent": "developer",
+                    "dispatched_at": "2026-12-19T08:40:00Z",
+                    "link": "none",
+                    "why": "the log of the chat is not there",
+                    "from": null,
+                    "to": null,
+                    "amounts": []
+                  }
+                ]
+              }
+            ],
+            "over_limits": [
+              "$13.06 at API list price, over usage.limits.session_usd $8.00 (23 call(s) have no price; 2 of 5 card(s) have no complete data, so it is more)"
+            ],
+            "problems": [
+              "1 log file(s) are gone: what was counted from them before stays"
+            ]
+          }
+        }
+      ],
+      "copies": [],
+      "usage": {
+        "total": {
+          "calls": 780,
+          "tokens": 86806210,
+          "input": 13060,
+          "cache_read": 84010860,
+          "cache_write": 2439130,
+          "output": 343160,
+          "credits": null,
+          "usd": 25.521223,
+          "calls_without_credits": 0,
+          "calls_without_usd": 23
+        },
+        "cards": 10,
+        "cards_without_data": 2,
+        "limits": {
+          "session_tokens": null,
+          "session_usd": 8,
+          "session_credits": null
+        },
+        "rows": [
+          {
+            "day": "2026-12-19",
+            "repo": null,
+            "agent": null,
+            "host": "claude",
+            "model": "claude-lab-preview",
+            "later_attempt": false,
+            "calls": 23,
+            "input": 510,
+            "cache_read": 2104800,
+            "cache_write": 96300,
+            "output": 9120,
+            "credits": null,
+            "usd": null,
+            "calls_without_credits": 0,
+            "calls_without_usd": 23
+          },
+          {
+            "day": "2026-12-19",
+            "repo": null,
+            "agent": null,
+            "host": "claude",
+            "model": "claude-opus-5-5",
+            "later_attempt": false,
+            "calls": 81,
+            "input": 1890,
+            "cache_read": 9340700,
+            "cache_write": 286400,
+            "output": 21930,
+            "credits": null,
+            "usd": 3.7463,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-19",
+            "repo": null,
+            "agent": "ba-analyst",
+            "host": "claude",
+            "model": "claude-sonnet-5-5",
+            "later_attempt": false,
+            "calls": 38,
+            "input": 470,
+            "cache_read": 2610400,
+            "cache_write": 102700,
+            "output": 18930,
+            "credits": null,
+            "usd": 0.70803,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-19",
+            "repo": "shop-api",
+            "agent": "developer",
+            "host": "claude",
+            "model": "claude-sonnet-5-5",
+            "later_attempt": false,
+            "calls": 112,
+            "input": 1630,
+            "cache_read": 14205300,
+            "cache_write": 318200,
+            "output": 52480,
+            "credits": null,
+            "usd": 2.74409,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-19",
+            "repo": "shop-web",
+            "agent": "developer",
+            "host": "claude",
+            "model": "claude-opus-5-5",
+            "later_attempt": false,
+            "calls": 66,
+            "input": 1120,
+            "cache_read": 7920300,
+            "cache_write": 224100,
+            "output": 36240,
+            "credits": null,
+            "usd": 3.43384,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-19",
+            "repo": "shop-web",
+            "agent": "developer",
+            "host": "claude",
+            "model": "claude-opus-5-5",
+            "later_attempt": true,
+            "calls": 49,
+            "input": 870,
+            "cache_read": 6110900,
+            "cache_write": 131800,
+            "output": 24300,
+            "credits": null,
+            "usd": 2.37066,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-19",
+            "repo": "shop-web",
+            "agent": "tester",
+            "host": "claude",
+            "model": "claude-haiku-5-5",
+            "later_attempt": false,
+            "calls": 57,
+            "input": 640,
+            "cache_read": 3904200,
+            "cache_write": 88100,
+            "output": 17620,
+            "credits": null,
+            "usd": 0.058929,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": null,
+            "agent": null,
+            "host": "claude",
+            "model": "claude-opus-5-6",
+            "later_attempt": false,
+            "calls": 96,
+            "input": 2210,
+            "cache_read": 12480600,
+            "cache_write": 402800,
+            "output": 28760,
+            "credits": null,
+            "usd": 5.09416,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": null,
+            "agent": "architect",
+            "host": "claude",
+            "model": "claude-haiku-5-5",
+            "later_attempt": false,
+            "calls": 12,
+            "input": 96,
+            "cache_read": 402110,
+            "cache_write": 38400,
+            "output": 5210,
+            "credits": null,
+            "usd": 0.011436,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": null,
+            "agent": "architect",
+            "host": "claude",
+            "model": "claude-opus-5-6",
+            "later_attempt": false,
+            "calls": 58,
+            "input": 1240,
+            "cache_read": 6874200,
+            "cache_write": 241300,
+            "output": 39870,
+            "credits": null,
+            "usd": 3.3837,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": null,
+            "agent": "architect",
+            "host": "claude",
+            "model": "claude-sonnet-5-6",
+            "later_attempt": false,
+            "calls": 23,
+            "input": 260,
+            "cache_read": 1480300,
+            "cache_write": 64200,
+            "output": 11820,
+            "credits": null,
+            "usd": 0.42725,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": null,
+            "agent": "ba-analyst",
+            "host": "claude",
+            "model": "claude-sonnet-5-6",
+            "later_attempt": false,
+            "calls": 41,
+            "input": 512,
+            "cache_read": 3120450,
+            "cache_write": 118230,
+            "output": 21480,
+            "credits": null,
+            "usd": 0.823444,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": "shop-api",
+            "agent": "developer",
+            "host": "claude",
+            "model": "claude-sonnet-5-6",
+            "later_attempt": false,
+            "calls": 93,
+            "input": 1210,
+            "cache_read": 9350900,
+            "cache_write": 268300,
+            "output": 42450,
+            "credits": null,
+            "usd": 2.03276,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": "shop-api",
+            "agent": "developer",
+            "host": "claude",
+            "model": "claude-sonnet-5-6",
+            "later_attempt": true,
+            "calls": 31,
+            "input": 402,
+            "cache_read": 4105700,
+            "cache_write": 58300,
+            "output": 12950,
+            "credits": null,
+            "usd": 0.686624,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          }
+        ],
+        "card_counts": [
+          {
+            "day": "2026-12-19",
+            "repo": null,
+            "agent": "ba-analyst",
+            "cards": 1,
+            "without_data": 0
+          },
+          {
+            "day": "2026-12-19",
+            "repo": "shop-api",
+            "agent": "developer",
+            "cards": 2,
+            "without_data": 1
+          },
+          {
+            "day": "2026-12-19",
+            "repo": "shop-web",
+            "agent": "developer",
+            "cards": 1,
+            "without_data": 1
+          },
+          {
+            "day": "2026-12-19",
+            "repo": "shop-web",
+            "agent": "tester",
+            "cards": 1,
+            "without_data": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": null,
+            "agent": "architect",
+            "cards": 2,
+            "without_data": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": null,
+            "agent": "ba-analyst",
+            "cards": 1,
+            "without_data": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": "shop-api",
+            "agent": "developer",
+            "cards": 2,
+            "without_data": 0
+          }
+        ]
+      },
+      "problems": []
+    },
+    {
+      "id": "afdc1fcba464",
+      "name": "billing",
+      "path": "/Users/you/work/billing",
+      "registered_at": "2026-11-03T09:00:00Z",
+      "source": "install",
+      "temporary": false,
+      "availability": "ok",
+      "status": "failed",
+      "counts": {
+        "sessions": 3,
+        "in_progress": 1,
+        "waiting_on_gate": 0,
+        "failed": 2,
+        "completed": 0,
+        "legacy": 0,
+        "secret_events": 0
+      },
+      "updated_at": "2026-12-22T13:12:00Z",
+      "host": [
+        "claude"
+      ],
+      "tracker": "beads",
+      "packs": [
+        "dotnet-minimal",
+        "postgres-ef"
+      ],
+      "agents": [
+        "developer",
+        "tester"
+      ],
+      "dispatch": null,
+      "spec_kit": "not_initialized",
+      "constitution": false,
+      "vision": null,
+      "skills": {
+        "shared": [],
+        "agents": [],
+        "custom": []
+      },
+      "gate_decisions": {
+        "count": 4,
+        "replaced": 0,
+        "per_gate": [
+          {
+            "gate": "review-final",
+            "kind": "final",
+            "count": 4,
+            "answers": {
+              "approve": 3,
+              "reject": 1
+            }
+          }
+        ]
+      },
+      "repos": [
+        {
+          "id": ".",
+          "path": ".",
+          "role": null,
+          "packs": [
+            "dotnet-minimal",
+            "postgres-ef"
+          ],
+          "depends_on": [],
+          "own_install": null,
+          "git": {
+            "branch": "fix/rounding",
+            "head": "c77a910",
+            "changed_files": 3,
+            "read_at": "2026-12-22T13:59:48Z"
+          },
+          "status": "failed",
+          "current": [
+            {
+              "session": "20261222-invoice-export",
+              "key": "specify",
+              "state": "stale"
+            }
+          ],
+          "problems": []
+        }
+      ],
+      "sessions": [
+        {
+          "session": "20261222-invoice-export",
+          "status": "in_progress",
+          "session_status": "in_progress",
+          "workflow_id": "agentic-full",
+          "engine_run_id": "19fe6c02",
+          "engine_status": "paused",
+          "twin_status": "in_progress",
+          "engine_error": null,
+          "lock": "locked",
+          "attest": "hook",
+          "legacy": false,
+          "ended": null,
+          "current": [
+            {
+              "kind": "agent",
+              "key": "specify",
+              "step_id": "specify",
+              "role": "requirements",
+              "agent": "ba-analyst",
+              "state": "stale",
+              "repo": "."
+            }
+          ],
+          "steps": [
+            {
+              "key": "specify",
+              "step_id": "specify",
+              "task": null,
+              "role": "requirements",
+              "agent": "ba-analyst",
+              "tier": "simple",
+              "state": "stale",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-22T10:40:00Z",
+              "dispatched_at": "2026-12-22T10:40:00Z",
+              "closed_at": null,
+              "duration_s": null,
+              "result": null,
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": ".",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "ba-analyst",
+                  "dispatched_at": "2026-12-22T10:40:00Z",
+                  "link": "none",
+                  "why": "not collected yet",
+                  "from": null,
+                  "to": null,
+                  "amounts": []
+                }
+              ]
+            }
+          ],
+          "gates": [
+            {
+              "gate": "review-spec",
+              "state": "not reached",
+              "verdict": null,
+              "source": null,
+              "at": null,
+              "answer_recorded": null,
+              "answer_at": null
+            },
+            {
+              "gate": "review-plan",
+              "state": "not reached",
+              "verdict": null,
+              "source": null,
+              "at": null,
+              "answer_recorded": null,
+              "answer_at": null
+            },
+            {
+              "gate": "review-final",
+              "state": "not reached",
+              "verdict": null,
+              "source": null,
+              "at": null,
+              "answer_recorded": null,
+              "answer_at": null
+            }
+          ],
+          "secret_events": [],
+          "report": false,
+          "runs_total": 1,
+          "problems": [],
+          "updated_at": "2026-12-22T13:12:00Z",
+          "repos": [
+            "."
+          ],
+          "copy": null,
+          "review": null,
+          "usage": {
+            "state": "not_collected",
+            "collected_at": null,
+            "cards": 1,
+            "cards_without_data": 1,
+            "total": {
+              "calls": 0,
+              "tokens": 0,
+              "input": 0,
+              "cache_read": 0,
+              "cache_write": 0,
+              "output": 0,
+              "credits": null,
+              "usd": null,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "later_attempts": {
+              "calls": 0,
+              "tokens": 0,
+              "input": 0,
+              "cache_read": 0,
+              "cache_write": 0,
+              "output": 0,
+              "credits": null,
+              "usd": null,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "orchestration": [],
+            "earlier_cards": [],
+            "over_limits": [],
+            "problems": []
+          }
+        },
+        {
+          "session": "20261222-rounding-fix",
+          "status": "failed",
+          "session_status": "in_progress",
+          "workflow_id": "agentic-fast",
+          "engine_run_id": "c0a81f3e",
+          "engine_status": "paused",
+          "twin_status": "in_progress",
+          "engine_error": null,
+          "lock": "locked",
+          "attest": "none",
+          "legacy": false,
+          "ended": null,
+          "current": [],
+          "steps": [
+            {
+              "key": "diagnose",
+              "step_id": "diagnose",
+              "task": null,
+              "role": "diagnose",
+              "agent": "developer",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-22T11:20:00Z",
+              "dispatched_at": "2026-12-22T11:20:00Z",
+              "closed_at": "2026-12-22T11:48:00Z",
+              "duration_s": 1680,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": ".",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T11:20:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T11:20:08Z",
+                  "to": "2026-12-22T11:47:30Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-opus-5-6",
+                      "calls": 44,
+                      "input": 690,
+                      "cache_read": 3902800,
+                      "cache_write": 152600,
+                      "output": 22410,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 1.99452
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "implement",
+              "step_id": "implement",
+              "task": null,
+              "role": "implement",
+              "agent": "developer",
+              "tier": "strong",
+              "state": "failed",
+              "attempt": 4,
+              "refusals": 4,
+              "opened_at": "2026-12-22T11:55:00Z",
+              "dispatched_at": "2026-12-22T11:55:00Z",
+              "closed_at": null,
+              "duration_s": null,
+              "result": null,
+              "gate_outcome": null,
+              "error": "Handoff refused: tests/Invoice/RoundingTests.cs is named as evidence but the file does not exist",
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": ".",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T11:55:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T11:55:09Z",
+                  "to": "2026-12-22T12:04:10Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-opus-5-6",
+                      "calls": 28,
+                      "input": 410,
+                      "cache_read": 2840100,
+                      "cache_write": 98200,
+                      "output": 15980,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 1.38026
+                    }
+                  ]
+                },
+                {
+                  "attempt": 2,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T12:05:10Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T12:05:18Z",
+                  "to": "2026-12-22T12:12:44Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-opus-5-6",
+                      "calls": 24,
+                      "input": 300,
+                      "cache_read": 3104600,
+                      "cache_write": 41300,
+                      "output": 9870,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 1.02602
+                    }
+                  ]
+                },
+                {
+                  "attempt": 3,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T12:14:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T12:14:09Z",
+                  "to": "2026-12-22T12:21:02Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-opus-5-6",
+                      "calls": 22,
+                      "input": 280,
+                      "cache_read": 3380200,
+                      "cache_write": 36800,
+                      "output": 8940,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 1.03996
+                    }
+                  ]
+                },
+                {
+                  "attempt": 4,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T12:22:30Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T12:22:37Z",
+                  "to": "2026-12-22T12:30:49Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-opus-5-6",
+                      "calls": 25,
+                      "input": 310,
+                      "cache_read": 3710400,
+                      "cache_write": 39900,
+                      "output": 9620,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 1.13522
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "gates": [
+            {
+              "gate": "review-final",
+              "state": "not reached",
+              "verdict": null,
+              "source": null,
+              "at": null,
+              "answer_recorded": null,
+              "answer_at": null
+            }
+          ],
+          "secret_events": [],
+          "report": false,
+          "runs_total": 2,
+          "problems": [],
+          "updated_at": "2026-12-22T12:31:00Z",
+          "repos": [
+            "."
+          ],
+          "copy": null,
+          "review": null,
+          "usage": {
+            "state": "collected",
+            "collected_at": "2026-12-22T12:31:04Z",
+            "cards": 3,
+            "cards_without_data": 0,
+            "total": {
+              "calls": 234,
+              "tokens": 24735730,
+              "input": 3810,
+              "cache_read": 24018800,
+              "cache_write": 620000,
+              "output": 93120,
+              "credits": null,
+              "usd": 9.25853,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "later_attempts": {
+              "calls": 71,
+              "tokens": 10342520,
+              "input": 890,
+              "cache_read": 10195200,
+              "cache_write": 118000,
+              "output": 28430,
+              "credits": null,
+              "usd": 3.2012,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "orchestration": [
+              {
+                "day": "2026-12-22",
+                "host": "claude",
+                "model": "claude-opus-5-6",
+                "calls": 62,
+                "input": 1480,
+                "cache_read": 5120300,
+                "cache_write": 168900,
+                "output": 14260,
+                "reasoning": null,
+                "credits": null,
+                "usd": 2.15968
+              }
+            ],
+            "earlier_cards": [
+              {
+                "key": "implement",
+                "repo": null,
+                "attempts": [
+                  {
+                    "attempt": 1,
+                    "agent": "developer",
+                    "dispatched_at": "2026-12-22T10:55:00Z",
+                    "link": "exact",
+                    "why": null,
+                    "from": "2026-12-22T10:55:08Z",
+                    "to": "2026-12-22T11:10:20Z",
+                    "amounts": [
+                      {
+                        "day": "2026-12-22",
+                        "host": "claude",
+                        "model": "claude-sonnet-5-6",
+                        "calls": 29,
+                        "input": 340,
+                        "cache_read": 1960400,
+                        "cache_write": 82300,
+                        "output": 12040,
+                        "reasoning": null,
+                        "credits": null,
+                        "usd": 0.52287
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "over_limits": [
+              "24,735,730 tokens, over usage.limits.session_tokens 20,000,000"
+            ],
+            "problems": []
+          }
+        },
+        {
+          "session": "20261221-vat-report",
+          "status": "refused",
+          "session_status": "in_progress",
+          "workflow_id": "agentic-full",
+          "engine_run_id": "77d2b0aa",
+          "engine_status": "paused",
+          "twin_status": "in_progress",
+          "engine_error": null,
+          "lock": "refused",
+          "attest": "hook",
+          "legacy": false,
+          "ended": null,
+          "current": [],
+          "steps": [],
+          "gates": [],
+          "secret_events": [],
+          "report": false,
+          "runs_total": 0,
+          "problems": [
+            "The run copy does not match the lane: gate review-plan is missing"
+          ],
+          "updated_at": "2026-12-21T17:05:00Z",
+          "repos": [],
+          "copy": null,
+          "review": null,
+          "usage": {
+            "state": "not_collected",
+            "collected_at": null,
+            "cards": 0,
+            "cards_without_data": 0,
+            "total": {
+              "calls": 0,
+              "tokens": 0,
+              "input": 0,
+              "cache_read": 0,
+              "cache_write": 0,
+              "output": 0,
+              "credits": null,
+              "usd": null,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "later_attempts": {
+              "calls": 0,
+              "tokens": 0,
+              "input": 0,
+              "cache_read": 0,
+              "cache_write": 0,
+              "output": 0,
+              "credits": null,
+              "usd": null,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "orchestration": [],
+            "earlier_cards": [],
+            "over_limits": [],
+            "problems": []
+          }
+        }
+      ],
+      "copies": [],
+      "usage": {
+        "total": {
+          "calls": 234,
+          "tokens": 24735730,
+          "input": 3810,
+          "cache_read": 24018800,
+          "cache_write": 620000,
+          "output": 93120,
+          "credits": null,
+          "usd": 9.25853,
+          "calls_without_credits": 0,
+          "calls_without_usd": 0
+        },
+        "cards": 4,
+        "cards_without_data": 1,
+        "limits": {
+          "session_tokens": 20000000,
+          "session_usd": 25,
+          "session_credits": null
+        },
+        "rows": [
+          {
+            "day": "2026-12-22",
+            "repo": ".",
+            "agent": null,
+            "host": "claude",
+            "model": "claude-opus-5-6",
+            "later_attempt": false,
+            "calls": 62,
+            "input": 1480,
+            "cache_read": 5120300,
+            "cache_write": 168900,
+            "output": 14260,
+            "credits": null,
+            "usd": 2.15968,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": ".",
+            "agent": "developer",
+            "host": "claude",
+            "model": "claude-opus-5-6",
+            "later_attempt": false,
+            "calls": 72,
+            "input": 1100,
+            "cache_read": 6742900,
+            "cache_write": 250800,
+            "output": 38390,
+            "credits": null,
+            "usd": 3.37478,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": ".",
+            "agent": "developer",
+            "host": "claude",
+            "model": "claude-opus-5-6",
+            "later_attempt": true,
+            "calls": 71,
+            "input": 890,
+            "cache_read": 10195200,
+            "cache_write": 118000,
+            "output": 28430,
+            "credits": null,
+            "usd": 3.2012,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": ".",
+            "agent": "developer",
+            "host": "claude",
+            "model": "claude-sonnet-5-6",
+            "later_attempt": false,
+            "calls": 29,
+            "input": 340,
+            "cache_read": 1960400,
+            "cache_write": 82300,
+            "output": 12040,
+            "credits": null,
+            "usd": 0.52287,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          }
+        ],
+        "card_counts": [
+          {
+            "day": "2026-12-22",
+            "repo": ".",
+            "agent": "ba-analyst",
+            "cards": 1,
+            "without_data": 1
+          },
+          {
+            "day": "2026-12-22",
+            "repo": ".",
+            "agent": "developer",
+            "cards": 3,
+            "without_data": 0
+          }
+        ]
+      },
+      "problems": []
+    },
+    {
+      "id": "750751cbf83b",
+      "name": "notifications",
+      "path": "/Users/you/work/notifications",
+      "registered_at": "2026-11-03T09:00:00Z",
+      "source": "install",
+      "temporary": false,
+      "availability": "ok",
+      "status": "waiting_on_gate",
+      "counts": {
+        "sessions": 1,
+        "in_progress": 0,
+        "waiting_on_gate": 1,
+        "failed": 0,
+        "completed": 0,
+        "legacy": 0,
+        "secret_events": 0
+      },
+      "updated_at": "2026-12-22T13:55:30Z",
+      "host": [
+        "claude"
+      ],
+      "tracker": "none",
+      "packs": [
+        "node-typescript"
+      ],
+      "agents": [
+        "architect",
+        "ba-analyst",
+        "developer",
+        "tester"
+      ],
+      "dispatch": null,
+      "spec_kit": "ok",
+      "constitution": true,
+      "vision": null,
+      "skills": {
+        "shared": [],
+        "agents": [],
+        "custom": []
+      },
+      "gate_decisions": {
+        "count": 0,
+        "replaced": 0,
+        "per_gate": []
+      },
+      "repos": [
+        {
+          "id": ".",
+          "path": ".",
+          "role": "E-mail and push templates",
+          "packs": [
+            "node-typescript"
+          ],
+          "depends_on": [],
+          "own_install": null,
+          "git": {
+            "branch": "main",
+            "head": "0be77d1",
+            "changed_files": 1,
+            "read_at": "2026-12-22T13:59:48Z"
+          },
+          "status": "waiting_on_gate",
+          "current": [
+            {
+              "session": "20261222-weekly-digest",
+              "key": "review-spec",
+              "state": "waiting on gate"
+            }
+          ],
+          "problems": []
+        }
+      ],
+      "sessions": [
+        {
+          "session": "20261222-weekly-digest",
+          "status": "waiting_on_gate",
+          "session_status": "in_progress",
+          "workflow_id": "agentic-full",
+          "engine_run_id": "e4410b9c",
+          "engine_status": "paused",
+          "twin_status": "in_progress",
+          "engine_error": null,
+          "lock": "locked",
+          "attest": "hook",
+          "legacy": false,
+          "ended": null,
+          "current": [
+            {
+              "kind": "gate",
+              "key": "review-spec",
+              "step_id": "review-spec",
+              "role": "human",
+              "agent": "",
+              "state": "waiting on gate",
+              "repo": "."
+            }
+          ],
+          "steps": [
+            {
+              "key": "specify",
+              "step_id": "specify",
+              "task": null,
+              "role": "requirements",
+              "agent": "ba-analyst",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-22T13:05:00Z",
+              "dispatched_at": "2026-12-22T13:05:00Z",
+              "closed_at": "2026-12-22T13:22:00Z",
+              "duration_s": 1020,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": ".",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "ba-analyst",
+                  "dispatched_at": "2026-12-22T13:05:00Z",
+                  "link": "none",
+                  "why": "not collected yet",
+                  "from": null,
+                  "to": null,
+                  "amounts": []
+                }
+              ]
+            }
+          ],
+          "gates": [
+            {
+              "gate": "review-spec",
+              "state": "pending",
+              "verdict": null,
+              "source": null,
+              "at": null,
+              "answer_recorded": "approve",
+              "answer_at": "2026-12-22T13:55:30Z"
+            },
+            {
+              "gate": "review-plan",
+              "state": "not reached",
+              "verdict": null,
+              "source": null,
+              "at": null,
+              "answer_recorded": null,
+              "answer_at": null
+            },
+            {
+              "gate": "review-final",
+              "state": "not reached",
+              "verdict": null,
+              "source": null,
+              "at": null,
+              "answer_recorded": null,
+              "answer_at": null
+            }
+          ],
+          "secret_events": [],
+          "report": false,
+          "runs_total": 1,
+          "problems": [],
+          "updated_at": "2026-12-22T13:55:30Z",
+          "repos": [
+            "."
+          ],
+          "copy": "/Users/you/work/notifications.sessions/20261222-weekly-digest",
+          "review": null,
+          "usage": {
+            "state": "damaged",
+            "collected_at": null,
+            "cards": 1,
+            "cards_without_data": 1,
+            "total": {
+              "calls": 0,
+              "tokens": 0,
+              "input": 0,
+              "cache_read": 0,
+              "cache_write": 0,
+              "output": 0,
+              "credits": null,
+              "usd": null,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "later_attempts": {
+              "calls": 0,
+              "tokens": 0,
+              "input": 0,
+              "cache_read": 0,
+              "cache_write": 0,
+              "output": 0,
+              "credits": null,
+              "usd": null,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "orchestration": [],
+            "earlier_cards": [],
+            "over_limits": [],
+            "problems": [
+              "usage.json is damaged: run reins usage collect"
+            ]
+          }
+        }
+      ],
+      "copies": [
+        {
+          "path": "/Users/you/work/notifications.sessions/20261222-weekly-digest",
+          "session": "20261222-weekly-digest",
+          "repos": [
+            {
+              "path": ".",
+              "repo": ".",
+              "branch": "20261222-weekly-digest",
+              "changed_files": 3,
+              "problem": null
+            }
+          ],
+          "problem": null
+        },
+        {
+          "path": "/Users/you/work/notifications.sessions/20261130-quiet-hours",
+          "session": "20261130-quiet-hours",
+          "repos": [],
+          "problem": "the folder is gone or cannot be reached"
+        }
+      ],
+      "usage": {
+        "total": {
+          "calls": 0,
+          "tokens": 0,
+          "input": 0,
+          "cache_read": 0,
+          "cache_write": 0,
+          "output": 0,
+          "credits": null,
+          "usd": null,
+          "calls_without_credits": 0,
+          "calls_without_usd": 0
+        },
+        "cards": 1,
+        "cards_without_data": 1,
+        "limits": {
+          "session_tokens": null,
+          "session_usd": null,
+          "session_credits": null
+        },
+        "rows": [],
+        "card_counts": [
+          {
+            "day": "2026-12-22",
+            "repo": ".",
+            "agent": "ba-analyst",
+            "cards": 1,
+            "without_data": 1
+          }
+        ]
+      },
+      "problems": []
+    },
+    {
+      "id": "dd24ee3025e5",
+      "name": "platform",
+      "path": "/Users/you/work/platform",
+      "registered_at": "2026-11-03T09:00:00Z",
+      "source": "install",
+      "temporary": false,
+      "availability": "ok",
+      "status": "idle",
+      "counts": {
+        "sessions": 1,
+        "in_progress": 0,
+        "waiting_on_gate": 0,
+        "failed": 0,
+        "completed": 1,
+        "legacy": 0,
+        "secret_events": 0
+      },
+      "updated_at": "2026-12-04T09:12:00Z",
+      "host": [
+        "copilot"
+      ],
+      "tracker": "beads",
+      "packs": [
+        "dotnet-minimal",
+        "helm-k8s"
+      ],
+      "agents": [],
+      "dispatch": null,
+      "spec_kit": "cli_missing",
+      "constitution": true,
+      "vision": null,
+      "skills": {
+        "shared": [],
+        "agents": [],
+        "custom": []
+      },
+      "gate_decisions": {
+        "count": 0,
+        "replaced": 0,
+        "per_gate": []
+      },
+      "repos": [
+        {
+          "id": "auth-service",
+          "path": "auth-service",
+          "role": "Sign-in and accounts",
+          "packs": [
+            "dotnet-minimal"
+          ],
+          "depends_on": [],
+          "own_install": "1e63c1576a59",
+          "git": {
+            "branch": "feature/passkeys",
+            "head": "5aa9e01",
+            "changed_files": 2,
+            "read_at": "2026-12-22T13:59:48Z"
+          },
+          "status": "idle",
+          "current": [],
+          "problems": []
+        },
+        {
+          "id": "gateway",
+          "path": "gateway",
+          "role": "Public API gateway",
+          "packs": [
+            "helm-k8s"
+          ],
+          "depends_on": [
+            "auth-service"
+          ],
+          "own_install": null,
+          "git": null,
+          "status": "unavailable",
+          "current": [],
+          "problems": [
+            "The folder gateway does not exist"
+          ]
+        },
+        {
+          "id": "deploy",
+          "path": "deploy",
+          "role": null,
+          "packs": [
+            "helm-k8s"
+          ],
+          "depends_on": [
+            "gateway",
+            "auth-service"
+          ],
+          "own_install": null,
+          "git": {
+            "branch": null,
+            "head": "e01f4c8",
+            "changed_files": 0,
+            "read_at": "2026-12-22T13:59:48Z"
+          },
+          "status": "idle",
+          "current": [],
+          "problems": []
+        }
+      ],
+      "sessions": [
+        {
+          "session": "20261203-rate-limits",
+          "status": "completed",
+          "session_status": "completed",
+          "workflow_id": "agentic-short",
+          "engine_run_id": "6ad0c4e1",
+          "engine_status": "completed",
+          "twin_status": "completed",
+          "engine_error": null,
+          "lock": "locked",
+          "attest": "hook",
+          "legacy": false,
+          "ended": {
+            "how": "completed",
+            "at": "2026-12-04T09:12:00Z"
+          },
+          "current": [],
+          "steps": [
+            {
+              "key": "specify",
+              "step_id": "specify",
+              "task": null,
+              "role": "requirements",
+              "agent": "ba-analyst",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-03T14:02:00Z",
+              "dispatched_at": "2026-12-03T14:02:00Z",
+              "closed_at": "2026-12-03T14:20:00Z",
+              "duration_s": 1080,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": null,
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "ba-analyst",
+                  "dispatched_at": "2026-12-03T14:02:00Z",
+                  "link": "none",
+                  "why": "no agent of the chat has the mark, and none fits by time",
+                  "from": null,
+                  "to": null,
+                  "amounts": []
+                }
+              ]
+            },
+            {
+              "key": "fan__impl__0",
+              "step_id": "fan:impl:0",
+              "task": "task-11",
+              "role": "implement",
+              "agent": "developer",
+              "tier": "strong",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-03T22:40:00Z",
+              "dispatched_at": "2026-12-03T22:40:00Z",
+              "closed_at": "2026-12-04T00:31:00Z",
+              "duration_s": 6660,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": "auth-service",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-03T22:40:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-03T22:40:12Z",
+                  "to": "2026-12-04T00:30:41Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-03",
+                      "host": "copilot",
+                      "model": "copilot-model-a",
+                      "calls": 52,
+                      "input": 184300,
+                      "cache_read": 4210600,
+                      "cache_write": 0,
+                      "output": 38700,
+                      "reasoning": 21400,
+                      "credits": 17.42,
+                      "usd": null
+                    },
+                    {
+                      "day": "2026-12-04",
+                      "host": "copilot",
+                      "model": "copilot-model-a",
+                      "calls": 19,
+                      "input": 61200,
+                      "cache_read": 1580400,
+                      "cache_write": 0,
+                      "output": 12900,
+                      "reasoning": 7100,
+                      "credits": 6.18,
+                      "usd": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "fan__impl__1",
+              "step_id": "fan:impl:1",
+              "task": "task-12",
+              "role": "implement",
+              "agent": "developer",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 2,
+              "refusals": 1,
+              "opened_at": "2026-12-04T07:10:00Z",
+              "dispatched_at": "2026-12-04T07:10:00Z",
+              "closed_at": "2026-12-04T08:22:00Z",
+              "duration_s": 4320,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": "deploy",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-04T07:10:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-04T07:10:09Z",
+                  "to": "2026-12-04T07:41:50Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-04",
+                      "host": "copilot",
+                      "model": "copilot-model-b",
+                      "calls": 40,
+                      "input": 142800,
+                      "cache_read": 2304100,
+                      "cache_write": 0,
+                      "output": 26100,
+                      "reasoning": 9800,
+                      "credits": 3.05,
+                      "usd": null
+                    }
+                  ]
+                },
+                {
+                  "attempt": 2,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-04T07:44:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-04T07:44:08Z",
+                  "to": "2026-12-04T08:21:33Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-04",
+                      "host": "copilot",
+                      "model": "copilot-model-a",
+                      "calls": 33,
+                      "input": 98400,
+                      "cache_read": 2790500,
+                      "cache_write": 0,
+                      "output": 21800,
+                      "reasoning": 12300,
+                      "credits": 11.36,
+                      "usd": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "test",
+              "step_id": "test",
+              "task": null,
+              "role": "test",
+              "agent": "tester",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-04T08:30:00Z",
+              "dispatched_at": "2026-12-04T08:30:00Z",
+              "closed_at": "2026-12-04T08:55:00Z",
+              "duration_s": 1500,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": "deploy",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "tester",
+                  "dispatched_at": "2026-12-04T08:30:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-04T08:30:06Z",
+                  "to": "2026-12-04T08:54:12Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-04",
+                      "host": "copilot",
+                      "model": "copilot-model-b",
+                      "calls": 14,
+                      "input": 40200,
+                      "cache_read": 610300,
+                      "cache_write": 0,
+                      "output": 7300,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": null
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "gates": [
+            {
+              "gate": "review-final",
+              "state": "approved",
+              "verdict": "approve",
+              "source": "human-attested",
+              "at": "2026-12-04T09:12:00Z",
+              "answer_recorded": null,
+              "answer_at": null
+            }
+          ],
+          "secret_events": [],
+          "report": false,
+          "runs_total": 4,
+          "problems": [],
+          "updated_at": "2026-12-04T09:12:00Z",
+          "repos": [
+            "auth-service",
+            "deploy"
+          ],
+          "copy": null,
+          "review": null,
+          "usage": {
+            "state": "collected",
+            "collected_at": "2026-12-04T09:11:52Z",
+            "cards": 4,
+            "cards_without_data": 1,
+            "total": {
+              "calls": 191,
+              "tokens": 14160400,
+              "input": 635300,
+              "cache_read": 13403300,
+              "cache_write": 0,
+              "output": 121800,
+              "credits": 45.89,
+              "usd": null,
+              "calls_without_credits": 14,
+              "calls_without_usd": 0
+            },
+            "later_attempts": {
+              "calls": 33,
+              "tokens": 2910700,
+              "input": 98400,
+              "cache_read": 2790500,
+              "cache_write": 0,
+              "output": 21800,
+              "credits": 11.36,
+              "usd": null,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "orchestration": [
+              {
+                "day": "2026-12-03",
+                "host": "copilot",
+                "model": "copilot-model-a",
+                "calls": 21,
+                "input": 76500,
+                "cache_read": 1204800,
+                "cache_write": 0,
+                "output": 9800,
+                "reasoning": 4600,
+                "credits": 5.27,
+                "usd": null
+              },
+              {
+                "day": "2026-12-04",
+                "host": "copilot",
+                "model": "copilot-model-a",
+                "calls": 12,
+                "input": 31900,
+                "cache_read": 702600,
+                "cache_write": 0,
+                "output": 5200,
+                "reasoning": 2300,
+                "credits": 2.61,
+                "usd": null
+              }
+            ],
+            "earlier_cards": [],
+            "over_limits": [
+              "45.89 AI credits, over usage.limits.session_credits 40.00 (14 call(s) have no credits; 1 of 4 card(s) have no complete data, so it is more)"
+            ],
+            "problems": [
+              "a Copilot chat started subagents: its log does not tell their calls apart, so they are counted under orchestration"
+            ]
+          }
+        }
+      ],
+      "copies": [],
+      "usage": {
+        "total": {
+          "calls": 191,
+          "tokens": 14160400,
+          "input": 635300,
+          "cache_read": 13403300,
+          "cache_write": 0,
+          "output": 121800,
+          "credits": 45.89,
+          "usd": null,
+          "calls_without_credits": 14,
+          "calls_without_usd": 0
+        },
+        "cards": 4,
+        "cards_without_data": 1,
+        "limits": {
+          "session_tokens": null,
+          "session_usd": null,
+          "session_credits": 40
+        },
+        "rows": [
+          {
+            "day": "2026-12-03",
+            "repo": null,
+            "agent": null,
+            "host": "copilot",
+            "model": "copilot-model-a",
+            "later_attempt": false,
+            "calls": 21,
+            "input": 76500,
+            "cache_read": 1204800,
+            "cache_write": 0,
+            "output": 9800,
+            "credits": 5.27,
+            "usd": null,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-03",
+            "repo": "auth-service",
+            "agent": "developer",
+            "host": "copilot",
+            "model": "copilot-model-a",
+            "later_attempt": false,
+            "calls": 52,
+            "input": 184300,
+            "cache_read": 4210600,
+            "cache_write": 0,
+            "output": 38700,
+            "credits": 17.42,
+            "usd": null,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-04",
+            "repo": null,
+            "agent": null,
+            "host": "copilot",
+            "model": "copilot-model-a",
+            "later_attempt": false,
+            "calls": 12,
+            "input": 31900,
+            "cache_read": 702600,
+            "cache_write": 0,
+            "output": 5200,
+            "credits": 2.61,
+            "usd": null,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-04",
+            "repo": "auth-service",
+            "agent": "developer",
+            "host": "copilot",
+            "model": "copilot-model-a",
+            "later_attempt": false,
+            "calls": 19,
+            "input": 61200,
+            "cache_read": 1580400,
+            "cache_write": 0,
+            "output": 12900,
+            "credits": 6.18,
+            "usd": null,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-04",
+            "repo": "deploy",
+            "agent": "developer",
+            "host": "copilot",
+            "model": "copilot-model-a",
+            "later_attempt": true,
+            "calls": 33,
+            "input": 98400,
+            "cache_read": 2790500,
+            "cache_write": 0,
+            "output": 21800,
+            "credits": 11.36,
+            "usd": null,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-04",
+            "repo": "deploy",
+            "agent": "developer",
+            "host": "copilot",
+            "model": "copilot-model-b",
+            "later_attempt": false,
+            "calls": 40,
+            "input": 142800,
+            "cache_read": 2304100,
+            "cache_write": 0,
+            "output": 26100,
+            "credits": 3.05,
+            "usd": null,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-04",
+            "repo": "deploy",
+            "agent": "tester",
+            "host": "copilot",
+            "model": "copilot-model-b",
+            "later_attempt": false,
+            "calls": 14,
+            "input": 40200,
+            "cache_read": 610300,
+            "cache_write": 0,
+            "output": 7300,
+            "credits": null,
+            "usd": null,
+            "calls_without_credits": 14,
+            "calls_without_usd": 0
+          }
+        ],
+        "card_counts": [
+          {
+            "day": "2026-12-03",
+            "repo": null,
+            "agent": "ba-analyst",
+            "cards": 1,
+            "without_data": 1
+          },
+          {
+            "day": "2026-12-03",
+            "repo": "auth-service",
+            "agent": "developer",
+            "cards": 1,
+            "without_data": 0
+          },
+          {
+            "day": "2026-12-04",
+            "repo": "deploy",
+            "agent": "developer",
+            "cards": 1,
+            "without_data": 0
+          },
+          {
+            "day": "2026-12-04",
+            "repo": "deploy",
+            "agent": "tester",
+            "cards": 1,
+            "without_data": 0
+          }
+        ]
+      },
+      "problems": []
+    },
+    {
+      "id": "1e63c1576a59",
+      "name": "auth-service",
+      "path": "/Users/you/work/platform/auth-service",
+      "registered_at": "2026-11-03T09:00:00Z",
+      "source": "install",
+      "temporary": false,
+      "availability": "ok",
+      "status": "in_progress",
+      "counts": {
+        "sessions": 1,
+        "in_progress": 1,
+        "waiting_on_gate": 0,
+        "failed": 0,
+        "completed": 0,
+        "legacy": 0,
+        "secret_events": 0
+      },
+      "updated_at": "2026-12-22T13:48:00Z",
+      "host": [
+        "claude"
+      ],
+      "tracker": "beads",
+      "packs": [
+        "dotnet-minimal"
+      ],
+      "agents": [
+        "developer"
+      ],
+      "dispatch": null,
+      "spec_kit": "ok",
+      "constitution": true,
+      "vision": null,
+      "skills": {
+        "shared": [],
+        "agents": [],
+        "custom": []
+      },
+      "gate_decisions": {
+        "count": 0,
+        "replaced": 0,
+        "per_gate": []
+      },
+      "repos": [
+        {
+          "id": ".",
+          "path": ".",
+          "role": null,
+          "packs": [
+            "dotnet-minimal"
+          ],
+          "depends_on": [],
+          "own_install": null,
+          "git": {
+            "branch": "feature/passkeys",
+            "head": "5aa9e01",
+            "changed_files": 2,
+            "read_at": "2026-12-22T13:59:48Z"
+          },
+          "status": "in_progress",
+          "current": [
+            {
+              "session": "20261222-passkeys",
+              "key": "implement",
+              "state": "dispatched"
+            }
+          ],
+          "problems": []
+        }
+      ],
+      "sessions": [
+        {
+          "session": "20261222-passkeys",
+          "status": "in_progress",
+          "session_status": "in_progress",
+          "workflow_id": "agentic-short",
+          "engine_run_id": "2f90cc15",
+          "engine_status": "paused",
+          "twin_status": "in_progress",
+          "engine_error": null,
+          "lock": "locked",
+          "attest": "hook",
+          "legacy": false,
+          "ended": null,
+          "current": [
+            {
+              "kind": "agent",
+              "key": "implement",
+              "step_id": "implement",
+              "role": "implement",
+              "agent": "developer",
+              "state": "dispatched",
+              "repo": "."
+            }
+          ],
+          "steps": [
+            {
+              "key": "implement",
+              "step_id": "implement",
+              "task": "task-7",
+              "role": "implement",
+              "agent": "developer",
+              "tier": "simple",
+              "state": "dispatched",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-22T13:20:00Z",
+              "dispatched_at": "2026-12-22T13:20:00Z",
+              "closed_at": null,
+              "duration_s": null,
+              "result": null,
+              "gate_outcome": null,
+              "error": null,
+              "way": "session",
+              "session": {
+                "host": "claude",
+                "state": "working",
+                "since": "2026-12-22T13:59:10Z",
+                "why": null,
+                "title": "reins 20261222-passkeys implement",
+                "open": "the session \"reins 20261222-passkeys implement\" in the list of the desktop app; or in a terminal: claude agents",
+                "open_command": "claude agents",
+                "stop": "in that session of the desktop app; or in a terminal: claude stop, with its id from claude agents",
+                "stop_command": null
+              },
+              "older_sessions": [],
+              "repo": ".",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T13:20:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T13:20:07Z",
+                  "to": "2026-12-22T13:47:31Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-6",
+                      "calls": 46,
+                      "input": 590,
+                      "cache_read": 3480900,
+                      "cache_write": 121400,
+                      "output": 19760,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.85037
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "gates": [
+            {
+              "gate": "review-final",
+              "state": "not reached",
+              "verdict": null,
+              "source": null,
+              "at": null,
+              "answer_recorded": null,
+              "answer_at": null
+            }
+          ],
+          "secret_events": [],
+          "report": false,
+          "runs_total": 1,
+          "problems": [],
+          "updated_at": "2026-12-22T13:48:00Z",
+          "repos": [
+            "."
+          ],
+          "copy": null,
+          "review": {
+            "round": 1,
+            "review_id": "review-1",
+            "opened_at": "2026-12-22T13:30:00Z",
+            "verdict": "changes_requested",
+            "verdict_at": "2026-12-22T13:41:00Z",
+            "verdict_from": "chat",
+            "verdict_problem": null,
+            "verdict_back": null,
+            "verdict_new_round": null,
+            "answer_waiting": false,
+            "limit_reached": false,
+            "unread": 0,
+            "parts": [
+              {
+                "number": 2,
+                "path": "src/Passkeys/Store.cs",
+                "repo": null,
+                "state": "changes",
+                "approved_in": null,
+                "note": null,
+                "marks": [
+                  {
+                    "kind": "access",
+                    "text": "access: its name says passkeys",
+                    "by": "reins"
+                  }
+                ],
+                "loss": []
+              },
+              {
+                "number": 1,
+                "path": "src/Passkeys/Challenge.cs",
+                "repo": null,
+                "state": "changes",
+                "approved_in": null,
+                "note": null,
+                "marks": [],
+                "loss": []
+              },
+              {
+                "number": 3,
+                "path": "tests/Passkeys/ChallengeTests.cs",
+                "repo": null,
+                "state": "approved",
+                "approved_in": 1,
+                "note": null,
+                "marks": [],
+                "loss": []
+              }
+            ],
+            "parts_total": 3,
+            "marks": {
+              "looked": true,
+              "notes": []
+            },
+            "comments": [
+              {
+                "id": "C1",
+                "kind": "change",
+                "path": "src/Passkeys/Challenge.cs",
+                "repo": null,
+                "lines": "31-34",
+                "text": "The challenge must expire after five minutes",
+                "reply": {
+                  "done": true,
+                  "missing": [],
+                  "text": "src/Passkeys/Challenge.cs:33"
+                }
+              },
+              {
+                "id": "C2",
+                "kind": "change",
+                "path": "src/Passkeys/Store.cs",
+                "repo": null,
+                "lines": null,
+                "text": "Do not log the credential id",
+                "reply": null
+              }
+            ]
+          },
+          "usage": {
+            "state": "collected",
+            "collected_at": "2026-12-22T13:47:55Z",
+            "cards": 1,
+            "cards_without_data": 0,
+            "total": {
+              "calls": 63,
+              "tokens": 4890760,
+              "input": 920,
+              "cache_read": 4685000,
+              "cache_write": 179600,
+              "output": 25240,
+              "credits": null,
+              "usd": 0.85037,
+              "calls_without_credits": 0,
+              "calls_without_usd": 17
+            },
+            "later_attempts": {
+              "calls": 0,
+              "tokens": 0,
+              "input": 0,
+              "cache_read": 0,
+              "cache_write": 0,
+              "output": 0,
+              "credits": null,
+              "usd": null,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "orchestration": [
+              {
+                "day": "2026-12-22",
+                "host": "claude",
+                "model": "claude-lab-preview",
+                "calls": 17,
+                "input": 330,
+                "cache_read": 1204100,
+                "cache_write": 58200,
+                "output": 5480,
+                "reasoning": null,
+                "credits": null,
+                "usd": null
+              }
+            ],
+            "earlier_cards": [],
+            "over_limits": [],
+            "problems": []
+          }
+        }
+      ],
+      "copies": [],
+      "usage": {
+        "total": {
+          "calls": 63,
+          "tokens": 4890760,
+          "input": 920,
+          "cache_read": 4685000,
+          "cache_write": 179600,
+          "output": 25240,
+          "credits": null,
+          "usd": 0.85037,
+          "calls_without_credits": 0,
+          "calls_without_usd": 17
+        },
+        "cards": 1,
+        "cards_without_data": 0,
+        "limits": {
+          "session_tokens": null,
+          "session_usd": null,
+          "session_credits": null
+        },
+        "rows": [
+          {
+            "day": "2026-12-22",
+            "repo": ".",
+            "agent": null,
+            "host": "claude",
+            "model": "claude-lab-preview",
+            "later_attempt": false,
+            "calls": 17,
+            "input": 330,
+            "cache_read": 1204100,
+            "cache_write": 58200,
+            "output": 5480,
+            "credits": null,
+            "usd": null,
+            "calls_without_credits": 0,
+            "calls_without_usd": 17
+          },
+          {
+            "day": "2026-12-22",
+            "repo": ".",
+            "agent": "developer",
+            "host": "claude",
+            "model": "claude-sonnet-5-6",
+            "later_attempt": false,
+            "calls": 46,
+            "input": 590,
+            "cache_read": 3480900,
+            "cache_write": 121400,
+            "output": 19760,
+            "credits": null,
+            "usd": 0.85037,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          }
+        ],
+        "card_counts": [
+          {
+            "day": "2026-12-22",
+            "repo": ".",
+            "agent": "developer",
+            "cards": 1,
+            "without_data": 0
+          }
+        ]
+      },
+      "problems": []
+    },
+    {
+      "id": "aa7e65a65446",
+      "name": "inventory",
+      "path": "/Users/you/work/inventory",
+      "registered_at": null,
+      "source": null,
+      "temporary": false,
+      "availability": "ok",
+      "status": "idle",
+      "counts": {
+        "sessions": 3,
+        "in_progress": 0,
+        "waiting_on_gate": 0,
+        "failed": 0,
+        "completed": 1,
+        "legacy": 1,
+        "secret_events": 0
+      },
+      "updated_at": "2026-10-21T10:05:00Z",
+      "host": [
+        "claude"
+      ],
+      "tracker": null,
+      "packs": [
+        "generic"
+      ],
+      "agents": [],
+      "dispatch": null,
+      "spec_kit": "degraded_disabled",
+      "constitution": false,
+      "vision": null,
+      "skills": {
+        "shared": [],
+        "agents": [],
+        "custom": []
+      },
+      "gate_decisions": {
+        "count": 0,
+        "replaced": 0,
+        "per_gate": []
+      },
+      "repos": [
+        {
+          "id": ".",
+          "path": ".",
+          "role": null,
+          "packs": [
+            "generic"
+          ],
+          "depends_on": [],
+          "own_install": null,
+          "git": null,
+          "status": "idle",
+          "current": [],
+          "problems": [
+            "Git state could not be read in time"
+          ]
+        }
+      ],
+      "sessions": [
+        {
+          "session": "20261020-barcode-labels",
+          "status": "completed",
+          "session_status": "completed",
+          "workflow_id": "agentic-short",
+          "engine_run_id": "40b7e2d9",
+          "engine_status": "completed",
+          "twin_status": "completed",
+          "engine_error": null,
+          "lock": "locked",
+          "attest": "hook",
+          "legacy": false,
+          "ended": {
+            "how": "completed",
+            "at": "2026-10-21T10:05:00Z"
+          },
+          "current": [],
+          "steps": [
+            {
+              "key": "implement",
+              "step_id": "implement",
+              "task": "task-3",
+              "role": "implement",
+              "agent": "developer",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-10-20T15:00:00Z",
+              "dispatched_at": "2026-10-20T15:00:00Z",
+              "closed_at": "2026-10-20T16:12:00Z",
+              "duration_s": 4320,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": ".",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "developer",
+                  "dispatched_at": "2026-10-20T15:00:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-10-20T15:00:08Z",
+                  "to": "2026-10-20T16:11:30Z",
+                  "amounts": [
+                    {
+                      "day": "2026-10-20",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-5",
+                      "calls": 63,
+                      "input": 910,
+                      "cache_read": 5820700,
+                      "cache_write": 164300,
+                      "output": 27940,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 1.27404
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "test",
+              "step_id": "test",
+              "task": null,
+              "role": "test",
+              "agent": "tester",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-10-21T09:10:00Z",
+              "dispatched_at": "2026-10-21T09:10:00Z",
+              "closed_at": "2026-10-21T09:32:00Z",
+              "duration_s": 1320,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": ".",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "tester",
+                  "dispatched_at": "2026-10-21T09:10:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-10-21T09:10:05Z",
+                  "to": "2026-10-21T09:31:10Z",
+                  "amounts": [
+                    {
+                      "day": "2026-10-21",
+                      "host": "claude",
+                      "model": "claude-haiku-5-5",
+                      "calls": 26,
+                      "input": 320,
+                      "cache_read": 1204500,
+                      "cache_write": 41800,
+                      "output": 8210,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.021407
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "gates": [
+            {
+              "gate": "review-final",
+              "state": "approved",
+              "verdict": "approve",
+              "source": "human-attested",
+              "at": "2026-10-21T10:05:00Z",
+              "answer_recorded": null,
+              "answer_at": null
+            }
+          ],
+          "secret_events": [],
+          "report": false,
+          "runs_total": 2,
+          "problems": [],
+          "updated_at": "2026-10-21T10:05:00Z",
+          "repos": [
+            "."
+          ],
+          "copy": null,
+          "review": null,
+          "usage": {
+            "state": "collected",
+            "collected_at": "2026-10-21T10:04:58Z",
+            "cards": 2,
+            "cards_without_data": 0,
+            "total": {
+              "calls": 138,
+              "tokens": 11834220,
+              "input": 2410,
+              "cache_read": 11415800,
+              "cache_write": 366400,
+              "output": 49610,
+              "credits": null,
+              "usd": 3.248987,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "later_attempts": {
+              "calls": 0,
+              "tokens": 0,
+              "input": 0,
+              "cache_read": 0,
+              "cache_write": 0,
+              "output": 0,
+              "credits": null,
+              "usd": null,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "orchestration": [
+              {
+                "day": "2026-10-20",
+                "host": "claude",
+                "model": "claude-opus-5-5",
+                "calls": 34,
+                "input": 820,
+                "cache_read": 2980400,
+                "cache_write": 121700,
+                "output": 9340,
+                "reasoning": null,
+                "credits": null,
+                "usd": 1.39466
+              },
+              {
+                "day": "2026-10-21",
+                "host": "claude",
+                "model": "claude-opus-5-5",
+                "calls": 15,
+                "input": 360,
+                "cache_read": 1410200,
+                "cache_write": 38600,
+                "output": 4120,
+                "reasoning": null,
+                "credits": null,
+                "usd": 0.55888
+              }
+            ],
+            "earlier_cards": [],
+            "over_limits": [],
+            "problems": []
+          }
+        },
+        {
+          "session": "20260930-stock-import",
+          "status": "none",
+          "session_status": "in_progress",
+          "workflow_id": null,
+          "engine_run_id": null,
+          "engine_status": null,
+          "twin_status": null,
+          "engine_error": null,
+          "lock": "none",
+          "attest": null,
+          "legacy": false,
+          "ended": null,
+          "current": [],
+          "steps": [],
+          "gates": [],
+          "secret_events": [],
+          "report": false,
+          "runs_total": 0,
+          "problems": [],
+          "updated_at": "2026-09-30T15:20:00Z",
+          "repos": [],
+          "copy": null,
+          "review": null,
+          "usage": {
+            "state": "not_collected",
+            "collected_at": null,
+            "cards": 0,
+            "cards_without_data": 0,
+            "total": {
+              "calls": 0,
+              "tokens": 0,
+              "input": 0,
+              "cache_read": 0,
+              "cache_write": 0,
+              "output": 0,
+              "credits": null,
+              "usd": null,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "later_attempts": {
+              "calls": 0,
+              "tokens": 0,
+              "input": 0,
+              "cache_read": 0,
+              "cache_write": 0,
+              "output": 0,
+              "credits": null,
+              "usd": null,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "orchestration": [],
+            "earlier_cards": [],
+            "over_limits": [],
+            "problems": []
+          }
+        },
+        {
+          "session": "20260918-spike",
+          "status": "none",
+          "session_status": null,
+          "workflow_id": null,
+          "engine_run_id": null,
+          "engine_status": null,
+          "twin_status": null,
+          "engine_error": null,
+          "lock": "none",
+          "attest": null,
+          "legacy": false,
+          "ended": null,
+          "current": [],
+          "steps": [],
+          "gates": [],
+          "secret_events": [],
+          "report": false,
+          "runs_total": 0,
+          "problems": [],
+          "updated_at": null,
+          "repos": [],
+          "copy": null,
+          "review": null,
+          "usage": {
+            "state": "not_collected",
+            "collected_at": null,
+            "cards": 0,
+            "cards_without_data": 0,
+            "total": {
+              "calls": 0,
+              "tokens": 0,
+              "input": 0,
+              "cache_read": 0,
+              "cache_write": 0,
+              "output": 0,
+              "credits": null,
+              "usd": null,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "later_attempts": {
+              "calls": 0,
+              "tokens": 0,
+              "input": 0,
+              "cache_read": 0,
+              "cache_write": 0,
+              "output": 0,
+              "credits": null,
+              "usd": null,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "orchestration": [],
+            "earlier_cards": [],
+            "over_limits": [],
+            "problems": []
+          }
+        }
+      ],
+      "copies": [],
+      "usage": {
+        "total": {
+          "calls": 138,
+          "tokens": 11834220,
+          "input": 2410,
+          "cache_read": 11415800,
+          "cache_write": 366400,
+          "output": 49610,
+          "credits": null,
+          "usd": 3.248987,
+          "calls_without_credits": 0,
+          "calls_without_usd": 0
+        },
+        "cards": 2,
+        "cards_without_data": 0,
+        "limits": {
+          "session_tokens": null,
+          "session_usd": null,
+          "session_credits": null
+        },
+        "rows": [
+          {
+            "day": "2026-10-20",
+            "repo": ".",
+            "agent": null,
+            "host": "claude",
+            "model": "claude-opus-5-5",
+            "later_attempt": false,
+            "calls": 34,
+            "input": 820,
+            "cache_read": 2980400,
+            "cache_write": 121700,
+            "output": 9340,
+            "credits": null,
+            "usd": 1.39466,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-10-20",
+            "repo": ".",
+            "agent": "developer",
+            "host": "claude",
+            "model": "claude-sonnet-5-5",
+            "later_attempt": false,
+            "calls": 63,
+            "input": 910,
+            "cache_read": 5820700,
+            "cache_write": 164300,
+            "output": 27940,
+            "credits": null,
+            "usd": 1.27404,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-10-21",
+            "repo": ".",
+            "agent": null,
+            "host": "claude",
+            "model": "claude-opus-5-5",
+            "later_attempt": false,
+            "calls": 15,
+            "input": 360,
+            "cache_read": 1410200,
+            "cache_write": 38600,
+            "output": 4120,
+            "credits": null,
+            "usd": 0.55888,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-10-21",
+            "repo": ".",
+            "agent": "tester",
+            "host": "claude",
+            "model": "claude-haiku-5-5",
+            "later_attempt": false,
+            "calls": 26,
+            "input": 320,
+            "cache_read": 1204500,
+            "cache_write": 41800,
+            "output": 8210,
+            "credits": null,
+            "usd": 0.021407,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          }
+        ],
+        "card_counts": [
+          {
+            "day": "2026-10-20",
+            "repo": ".",
+            "agent": "developer",
+            "cards": 1,
+            "without_data": 0
+          },
+          {
+            "day": "2026-10-21",
+            "repo": ".",
+            "agent": "tester",
+            "cards": 1,
+            "without_data": 0
+          }
+        ]
+      },
+      "problems": []
+    },
+    {
+      "id": "316febb08be4",
+      "name": "old-site",
+      "path": "/Users/you/work/old-site",
+      "registered_at": "2026-11-03T09:00:00Z",
+      "source": "install",
+      "temporary": false,
+      "availability": "path_unavailable",
+      "status": "unavailable",
+      "counts": {
+        "sessions": 0,
+        "in_progress": 0,
+        "waiting_on_gate": 0,
+        "failed": 0,
+        "completed": 0,
+        "legacy": 0,
+        "secret_events": 0
+      },
+      "updated_at": null,
+      "host": [],
+      "tracker": null,
+      "packs": [],
+      "agents": [],
+      "dispatch": null,
+      "spec_kit": null,
+      "constitution": false,
+      "vision": null,
+      "skills": {
+        "shared": [],
+        "agents": [],
+        "custom": []
+      },
+      "gate_decisions": {
+        "count": 0,
+        "replaced": 0,
+        "per_gate": []
+      },
+      "repos": [
+        {
+          "id": ".",
+          "path": ".",
+          "role": null,
+          "packs": [],
+          "depends_on": [],
+          "own_install": null,
+          "git": null,
+          "status": "unavailable",
+          "current": [],
+          "problems": []
+        }
+      ],
+      "sessions": [],
+      "copies": [],
+      "usage": {
+        "total": {
+          "calls": 0,
+          "tokens": 0,
+          "input": 0,
+          "cache_read": 0,
+          "cache_write": 0,
+          "output": 0,
+          "credits": null,
+          "usd": null,
+          "calls_without_credits": 0,
+          "calls_without_usd": 0
+        },
+        "cards": 0,
+        "cards_without_data": 0,
+        "limits": {
+          "session_tokens": null,
+          "session_usd": null,
+          "session_credits": null
+        },
+        "rows": [],
+        "card_counts": []
+      },
+      "problems": [
+        "The folder does not exist"
+      ]
+    },
+    {
+      "id": "0c2f40913080",
+      "name": "reporting",
+      "path": "/Users/you/work/reporting",
+      "registered_at": "2026-11-03T09:00:00Z",
+      "source": "install",
+      "temporary": false,
+      "availability": "manifest_error",
+      "status": "idle",
+      "counts": {
+        "sessions": 0,
+        "in_progress": 0,
+        "waiting_on_gate": 0,
+        "failed": 0,
+        "completed": 0,
+        "legacy": 0,
+        "secret_events": 0
+      },
+      "updated_at": null,
+      "host": [],
+      "tracker": null,
+      "packs": [],
+      "agents": [],
+      "dispatch": null,
+      "spec_kit": null,
+      "constitution": false,
+      "vision": null,
+      "skills": {
+        "shared": [],
+        "agents": [],
+        "custom": []
+      },
+      "gate_decisions": {
+        "count": 0,
+        "replaced": 0,
+        "per_gate": []
+      },
+      "repos": [
+        {
+          "id": ".",
+          "path": ".",
+          "role": null,
+          "packs": [],
+          "depends_on": [],
+          "own_install": null,
+          "git": {
+            "branch": "main",
+            "head": "71cd0f2",
+            "changed_files": 0,
+            "read_at": "2026-12-22T13:59:48Z"
+          },
+          "status": "idle",
+          "current": [],
+          "problems": []
+        }
+      ],
+      "sessions": [],
+      "copies": [],
+      "usage": {
+        "total": {
+          "calls": 0,
+          "tokens": 0,
+          "input": 0,
+          "cache_read": 0,
+          "cache_write": 0,
+          "output": 0,
+          "credits": null,
+          "usd": null,
+          "calls_without_credits": 0,
+          "calls_without_usd": 0
+        },
+        "cards": 0,
+        "cards_without_data": 0,
+        "limits": {
+          "session_tokens": null,
+          "session_usd": null,
+          "session_credits": null
+        },
+        "rows": [],
+        "card_counts": []
+      },
+      "problems": [
+        "pipeline.manifest.json: ',' expected on line 18"
+      ]
+    },
+    {
+      "id": "a515dd9d96d2",
+      "name": "landing-page",
+      "path": "/Users/you/work/landing-page",
+      "registered_at": "2026-11-03T09:00:00Z",
+      "source": "register",
+      "temporary": false,
+      "availability": "not_installed",
+      "status": "idle",
+      "counts": {
+        "sessions": 0,
+        "in_progress": 0,
+        "waiting_on_gate": 0,
+        "failed": 0,
+        "completed": 0,
+        "legacy": 0,
+        "secret_events": 0
+      },
+      "updated_at": null,
+      "host": [],
+      "tracker": null,
+      "packs": [],
+      "agents": [],
+      "dispatch": null,
+      "spec_kit": null,
+      "constitution": false,
+      "vision": null,
+      "skills": {
+        "shared": [],
+        "agents": [],
+        "custom": []
+      },
+      "gate_decisions": {
+        "count": 0,
+        "replaced": 0,
+        "per_gate": []
+      },
+      "repos": [
+        {
+          "id": ".",
+          "path": ".",
+          "role": null,
+          "packs": [],
+          "depends_on": [],
+          "own_install": null,
+          "git": {
+            "branch": "main",
+            "head": "33ab8e5",
+            "changed_files": 12,
+            "read_at": "2026-12-22T13:59:48Z"
+          },
+          "status": "idle",
+          "current": [],
+          "problems": []
+        }
+      ],
+      "sessions": [],
+      "copies": [],
+      "usage": {
+        "total": {
+          "calls": 0,
+          "tokens": 0,
+          "input": 0,
+          "cache_read": 0,
+          "cache_write": 0,
+          "output": 0,
+          "credits": null,
+          "usd": null,
+          "calls_without_credits": 0,
+          "calls_without_usd": 0
+        },
+        "cards": 0,
+        "cards_without_data": 0,
+        "limits": {
+          "session_tokens": null,
+          "session_usd": null,
+          "session_credits": null
+        },
+        "rows": [],
+        "card_counts": []
+      },
+      "problems": []
+    },
+    {
+      "id": "d234aa6c8a8e",
+      "name": "reins-try",
+      "path": "/tmp/reins-try-1",
+      "registered_at": "2026-12-22T07:30:00Z",
+      "source": "install",
+      "temporary": true,
+      "availability": "ok",
+      "status": "waiting_on_gate",
+      "counts": {
+        "sessions": 1,
+        "in_progress": 0,
+        "waiting_on_gate": 1,
+        "failed": 0,
+        "completed": 0,
+        "legacy": 0,
+        "secret_events": 0
+      },
+      "updated_at": "2026-12-22T08:00:00Z",
+      "host": [
+        "claude"
+      ],
+      "tracker": "beads",
+      "packs": [
+        "generic"
+      ],
+      "agents": [],
+      "dispatch": null,
+      "spec_kit": "ok",
+      "constitution": true,
+      "vision": null,
+      "skills": {
+        "shared": [],
+        "agents": [],
+        "custom": []
+      },
+      "gate_decisions": {
+        "count": 0,
+        "replaced": 0,
+        "per_gate": []
+      },
+      "repos": [
+        {
+          "id": ".",
+          "path": ".",
+          "role": null,
+          "packs": [],
+          "depends_on": [],
+          "own_install": null,
+          "git": {
+            "branch": "main",
+            "head": "0000001",
+            "changed_files": 0,
+            "read_at": "2026-12-22T13:59:48Z"
+          },
+          "status": "waiting_on_gate",
+          "current": [
+            {
+              "session": "20261222-try",
+              "key": "review-spec",
+              "state": "waiting on gate"
+            }
+          ],
+          "problems": []
+        }
+      ],
+      "sessions": [
+        {
+          "session": "20261222-try",
+          "status": "waiting_on_gate",
+          "session_status": "in_progress",
+          "workflow_id": "agentic-full",
+          "engine_run_id": "aa00bb11",
+          "engine_status": "paused",
+          "twin_status": "in_progress",
+          "engine_error": null,
+          "lock": "locked",
+          "attest": "none",
+          "legacy": false,
+          "ended": null,
+          "current": [
+            {
+              "kind": "gate",
+              "key": "review-spec",
+              "step_id": "review-spec",
+              "role": "human",
+              "agent": "",
+              "state": "waiting on gate",
+              "repo": "."
+            }
+          ],
+          "steps": [
+            {
+              "key": "specify",
+              "step_id": "specify",
+              "task": null,
+              "role": "requirements",
+              "agent": "ba-analyst",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-22T07:40:00Z",
+              "dispatched_at": "2026-12-22T07:40:00Z",
+              "closed_at": "2026-12-22T07:55:00Z",
+              "duration_s": 900,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": ".",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "ba-analyst",
+                  "dispatched_at": "2026-12-22T07:40:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T07:40:06Z",
+                  "to": "2026-12-22T07:54:40Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-haiku-5-5",
+                      "calls": 18,
+                      "input": 210,
+                      "cache_read": 640200,
+                      "cache_write": 38100,
+                      "output": 6120,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.014246
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "gates": [
+            {
+              "gate": "review-spec",
+              "state": "pending",
+              "verdict": null,
+              "source": null,
+              "at": null,
+              "answer_recorded": null,
+              "answer_at": null
+            }
+          ],
+          "secret_events": [],
+          "report": false,
+          "runs_total": 1,
+          "problems": [],
+          "updated_at": "2026-12-22T08:00:00Z",
+          "repos": [
+            "."
+          ],
+          "copy": null,
+          "review": null,
+          "usage": {
+            "state": "collected",
+            "collected_at": "2026-12-22T07:59:50Z",
+            "cards": 1,
+            "cards_without_data": 0,
+            "total": {
+              "calls": 18,
+              "tokens": 684630,
+              "input": 210,
+              "cache_read": 640200,
+              "cache_write": 38100,
+              "output": 6120,
+              "credits": null,
+              "usd": 0.014246,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "later_attempts": {
+              "calls": 0,
+              "tokens": 0,
+              "input": 0,
+              "cache_read": 0,
+              "cache_write": 0,
+              "output": 0,
+              "credits": null,
+              "usd": null,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "orchestration": [],
+            "earlier_cards": [],
+            "over_limits": [],
+            "problems": []
+          }
+        }
+      ],
+      "copies": [],
+      "usage": {
+        "total": {
+          "calls": 18,
+          "tokens": 684630,
+          "input": 210,
+          "cache_read": 640200,
+          "cache_write": 38100,
+          "output": 6120,
+          "credits": null,
+          "usd": 0.014246,
+          "calls_without_credits": 0,
+          "calls_without_usd": 0
+        },
+        "cards": 1,
+        "cards_without_data": 0,
+        "limits": {
+          "session_tokens": null,
+          "session_usd": null,
+          "session_credits": null
+        },
+        "rows": [
+          {
+            "day": "2026-12-22",
+            "repo": ".",
+            "agent": "ba-analyst",
+            "host": "claude",
+            "model": "claude-haiku-5-5",
+            "later_attempt": false,
+            "calls": 18,
+            "input": 210,
+            "cache_read": 640200,
+            "cache_write": 38100,
+            "output": 6120,
+            "credits": null,
+            "usd": 0.014246,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          }
+        ],
+        "card_counts": [
+          {
+            "day": "2026-12-22",
+            "repo": ".",
+            "agent": "ba-analyst",
+            "cards": 1,
+            "without_data": 0
+          }
+        ]
+      },
+      "problems": []
+    }
+  ],
+  "attention": [
+    {
+      "kind": "refused",
+      "workspace": "afdc1fcba464",
+      "repo": ".",
+      "session": "20261221-vat-report",
+      "key": null,
+      "since": "2026-12-21T17:05:00Z",
+      "answer_recorded": null,
+      "detail": "The run copy does not match the lane: gate review-plan is missing",
+      "id": "3f0c81aa",
+      "asked": "the tool does not go on with this run",
+      "how": "in a terminal: reins runs 20261221-vat-report",
+      "blocks": "the session (agentic-full)",
+      "folder": "/Users/you/work/billing",
+      "later": null
+    },
+    {
+      "kind": "gate",
+      "workspace": "466b826e7c6a",
+      "repo": null,
+      "session": "20261222-checkout-coupons",
+      "key": "review-tasks",
+      "since": "2026-12-22T10:17:02Z",
+      "answer_recorded": null,
+      "detail": null,
+      "id": "9b27d410",
+      "asked": "Review the tasks",
+      "how": "in the chat of the session: approve | reject",
+      "blocks": "the session (agentic-full)",
+      "folder": "/Users/you/work/shop",
+      "later": null
+    },
+    {
+      "kind": "failed",
+      "workspace": "afdc1fcba464",
+      "repo": ".",
+      "session": "20261222-rounding-fix",
+      "key": "implement",
+      "since": "2026-12-22T12:31:00Z",
+      "answer_recorded": null,
+      "detail": "Handoff refused: tests/Invoice/RoundingTests.cs is named as evidence but the file does not exist",
+      "id": "51c6e07d",
+      "asked": "step implement failed",
+      "how": "put the cause right, then in a terminal: reins step next 20261222-rounding-fix --retry implement",
+      "blocks": "step implement and what comes after it",
+      "folder": "/Users/you/work/billing",
+      "later": {
+        "until": "2026-12-23T08:00:00Z",
+        "note": "after the release",
+        "at": "2026-12-22T13:00:00Z"
+      }
+    },
+    {
+      "kind": "usage_limit",
+      "workspace": "afdc1fcba464",
+      "repo": ".",
+      "session": "20261222-rounding-fix",
+      "key": null,
+      "since": "2026-12-22T12:31:04Z",
+      "answer_recorded": null,
+      "detail": "24,735,730 tokens, over usage.limits.session_tokens 20,000,000",
+      "id": "7d12b003",
+      "asked": "a warning: the session is over a usage limit",
+      "how": "nothing to answer",
+      "blocks": "nothing",
+      "folder": "/Users/you/work/billing",
+      "later": null
+    },
+    {
+      "kind": "gate",
+      "workspace": "750751cbf83b",
+      "repo": ".",
+      "session": "20261222-weekly-digest",
+      "key": "review-spec",
+      "since": "2026-12-22T13:22:05Z",
+      "answer_recorded": "approve",
+      "detail": null,
+      "id": "e48a9f36",
+      "asked": "Review the spec",
+      "how": "in the chat of the session: approve | reject",
+      "blocks": "the session (agentic-full)",
+      "folder": "/Users/you/work/notifications.sessions/20261222-weekly-digest",
+      "later": null
+    },
+    {
+      "kind": "usage_limit",
+      "workspace": "466b826e7c6a",
+      "repo": null,
+      "session": "20261222-checkout-coupons",
+      "key": null,
+      "since": "2026-12-22T13:52:08Z",
+      "answer_recorded": null,
+      "detail": "$12.46 at API list price, over usage.limits.session_usd $8.00",
+      "id": "7d12b005",
+      "asked": "a warning: the session is over a usage limit",
+      "how": "nothing to answer",
+      "blocks": "nothing",
+      "folder": "/Users/you/work/shop",
+      "later": null
+    },
+    {
+      "kind": "session",
+      "workspace": "466b826e7c6a",
+      "repo": "shop-api",
+      "session": "20261222-checkout-coupons",
+      "key": "fan__impl__1",
+      "since": "2026-12-22T13:52:30Z",
+      "answer_recorded": null,
+      "detail": null,
+      "id": "c4a1905e",
+      "asked": "the session of card fan__impl__1 asked for a permission; whether it still waits is not known",
+      "how": "answer there: the session \"reins 20261222-checkout-coupons fan__impl__1\" in the list of the desktop app; or in a terminal: claude agents",
+      "blocks": "step fan__impl__1 and what comes after it",
+      "folder": "/Users/you/work/shop",
+      "later": null
+    },
+    {
+      "kind": "key_change",
+      "workspace": "",
+      "repo": null,
+      "session": "",
+      "key": "mac",
+      "since": "2026-12-22T13:55:00Z",
+      "answer_recorded": null,
+      "detail": null,
+      "id": "5c0a61de",
+      "asked": "a warning: the passkey mac (0A1B-2C3D-4E5F-6071) was added (signed with laptop); it can sign your answers",
+      "how": "nothing, if it was you; else remove all keys in a terminal: reins key reset",
+      "blocks": "nothing",
+      "folder": "",
+      "later": null
+    }
+  ],
+  "keys": [
+    {
+      "name": "laptop",
+      "kind": "ssh_key",
+      "added": "2026-11-20T09:00:00Z",
+      "store": "a file with a passphrase",
+      "fingerprint": "SHA256:example"
+    },
+    {
+      "name": "mac",
+      "kind": "passkey",
+      "added": "2026-12-22T13:55:00Z",
+      "store": "Apple Passwords; also on your other devices with the same account",
+      "fingerprint": "0A1B-2C3D-4E5F-6071"
+    }
+  ],
+  "problems": []
+}

@@ -245,7 +245,7 @@ let ``artifact line warning marks the step as warn`` () =
 
 [<Fact>]
 let ``step_skipped, batch_serialized and batch_test_failed are listed as session events`` () =
-    for t in [ "step_skipped"; "batch_serialized"; "batch_test_failed" ] do
+    for t in [ "step_skipped"; "batch_serialized"; "card_not_issued"; "batch_test_failed" ] do
         Assert.True(sessionEventTypes.Contains t, t)
     let events =
         [ ev "step_skipped" [ "key", txt "security"; "if_id", txt "security-check"; "reason", txt "condition false" ]

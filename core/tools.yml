@@ -17,7 +17,7 @@
 #   version       { argv: [...], regex: "<one capture group>" }   (argv list, never a POSIX shell)
 #   version_range optional, e.g. ">=0.15.1"; outside it the status is version_out_of_range
 #   probe         { argv: [...], expect_exit: 0 }  a real trivial call, or { builtin: <name> }
-#                 builtin names: always_ok | gitleaks_scan
+#                 builtin names: always_ok | gitleaks_scan | python_yaml
 #   probe_by_host optional { <host>: { argv, expect_exit } } replacing `probe` per host adapter
 #   languages     optional list of language ids a code-search provider covers (read by `verify` coverage, FR-062)
 #   fix           { <os-id>: "<command or instruction>" }, shown when the tool is not installed
@@ -88,6 +88,26 @@ tools:
       windows-x64: "winget install --id Microsoft.PowerShell"
       linux-x64: "See https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell-on-linux"
       macos-arm64: "brew install powershell"
+
+  # PyYAML for the Python that Spec Kit's scripts take from PATH (python3, then python, then py -3). They read the
+  # `preset.yml` of every installed preset with it, in bash and in PowerShell; without it `setup-plan`, `setup-tasks`
+  # and `create-new-feature` stop. So it is required for the roles whose steps run these scripts (specify; plan and
+  # checklist; tasks) and optional elsewhere: implement, test, review, docs and closeout steps start only
+  # `check-prerequisites`, which reads no template then. Passes while the project has no preset. The builtin probe names
+  # the interpreter it found and the flags it needs; the commands below are shown when there is no Python 3. Verified:
+  # specify 0.16.4, macOS.
+  - id: python-yaml
+    kind: script-runtime
+    need:
+      default: optional
+      rules:
+        - { role: [requirements, design, planning], need: required }
+    platforms: [windows-x64, linux-x64, macos-arm64]
+    probe: { builtin: python_yaml }
+    fix:
+      windows-x64: "winget install --id Python.Python.3.13, then: python -m pip install pyyaml"
+      linux-x64: "Install python3 and its PyYAML package (Debian and Ubuntu: apt install python3-yaml)"
+      macos-arm64: "brew install python, then: python3 -m pip install --user --break-system-packages pyyaml"
 
   # Secret scanner (spec 019). Required in every lane: `step done` of each agent step and the git
   # pre-commit hook run it, and `step next` starts no run without it. Floor 8.20.0: in 8.19.0 every
@@ -216,7 +236,7 @@ tools:
       macos-arm64: "npm install -g @teknologika/mcp-codebase-search"
 
   # Human review surface (spec 017 T036, decided 2026-12-16). Optional: without arv the human gives the review
-  # verdict with `reins review verdict`. The pipeline calls only `arv submit`, `arv wait` and `arv show`; it
+  # verdict with `reins review verdict`. The pipeline calls only `arv submit`, `arv wait`, `arv show` and `arv gate`; it
   # never runs `arv init` and never installs arv's hooks (they gate every commit of the repository). Verified arv
   # 0.1.0 on macOS only; the other platforms are listed unverified, an absent arv is not an error for an optional tool.
   - id: arv

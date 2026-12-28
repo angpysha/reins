@@ -29,16 +29,48 @@ type Finding =
       At: string
       PrevRejected: PrevRejected option }
 
+/// Spec 021 (FR-014): one repository of the workspace in a review round.
+type RepoRange =
+    { /// Id of the listed repo; "" for the workspace itself.
+      Id: string
+      /// Relative to the workspace; "" for the workspace itself.
+      Path: string
+      /// "" when there is no commit.
+      Base: string
+      Head: string
+      /// Which rule gave the base.
+      BaseFrom: string
+      /// False: it is not known where the repo was when the session started, so commits of the session may be missing.
+      StartKnown: bool
+      /// The diff also holds what is not committed: changed and new files.
+      WorkTree: bool
+      /// Commits and files after a head the human gave: the diff has none of them. None: nothing is left out.
+      LeftOut: (int * int) option
+      Files: int
+      /// Their names, relative to the workspace, also of those the diff shows no line of.
+      Changed: string list }
+
+/// `RepoRange.BaseFrom` of a base that was given.
+let givenWithBase = "given with --base"
+
 type Round =
     { ReviewId: string
       Round: int
+      /// With a repo table: those of the workspace itself, "" when it has no git. Every repo is in `Repos`.
       Base: string
       Head: string
+      /// Without a repo table: the base was given with `--base`, for this round or for the one whose start it keeps. With one,
+      /// `BaseFrom` of a repo says it.
+      BaseGiven: bool
+      /// Empty without a repo table.
+      Repos: RepoRange list
       Task: string option
       /// Feature directory name of the session (T016): scope of a rejected point. None when the session has no feature.
       Feature: string option
       MinorCap: int
       Package: string
+      /// The engine run in which `review open` made the marks of the round ("" without one). None: an older `reins`, which made none.
+      Marks: string option
       Findings: Finding list
       /// Reserved for later increments: kept as they are on read and written back.
       Triage: JsonNode option
@@ -142,10 +174,34 @@ let toJson (r: Round) : JsonObject =
     o["round"] <- JsonValue.Create r.Round
     o["base"] <- JsonValue.Create r.Base
     o["head"] <- JsonValue.Create r.Head
+    if r.BaseGiven then o["base_given"] <- JsonValue.Create true
+    if not r.Repos.IsEmpty then
+        let repos = JsonArray()
+        for x in r.Repos do
+            let e = JsonObject()
+            e["id"] <- JsonValue.Create x.Id
+            e["path"] <- JsonValue.Create x.Path
+            e["base"] <- JsonValue.Create x.Base
+            e["head"] <- JsonValue.Create x.Head
+            e["base_from"] <- JsonValue.Create x.BaseFrom
+            e["start_known"] <- JsonValue.Create x.StartKnown
+            e["work_tree"] <- JsonValue.Create x.WorkTree
+            match x.LeftOut with
+            | Some(commits, files) ->
+                let left = JsonObject()
+                left["commits"] <- JsonValue.Create commits
+                left["files"] <- JsonValue.Create files
+                e["left_out"] <- left
+            | None -> ()
+            e["files"] <- JsonValue.Create x.Files
+            e["changed"] <- JsonArray([| for f in x.Changed -> JsonValue.Create f :> JsonNode | null |])
+            repos.Add e
+        o["repos"] <- repos
     o["task"] <- (match r.Task with Some t -> JsonValue.Create t :> JsonNode | None -> null)
     o["feature"] <- (match r.Feature with Some t -> JsonValue.Create t :> JsonNode | None -> null)
     o["minor_cap"] <- JsonValue.Create r.MinorCap
     o["package"] <- JsonValue.Create r.Package
+    r.Marks |> Option.iter (fun run -> o["marks_run"] <- JsonValue.Create run)
     let fs = JsonArray()
     for f in r.Findings do
         fs.Add(findingToJson f)
@@ -172,10 +228,26 @@ let ofJson (o: JsonObject) : Result<Round, string> =
               Round = int' o "round"
               Base = str o "base"
               Head = str o "head"
+              BaseGiven = (match o["base_given"] with :? JsonValue as v -> (match v.TryGetValue<bool>() with | true, b -> b | _ -> false) | _ -> false)
+              Repos =
+                (match o["repos"] with
+                 | :? JsonArray as a ->
+                     [ for n in a do
+                           match n with
+                           | :? JsonObject as x ->
+                               { Id = str x "id"; Path = str x "path"; Base = str x "base"; Head = str x "head"; BaseFrom = str x "base_from"
+                                 StartKnown = (match x["start_known"] with :? JsonValue as v -> (match v.TryGetValue<bool>() with | true, b -> b | _ -> true) | _ -> true)
+                                 WorkTree = (match x["work_tree"] with :? JsonValue as v -> (match v.TryGetValue<bool>() with | true, b -> b | _ -> false) | _ -> false)
+                                 LeftOut = (match x["left_out"] with :? JsonObject as l -> Some(int' l "commits", int' l "files") | _ -> None)
+                                 Files = int' x "files"
+                                 Changed = (match x["changed"] with :? JsonArray as fs -> fs |> Seq.choose (function :? JsonValue as v -> (match v.TryGetValue<string>() with | true, s -> Option.ofObj s | _ -> None) | _ -> None) |> List.ofSeq | _ -> []) }
+                           | _ -> () ]
+                 | _ -> [])
               Task = (match str o "task" with "" -> None | t -> Some t)
               Feature = (match str o "feature" with "" -> None | t -> Some t)
               MinorCap = (let c = int' o "minor_cap" in if c > 0 then c else defaultMinorCap)
               Package = str o "package"
+              Marks = (match o["marks_run"] with null -> None | _ -> Some(str o "marks_run"))
               Findings = findings
               Triage = keep "triage"
               Threads = keep "threads"
@@ -384,6 +456,56 @@ let diffLocations (diff: string) : Map<string, Set<int>> =
                     newLine <- newLine + 1
     map
 
+/// What a patch line `diff --git` names: both sides are the same file, since no package looks for renames. Git writes a name
+/// with a control character, a quote or a backslash in quotes, and without `core.quotepath=false` one with other letters too.
+let private nameIn (header: string) : string =
+    let unquoted (s: string) =
+        if not (s.StartsWith '"' && s.EndsWith '"' && s.Length > 1) then s
+        else
+            let bytes = Collections.Generic.List<byte>()
+            let plain (c: string) = bytes.AddRange(Text.Encoding.UTF8.GetBytes c)
+            let rec go (i: int) =
+                if i < s.Length - 1 then
+                    match s[i] with
+                    | '\\' when i + 3 < s.Length && s[i + 1] >= '0' && s[i + 1] <= '3' ->
+                        bytes.Add(Convert.ToByte(s.Substring(i + 1, 3), 8))
+                        go (i + 4)
+                    | '\\' ->
+                        plain (match s[i + 1] with 'a' -> "\a" | 'b' -> "\b" | 't' -> "\t" | 'n' -> "\n" | 'v' -> "\v" | 'f' -> "\f" | 'r' -> "\r" | c -> string c)
+                        go (i + 2)
+                    | c when Char.IsHighSurrogate c && i + 1 < s.Length ->
+                        plain (s.Substring(i, 2))
+                        go (i + 2)
+                    | c ->
+                        plain (string c)
+                        go (i + 1)
+            go 1
+            Text.Encoding.UTF8.GetString(bytes.ToArray())
+    let both = header.Substring "diff --git ".Length
+    let half = both.Length / 2
+    if both.Length % 2 = 0 || both[half] <> ' ' then ""
+    else
+        let a, b = unquoted (both.Substring(0, half)), unquoted (both.Substring(half + 1))
+        if a.StartsWith("a/", StringComparison.Ordinal) && b.StartsWith("b/", StringComparison.Ordinal) && a.Substring 2 = b.Substring 2 then a.Substring 2
+        elif a = b then a // diff.noprefix
+        else ""
+
+/// The pieces of a patch that begin with `diff --git`. A line of a file begins with a blank, a sign or a backslash there, never so.
+let pieces (patch: string) : string list =
+    let from =
+        [ if patch.StartsWith("diff --git ", StringComparison.Ordinal) then 0
+          let mutable i = patch.IndexOf("\ndiff --git ", StringComparison.Ordinal)
+          while i >= 0 do
+              i + 1
+              i <- patch.IndexOf("\ndiff --git ", i + 1, StringComparison.Ordinal) ]
+    if from.IsEmpty then [] else List.map2 (fun (a: int) (b: int) -> patch.Substring(a, b - a)) from (from.Tail @ [ patch.Length ])
+
+let firstLine (piece: string) : string = match piece.IndexOf '\n' with -1 -> piece | e -> piece.Substring(0, e)
+
+/// The change of each file of a patch. A file that became another kind of thing (a link, say) has two pieces.
+let sectionsOf (patch: string) : Map<string, string> =
+    pieces patch |> List.groupBy (firstLine >> nameIn) |> List.map (fun (path, of') -> path, String.Join("", of')) |> Map.ofList
+
 // ---------------------------------------------------------------------------
 // Findings
 // ---------------------------------------------------------------------------
@@ -469,7 +591,7 @@ let addFinding (project: string) (session: string) (round: int) (now: DateTime) 
 /// The human's verdict of one round, stored as `round-<n>/verdict.json`. Written only by the tool: from arv's verdict
 /// (source `arv`) or by `review verdict approved|changes_requested` (source `cli`). Once per round.
 type VerdictRecord =
-    { Verdict: string // approved | changes_requested
+    { Verdict: string // approved | changes_requested | unread (an answer by file that ends no round)
       Source: string // arv | cli
       ReviewId: string
       Round: int
@@ -479,6 +601,7 @@ type VerdictRecord =
       Head: string
       At: string }
 
+/// What a verdict for a whole round can be.
 let verdictValues = [ "approved"; "changes_requested" ]
 
 let verdictPath (project: string) (session: string) (round: int) : string = Path.Combine(roundDir project session round, "verdict.json")
@@ -495,16 +618,24 @@ let private verdictToJson (v: VerdictRecord) : JsonObject =
     o["at"] <- JsonValue.Create v.At
     o
 
-/// The verdict of a round. None: no file, or a file that is not a valid verdict (it never counts as one).
-let readVerdict (project: string) (session: string) (round: int) : VerdictRecord option =
+/// `unread` is a verdict only of the files that are, and nothing else is one while a file is unread: such a file was made by no
+/// answer, and a reader must not take it for an approval.
+let private isVerdict (o: JsonObject) : bool =
+    let parts, comments = ReviewAnswer.from o
+    let v = str o "verdict"
+    if v = ReviewAnswer.unread || parts |> List.exists (fun p -> p.State = ReviewAnswer.unread) then ReviewAnswer.verdictOf parts comments = v
+    else List.contains v verdictValues
+
+/// What the verdict file of a round says of itself. None: no file, or a file that is not a verdict.
+let private inFile (project: string) (session: string) (round: int) : (VerdictRecord * JsonObject) option =
     let path = verdictPath project session round
     if not (File.Exists path) then
         None
     else
         try
             match JsonNode.Parse(File.ReadAllText path) with
-            | :? JsonObject as o when List.contains (str o "verdict") verdictValues ->
-                Some
+            | :? JsonObject as o when isVerdict o ->
+                Some(
                     { Verdict = str o "verdict"
                       Source = str o "source"
                       ReviewId = str o "review_id"
@@ -512,30 +643,413 @@ let readVerdict (project: string) (session: string) (round: int) : VerdictRecord
                       ArvReview = (match str o "arv_review" with "" -> None | s -> Some s)
                       ArvRound = (match int' o "arv_round" with 0 -> None | n -> Some n)
                       Head = str o "head"
-                      At = str o "at" }
+                      At = str o "at" },
+                    o)
             | _ -> None
         with _ -> None
 
+let private withHeads (heads: (string * string) list) (o: JsonObject) : JsonObject =
+    if not heads.IsEmpty then
+        // A list: gitleaks reads `"shop-api": "<commit>"` as an API key. Older builds wrote it like that.
+        let list = JsonArray()
+        for (path, commit) in heads do
+            let one = JsonObject()
+            one["path"] <- JsonValue.Create path
+            one["head"] <- JsonValue.Create commit
+            list.Add one
+        o["repo_heads"] <- list
+    o
+
+/// Spec 022: the answer to one file of a round, and what the human wrote about one.
+type PartAnswer = ReviewAnswer.PartAnswer
+type Comment = ReviewAnswer.Comment
+
+/// An answer given file by file. The verdict of the round follows from it.
+type Answer =
+    { Parts: PartAnswer list
+      Comments: Comment list
+      /// `chat` | `terminal` | `ssh_key` (signed in a terminal)
+      Origin: string
+      /// `human-attested` | `GateRecords.senderUnknown` | `unattested`
+      Attestation: string
+      /// The engine run the session was in; "" when there is none.
+      EngineRun: string }
+
+let private answerInto (a: Answer) (o: JsonObject) : JsonObject =
+    o["origin"] <- JsonValue.Create a.Origin
+    o["attestation"] <- JsonValue.Create a.Attestation
+    o["engine_run"] <- JsonValue.Create a.EngineRun
+    ReviewAnswer.into a.Parts a.Comments o
+    o
+
+let saysSigned (v: VerdictRecord) : bool = List.contains v.Source [ "ssh_key"; "passkey" ]
+
+/// What the human said about round `r`: the record that holds, out of all that this computer has for it, and what its signature is
+/// worth. The gate, the push, the queue, the hub and the next round go by this one, and the verdict file is a copy that must agree.
+let recordOf (project: string) (session: string) (r: Round) : (GateRecords.Decision * GateRecords.Signature) option =
+    GateRecords.readAll project |> fst |> GateRecords.answersTo session r.ReviewId r.Round |> GateRecords.standing
+
+/// Why the answer to a round does not count.
+type Fault =
+    /// The verdict file is not there, and a decision record holds the answer.
+    | Lost
+    /// There is a verdict file, and it holds no verdict.
+    | NotReadable
+    /// The verdict file and the decision record say two things.
+    | Differs
+    /// It is of another round, or signed with a signature that is not valid.
+    | NotOfThisRound
+
+/// An answer that does not count. `File`: what the verdict file says. `Record`: the record that holds, when there is one.
+type CountsNot = { Fault: Fault; Why: string; File: VerdictRecord option; Record: (GateRecords.Decision * GateRecords.Signature) option }
+
+/// Where a round stands with its answer.
+type State =
+    | NotAnswered
+    | Counts of (VerdictRecord * JsonObject) * GateRecords.Signature
+    | DoesNotCount of CountsNot
+
+/// What the verdict file of round `r` is worth. Any program can write it, so it counts only as far as it says what the record of the
+/// round says (`recordOf`): which round, which engine run, how it was given, the verdict, every file and every comment. Without a
+/// record it counts as an answer nobody signed: a round of an older `reins` has none.
+let private judged (project: string) (r: Round) (record: (GateRecords.Decision * GateRecords.Signature) option) (v: VerdictRecord, o: JsonObject) : State =
+    let not' (fault: Fault) (why: string) = DoesNotCount { Fault = fault; Why = why; File = Some v; Record = record }
+    if v.ReviewId <> r.ReviewId || v.Round <> r.Round then
+        not' NotOfThisRound $"it names round {v.Round} of review '{Proof.visible v.ReviewId}', and this is round {r.Round} of review '{r.ReviewId}'"
+    else
+        let notRead = GateRecords.readAll project |> snd
+        // the names come from the folder, and any program can write there
+        let unread = $"""not readable: {String.Join(", ", notRead |> List.truncate 3 |> List.map Proof.visible)}{(if notRead.Length > 3 then $" and {notRead.Length - 3} more" else "")}"""
+        match record with
+        | None when not (saysSigned v) -> Counts((v, o), GateRecords.Unsigned)
+        | None when notRead.IsEmpty -> not' NotOfThisRound "no decision record holds an answer to this round"
+        | None -> Counts((v, o), GateRecords.NotChecked $"no decision record that can be read holds an answer to this round; {unread}")
+        | Some(d, signature) ->
+            // a comment that looked like a secret is another one in the record
+            let answerIn (o: JsonObject) = let parts, comments = ReviewAnswer.from o in parts, (if d.ReasonRedacted then [] else comments)
+            let here, recorded = answerIn o, answerIn d.Review.Value
+            let text (verdict: string) (parts, comments) = String.Join("\n", ReviewAnswer.lines r.Round verdict parts comments |> List.map Proof.visible)
+            let changed = Proof.changedLines (text d.Answer recorded) (text v.Verdict here)
+            let named (s: string) = if s = "" then "none" else Proof.visible s
+            let differences =
+                [ for what, file, record in
+                      [ "how it was given", v.Source, d.Source
+                        "how it was given", (if o.ContainsKey "origin" then str o "origin" else d.Source), d.Source
+                        "the proof", (if o.ContainsKey "attestation" then str o "attestation" else d.Attestation), d.Attestation
+                        "the engine run", str o "engine_run", d.EngineRun ] do
+                      if file <> record then $"{what}: {named file} in the file, {named record} in the record"
+                  for l in changed do
+                      if l.StartsWith("was: ", StringComparison.Ordinal) then "only in the record: " + l.Substring 5
+                      elif l.StartsWith("now: ", StringComparison.Ordinal) then "only in the file: " + l.Substring 5
+                      else l
+                  // the lines do not tell everything apart: not the order, and not a file that holds what no answer can
+                  if changed.IsEmpty && here <> recorded then "the same lines, put together in another way" ]
+                |> List.distinct
+            match signature with
+            | GateRecords.NotValid why when differences.IsEmpty -> not' NotOfThisRound $"its decision record does not hold: {why}"
+            | _ when differences.IsEmpty -> Counts((v, o), signature)
+            | _ ->
+                // whoever wrote the file chose its length
+                let text = String.Join("; ", differences)
+                not' Differs ((if text.Length > 800 then text.Substring(0, 800) + " and more" else text) + (if notRead.IsEmpty then "" else "; " + unread))
+
+/// Where a round stands: not answered, answered, or answered and that counts for nothing. The one place that decides it, from the
+/// verdict file and the decision records. No verdict file alone does not mean that nobody answered: a write can fail and a file
+/// can get lost, and to take that for "not answered" would bring back what the human said before it.
+let stateOf (project: string) (session: string) (round: int) : State =
+    let path = verdictPath project session round
+    let once () =
+        let not' (record: (GateRecords.Decision * GateRecords.Signature) option) (fault: Fault) (why: string) = DoesNotCount { Fault = fault; Why = why; File = None; Record = record }
+        match inFile project session round, readRound project session round with
+        | None, Error _ when not (File.Exists(roundPath project session round)) -> NotAnswered
+        | file, Error e -> DoesNotCount { Fault = NotOfThisRound; Why = $"the state of round {round} cannot be read: {e}"; File = Option.map fst file; Record = None }
+        | file, Ok r ->
+            let record = recordOf project session r
+            let held (d: GateRecords.Decision, s: GateRecords.Signature) = $"its decision record {Proof.visible d.Id} holds the answer {Proof.visible d.Answer} of {Proof.visible d.At} ({Proof.visible (GateRecords.wayText s d)})"
+            match file, record with
+            | Some file, _ -> judged project r record file
+            | None, _ when File.Exists path -> not' record NotReadable (match record with Some x -> held x | None -> "no decision record says what the answer was")
+            | None, Some x -> not' record Lost (held x)
+            | None, None -> NotAnswered
+    match once () with
+    | DoesNotCount _ as first ->
+        // an answer can be stored right now, and its record comes before the file
+        let being () = Runs.isHeld (Path.Combine(roundDir project session round, "verdict.lock"))
+        let mutable waited = 0
+        while waited < 200 && being () do
+            Threading.Thread.Sleep 10
+            waited <- waited + 1
+        if GateRecords.readAnew project || waited > 0 then once () else first
+    | x -> x
+
+/// The answer to a round, when there is one that does not count.
+let private faulty (project: string) (session: string) (round: int) : CountsNot option = match stateOf project session round with DoesNotCount x -> Some x | _ -> None
+
+/// What the signature under the verdict of a round is worth; `NotValid` whenever an answer does not count, and `Unsigned` also when
+/// there is none.
+let signature (project: string) (session: string) (round: int) : GateRecords.Signature =
+    match stateOf project session round with
+    | NotAnswered -> GateRecords.Unsigned
+    | Counts(_, s) -> s
+    | DoesNotCount x -> GateRecords.NotValid x.Why
+
+/// The verdict file, when the answer counts. One whose signature could not be checked counts.
+let private counted (project: string) (session: string) (round: int) : (VerdictRecord * JsonObject) option =
+    match stateOf project session round with Counts(file, _) -> Some file | _ -> None
+
+/// What the verdict file of a round says, whatever its signature is worth.
+let readVerdictFile (project: string) (session: string) (round: int) : VerdictRecord option = inFile project session round |> Option.map fst
+
+/// The verdict of a round. None: not answered, or the answer does not count. Who has to tell these two apart asks `stateOf`.
+let readVerdict (project: string) (session: string) (round: int) : VerdictRecord option = counted project session round |> Option.map fst
+
+/// The answer by file of a round. None: no verdict that counts, one for the whole round, or a file that does not hold what it should.
+let readAnswer (project: string) (session: string) (round: int) : Answer option =
+    counted project session round
+    |> Option.bind (fun (_, o) ->
+        match ReviewAnswer.from o with
+        | [], _ -> None
+        | parts, comments -> Some { Parts = parts; Comments = comments; Origin = str o "origin"; Attestation = str o "attestation"; EngineRun = str o "engine_run" })
+
+/// When the answer was given that this one goes on from; "" for the first answer of a round.
+let wentOnFrom (project: string) (session: string) (round: int) : string =
+    try match JsonNode.Parse(File.ReadAllText(verdictPath project session round)) with :? JsonObject as o -> str o "after" | _ -> "" with _ -> ""
+
+/// `3 files are unread (4 src/a.cs, 7 src/b.cs, ...)`
+let unreadText (files: PartAnswer list) : string =
+    let names = files |> List.truncate 5 |> List.map (fun p -> $"{p.Number} {HandoffRules.oneLine p.Path}")
+    let more = if files.Length > names.Length then $" and {files.Length - names.Length} more" else ""
+    (if files.Length = 1 then "1 file is" else $"{files.Length} files are") + $""" unread ({String.Join(", ", names)}{more})"""
+
+/// Where a verdict that counts came from, for a reader.
+let sourceShown (project: string) (session: string) (v: VerdictRecord) : string =
+    if (signature project session v.Round).IsNotChecked then "signature_not_checked" else v.Source
+
+/// Makes room for a new answer when the verdict file does not count (`readVerdict`) or is none. It is kept beside, under another name.
+let setAside (project: string) (session: string) (round: int) : unit =
+    if File.Exists(verdictPath project session round) && (counted project session round).IsNone then
+        let beside (i: int) = Path.Combine(roundDir project session round, $"verdict-not-valid-{i}.json")
+        let free = Seq.initInfinite (fun i -> beside (i + 1)) |> Seq.find (File.Exists >> not)
+        PathSafety.SafeFile.Move(verdictPath project session round, free)
+
+/// The key of the run that fixes one repo after a round.
+let fixKey (round: int) (repo: string) : string = $"review-fix-{round}" + (if repo = "" then "" else "__" + repo)
+
+/// A fix of this round was given out, so a new answer to it would give out nothing.
+let fixGivenOut (project: string) (session: string) (round: int) : bool =
+    fst (Runs.listRuns (Runs.sessionDir project session)) |> List.exists (fun r -> r.Key = fixKey round "" || r.Key.StartsWith(fixKey round "" + "__", StringComparison.Ordinal))
+
+/// What is wrong with a verdict of another round or signature, before the reason.
+let private claims (x: CountsNot) : string = if x.File |> Option.exists saysSigned then "says it is signed, and the signature is not valid" else "is not one of this round"
+
+/// Why the answer to a round does not count, in a few words after "a verdict". None: it counts, or there is none.
+let whyNotCounted (project: string) (session: string) (round: int) : string option =
+    faulty project session round
+    |> Option.map (fun x ->
+        match x.Fault with
+        | Lost -> "whose file is not there"
+        | NotReadable -> "whose file cannot be read"
+        | Differs -> "that does not agree with its decision record"
+        | NotOfThisRound -> "that " + claims x)
+
+/// What is wrong with the answer to a round, as a word for the page and `--json` ("" when it counts or there is none), and why.
+let problemOf (project: string) (session: string) (round: int) : string * string =
+    match stateOf project session round with
+    | DoesNotCount x -> (match x.Fault with Lost -> "verdict_lost" | NotReadable -> "verdict_not_readable" | Differs -> "not_as_recorded" | NotOfThisRound -> "signature_not_valid"), x.Why
+    | Counts(_, GateRecords.NotChecked why) -> "signature_not_checked", why
+    | _ -> "", ""
+
+/// The engine run a session is in, from its state.json; "" when there is none.
+let engineRunOf (project: string) (session: string) : string =
+    try
+        match JsonNode.Parse(File.ReadAllText(Path.Combine(Runs.sessionDir project session, "state.json"))) with
+        | :? JsonObject as o -> (match o["workflow"] with :? JsonObject as wf -> str wf "run_id" | _ -> "")
+        | _ -> ""
+    with _ -> ""
+
+/// The command that makes the verdict file again from the record of the answer, when that record proves whose answer it is. None
+/// also when it is refused: the answer counts as it is, is from an earlier run, or a fix of it was given out.
+let fromRecordCommand (project: string) (session: string) (round: int) : string option =
+    match faulty project session round |> Option.bind (fun x -> x.Record) with
+    | Some(d, GateRecords.Valid _) when d.EngineRun = engineRunOf project session && not (fixGivenOut project session round) -> Some $"reins review answer {session} --from-record"
+    | _ -> None
+
+/// The answer that does not count was given in an earlier engine run of the session.
+let private ofEarlierRun (project: string) (session: string) (x: CountsNot) : bool =
+    match x.Record with Some(d, _) -> d.EngineRun <> "" && d.EngineRun <> engineRunOf project session | None -> false
+
+/// The human answers a new round, since this one takes no answer that would do anything: why, or None.
+let newRoundOnly (project: string) (session: string) (round: int) : string option =
+    match faulty project session round with
+    | Some x when ofEarlierRun project session x -> Some "It was given in an earlier run of this session"
+    | Some _ when fixGivenOut project session round -> Some "A fix of it was given out already"
+    | _ -> None
+
+/// What the human is told of an answer that does not count, with `how` to answer it again. None: there is none.
+let notCountedWith (how: string) (project: string) (session: string) (round: int) : string option =
+    faulty project session round
+    |> Option.map (fun x ->
+        let again (the: string) = $"{the} human answers round {round} again{how}; the approvals and remarks of round {round} must be given again"
+        let next =
+            match newRoundOnly project session round, fromRecordCommand project session round with
+            | Some why, _ -> $"{why}, so the human answers a new round: reins review open {session}"
+            | None, Some back -> $"The record of the signed answer is there, and the human puts that answer back in a terminal: {back}. Or " + again "the"
+            | None, None -> again "The"
+        let either = "That can be a write that failed or an edit"
+        match x.Fault with
+        | Lost -> $"the verdict file of round {round} is not there, and {x.Why}. The round is answered, and without the file that answer does not count. {either}. {next}"
+        | NotReadable -> $"the verdict file of round {round} cannot be read, so the answer does not count; {x.Why}. {either}. {next}"
+        | Differs -> $"the verdict file of round {round} and its decision record do not agree, so it does not count: {x.Why}. {either}. {next}"
+        | NotOfThisRound -> $"round {round} has a verdict that {claims x}, so it does not count: {x.Why}. {next}")
+
+let notCounted = notCountedWith ""
+
+/// An answer that was stored right now, read back: why it does not count. None: it does.
+let storedFault (project: string) (session: string) (round: int) : string option =
+    match stateOf project session round with
+    | Counts _ -> None
+    | _ -> notCounted project session round |> Option.orElse (Some $"the verdict file of round {round} is not there")
+
+/// Why an answer that comes by `origin` without a signature is not stored for round `r`: the round has one with a signature, or, for
+/// one from a terminal, one from the chat. Else whoever deletes the verdict file could answer in the place of the human; and the chat
+/// takes no place of a signature, since a record that names the chat proves nothing by itself.
+let provenBefore (origin: string) (project: string) (session: string) (r: Round) : string option =
+    let signature = GateRecords.signatures ()
+    let how (d: GateRecords.Decision) =
+        match signature d with
+        | GateRecords.Valid key -> Some($"signed with {Proof.visible key}", "")
+        | GateRecords.NotChecked _ -> Some("signed", "")
+        | GateRecords.Unsigned when origin <> "chat" && d.Source = "chat" && GateRecords.isAttested d.Attestation -> Some("given in the chat", ", or answer in the chat of the session")
+        | _ -> None
+    match GateRecords.readAll project |> fst |> GateRecords.answersTo session r.ReviewId r.Round |> List.rev |> List.tryPick (fun d -> how d |> Option.map (fun how -> d, how)) with
+    | None -> None
+    | Some(d, (how, orChat)) ->
+        let command = if origin = "chat" then $"in a terminal: reins review answer {session} --round {r.Round} --file FILE --sign" else "the same command with --sign"
+        Some $"round {r.Round} has an answer that was {how} ({Proof.visible d.Answer}, {Proof.visible d.Id}), and one without a proof does not take its place. Sign it ({command}){orChat}; or open a new round, which takes any answer: reins review open {session}"
+
+/// What a command for an answer to round `r` in a terminal needs so that it is not refused: ` --sign`, or nothing.
+let signWord (project: string) (session: string) (r: Round) : string = if (provenBefore "terminal" project session r).IsSome then " --sign" else ""
+
+/// The command for a verdict for the whole round, which the human runs in a terminal.
+let wholeCommand (project: string) (session: string) (r: Round) : string = $"reins review verdict {session} approved|changes_requested{signWord project session r}"
+
+/// The verdict of round `round` was given in an earlier engine run of the session. A verdict of an older build does not say
+/// its run, and then this is false.
+let fromEarlierRun (project: string) (session: string) (round: int) : bool =
+    match stateOf project session round with
+    | Counts((_, o), _) -> (match str o "engine_run" with "" -> false | run -> run <> engineRunOf project session)
+    | DoesNotCount x -> ofEarlierRun project session x
+    | NotAnswered -> false
+
+/// The verdict that ends a round. An answer with files that are unread ends none: the human answers the same round again. Only in
+/// the same run: a new one starts a new review, and takes over no approval of the one before.
+let settled (project: string) (session: string) (round: int) : VerdictRecord option =
+    readVerdict project session round |> Option.filter (fun v -> v.Verdict <> ReviewAnswer.unread || fromEarlierRun project session round)
+
+/// The files that are unread in the answer to a round, when that answer left it open.
+let unreadIn (project: string) (session: string) (round: int) : PartAnswer list =
+    match readAnswer project session round with
+    | Some a when (settled project session round).IsNone -> a.Parts |> List.filter (fun p -> p.State = ReviewAnswer.unread)
+    | _ -> []
+
+/// The rounds before `before` that somebody answered, the newest first, each with its verdict or why that counts for nothing. Who
+/// looks for the last answer stops at such a round: to pass it over would bring back what was said before it.
+let private answersBefore (project: string) (session: string) (before: int) : (int * Result<VerdictRecord, string>) seq =
+    rounds project session
+    |> List.filter (fun n -> n < before)
+    |> List.rev
+    |> Seq.choose (fun n ->
+        match stateOf project session n with
+        | NotAnswered -> None
+        | Counts((v, _), _) -> Some(n, Ok v)
+        | DoesNotCount x ->
+            let what =
+                match x.Fault with
+                | Lost -> "its verdict file is not there, and "
+                | NotReadable -> "its verdict file cannot be read; "
+                | Differs -> "its verdict file and its decision record do not agree: "
+                | NotOfThisRound -> $"it {claims x}: "
+            Some(n, Error(what + x.Why)))
+
+/// The newest verdict before round `before`, when it was given file by file in this engine run. A verdict for a whole round in
+/// between ends what was approved by file before it, and a new engine run starts a new review.
+let answeredBefore (project: string) (session: string) (before: int) : (Round * Answer) option =
+    match Seq.tryHead (answersBefore project session before) with
+    | Some(n, Ok _) ->
+        match readRound project session n, readAnswer project session n with
+        | Ok r, Some a when a.EngineRun = engineRunOf project session -> Some(r, a)
+        | _ -> None
+    | _ -> None
+
+/// What the human is told in round `before` when the newest answer before it counts for nothing.
+let notCountedBefore (project: string) (session: string) (before: int) : string option =
+    match Seq.tryHead (answersBefore project session before) with
+    | Some(n, Error why) -> Some $"the answer to round {n} does not count: {why}. So round {before} takes over nothing that was approved or asked for before it, and nothing is compared with it"
+    | _ -> None
+
+/// The round the human answered last before `before`, by file or as a whole, in this engine run. Error: that answer counts for
+/// nothing, or its round cannot be read. None: there is none.
+let lastAnswer (project: string) (session: string) (before: int) : Result<Round, string> option =
+    match Seq.tryHead (answersBefore project session before) with
+    | None -> None
+    | Some(n, Error why) -> Some(Error $"the answer to round {n} does not count: {why}")
+    | Some(n, Ok _) when fromEarlierRun project session n -> None
+    | Some(n, Ok _) -> Some(readRound project session n)
+
+/// The round whose start the next package keeps: the one answered last, when it was answered file by file.
+let sameStart (project: string) (session: string) : Round option = answeredBefore project session Int32.MaxValue |> Option.map fst
+
+/// The verdict file as it is, to know it again. "" when there is none.
+let verdictFile (project: string) (session: string) (round: int) : string =
+    try Convert.ToHexString(Security.Cryptography.SHA256.HashData(File.ReadAllBytes(verdictPath project session round))) with _ -> ""
+
+let answeredMeanwhile = "the round got another answer meanwhile, and nothing of this one was stored; look at the files again"
+
 /// Store the verdict of a round. Refused when the round has no state, or already has a verdict file (once per round,
-/// FR-008); the file is created exclusively, so two writers cannot both succeed.
-let writeVerdict (project: string) (session: string) (v: VerdictRecord) : Result<unit, string> =
-    if not (List.contains v.Verdict verdictValues) then
+/// FR-008); all of it happens under a lock, and the file is created exclusively, so two writers cannot both succeed. `first`: what
+/// is written before the verdict that makes it count, when nothing else speaks against the answer. `over`: the `verdictFile` of an answer with
+/// unread files, which the new answer goes on from and takes the place of; it is refused when there is another one now.
+/// `heads`: with a repo table, the commit each repo had in the round (path, commit; "" is the workspace itself). Not the one
+/// at the time of the verdict: a commit made in between was not in the package, so the next one must show it.
+let writeAnswerAfter (first: unit -> Result<unit, string>) (over: string) (answer: Answer option) (heads: (string * string) list) (project: string) (session: string) (v: VerdictRecord) : Result<unit, string> =
+    if not (List.contains v.Verdict verdictValues || (v.Verdict = ReviewAnswer.unread && answer.IsSome)) then
         Error $"verdict must be approved or changes_requested, got '{v.Verdict}'"
     elif not (File.Exists(roundPath project session v.Round)) then
         Error $"no review round {v.Round} for session '{session}' (run: reins review open {session})"
     else
         let path = verdictPath project session v.Round
-        if File.Exists path then
-            Error $"round {v.Round} already has a verdict ({path}); a verdict is given once per round. Open a new round with: reins review open {session}"
-        else
-            try
-                use fs = PathSafety.SafeFile.CreateNewForWrite path
-                let bytes = Text.UTF8Encoding(false).GetBytes((verdictToJson v).ToJsonString(PipelineHome.jsonOptions) + "\n")
-                fs.Write(bytes, 0, bytes.Length)
-                Ok()
-            with
-            | :? IOException when File.Exists path -> Error $"round {v.Round} already has a verdict; a verdict is given once per round"
-            | ex -> Error $"verdict file could not be written: {ex.Message}"
+        let bytes (after: string) =
+            let o = withHeads heads (verdictToJson v) |> (match answer with Some a -> answerInto a | None -> id)
+            (match engineRunOf project session with "" -> () | run -> o["engine_run"] <- JsonValue.Create run)
+            if after <> "" then o["after"] <- JsonValue.Create after
+            Text.UTF8Encoding(false).GetBytes(o.ToJsonString(PipelineHome.jsonOptions) + "\n")
+        let folder = roundDir project session v.Round
+        let store () =
+            if over <> "" then
+                match inFile project session v.Round with
+                | Some(old, _) when old.Verdict = ReviewAnswer.unread && verdictFile project session v.Round = over ->
+                    first ()
+                    |> Result.map (fun () ->
+                        // the old answer is there until the new one is there whole
+                        let part = $"{path}.{Guid.NewGuid():N}.tmp"
+                        PathSafety.SafeFile.WriteAllBytes(part, bytes old.At)
+                        PathSafety.SafeFile.Move(part, path, true))
+                | _ -> Error answeredMeanwhile
+            elif File.Exists path then
+                Error $"round {v.Round} already has a verdict ({path}); a verdict is given once per round. Open a new round with: reins review open {session}"
+            else first () |> Result.map (fun () -> PathSafety.SafeFile.WriteNew(path, bytes ""))
+        try Runs.withLockAt (Path.Combine(folder, "verdict.lock")) None folder (fun () -> DateTime.UtcNow) Runs.lockWaitMs store |> Result.bind id
+        with
+        | :? IOException when over = "" && File.Exists path -> Error $"round {v.Round} already has a verdict; a verdict is given once per round"
+        | ex -> Error $"verdict file could not be written: {ex.Message}"
+
+let writeAnswer (over: string) = writeAnswerAfter (fun () -> Ok()) over
+
+let writeVerdictOf (answer: Answer option) = writeAnswer "" answer
+
+let writeVerdictWith (heads: (string * string) list) (project: string) (session: string) (v: VerdictRecord) : Result<unit, string> = writeVerdictOf None heads project session v
+
+let writeVerdict (project: string) (session: string) (v: VerdictRecord) : Result<unit, string> = writeVerdictWith [] project session v
 
 /// The newest round with its verdict (None when the round has none yet).
 let latestVerdict (project: string) (session: string) : (Round * VerdictRecord option) option =
@@ -552,11 +1066,50 @@ let headCommit (project: string) : string option =
         | Some 0, out when out.Trim() <> "" -> Some(out.Trim())
         | _ -> None
 
-/// The verdict a re-review starts from: the head recorded by the last `changes_requested` verdict of the session
-/// (FR-009). None when the newest round with a verdict was approved, or no round has one.
+/// The `changes_requested` verdicts a re-review can start from, the last first (FR-009). [] when the newest round with a
+/// verdict was approved, or its answer counts for nothing, or no round has one.
+let private changesRequested (project: string) (session: string) : VerdictRecord list =
+    answersBefore project session Int32.MaxValue
+    |> Seq.map (snd >> Result.toOption)
+    |> Seq.takeWhile (Option.exists (fun v -> v.Verdict = "changes_requested" && not (fromEarlierRun project session v.Round)))
+    |> Seq.choose id
+    |> List.ofSeq
+
+/// The head of the last such round, not the commit of the verdict: what was committed in between was in no package. A round
+/// without a commit in it showed nothing, so it says nothing about what came before it and is passed over.
 let lastChangesRequestedHead (project: string) (session: string) : string option =
-    rounds project session
-    |> List.rev
-    |> List.tryPick (fun n -> readVerdict project session n)
-    |> Option.filter (fun v -> v.Verdict = "changes_requested" && v.Head <> "")
-    |> Option.map (fun v -> v.Head)
+    changesRequested project session
+    |> List.tryPick (fun v ->
+        match readRound project session v.Round with
+        | Ok r when r.Repos.IsEmpty && r.Head <> "" && r.Base = r.Head -> None
+        | Ok r when r.Head <> "" -> Some r.Head
+        | _ -> None)
+
+/// The same per repo: its id, its path in that round and the commit; id and path "" are the workspace itself. The round says it and
+/// not the verdict, which any program can write. Empty when the round names no repo.
+let lastChangesRequestedHeads (project: string) (session: string) : (string * string * string) list =
+    match List.tryHead (changesRequested project session) |> Option.map (fun v -> readRound project session v.Round) with
+    | Some(Ok r) -> [ for x in r.Repos do if x.Head <> "" then x.Id, x.Path, x.Head ]
+    | _ -> []
+
+/// The round shows code of listed repos, or cannot tell for one of them whether there is any.
+let changesRepos (r: Round) : bool = r.Repos |> List.exists (fun x -> x.Id <> "" && (x.Files > 0 || not x.StartKnown))
+
+/// What a reader must know when the start of the session is not known in a repo; "" when it is.
+let startWarning (x: RepoRange) : string =
+    if x.StartKnown then ""
+    else
+        let give = if x.Id = "" then "--base REV" else $"--base {x.Id}=REV"
+        $"commits made in the session may be missing: it is not known where it was when the session started; if there are any, open the review again with {give}"
+
+/// What a reader must know when the human gave a head and the repo has more than that; "" when nothing is left out.
+let partText (x: RepoRange) : string =
+    match x.LeftOut with
+    | None -> ""
+    | Some(commits, files) -> $"only a part is shown: {commits} commit(s) and {files} file(s) after the given head are left out, so this round cannot be approved"
+
+/// `base .. head` of one repo in a sentence.
+let rangeText (x: RepoRange) : string =
+    let short (commit: string) = if commit = "" then "nothing (no commit)" else commit.Substring(0, min 10 commit.Length)
+    let files = if x.WorkTree then " and its uncommitted and new files" else ""
+    $"{short x.Base} .. {short x.Head}{files}"

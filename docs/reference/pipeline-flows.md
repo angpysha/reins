@@ -18,7 +18,8 @@ Canonical phase table: [pipeline-spec.md](pipeline-spec.md). Day-to-day usage:
 ## 0. Spec-Driven backbone (Spec Kit)
 
 Every lane runs on **[GitHub Spec Kit](https://github.github.com/spec-kit/)**: each phase
-drives the matching `/speckit.*` command and `spec.md` → `plan.md` → `tasks.md` are canonical.
+drives the matching `/speckit.*` command. `spec.md` → `plan.md` are canonical; the task list is `br` with
+tracker `beads` (`tasks.md` is rendered from it), `tasks.md` with any other tracker.
 
 **The lane package is the authority (FR-017, FR-020):** `core/workflows/<workflow>/workflow.yml`
 (steps, roles, gates, loops) plus `lane.yml` (when to use, cost, budgets), installed to
@@ -141,9 +142,9 @@ via `/speckit.*` into `spec.md` / `plan.md`**; `GLOSSARY.md` and ADRs supplement
 
 ### Planning (Phase 6)
 
-The **team-lead** produces (via `/speckit.tasks` → `/speckit.analyze` → `/speckit.taskstoissues`):
+The **team-lead** produces (via `/speckit.tasks` → `/speckit.analyze`):
 
-1. `tasks.md` (canonical, Spec Kit) + tracker issues — **one issue = one developer focus unit** (≤ 1 day).
+1. The task list: `br` issues and the `tasks.md` rendered from them, or `tasks.md` alone without `beads` — **one issue = one developer focus unit** (≤ 1 day).
 2. **Parallel tracks** section — tasks grouped by disjoint file ownership.
 3. Mermaid **task-dependency DAG** (mandatory).
 4. Mermaid **implementation workflow** — which tracks can run concurrently.
@@ -212,7 +213,7 @@ Checkpoints live under `_code_agent/{session}/`. **Spec Kit artifacts** live und
 specs/NNN-slug/                    # Spec Kit — canonical (per feature branch)
   spec.md
   plan.md
-  tasks.md
+  tasks.md                         # rendered from br with tracker beads
 .specify/
   memory/constitution.md           # long-lived principles
 

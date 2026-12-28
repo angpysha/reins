@@ -42,19 +42,20 @@ let ``apply always installs the agent step type and removes every old variant fi
         Assert.False(File.Exists(Path.Combine(d, Apply.agentVariantFile)), d)
 
 [<Fact>]
-let ``hooks are planned for every project with a claude host, never for copilot or cursor alone`` () =
+let ``hooks are planned for every project with a claude or a copilot host, never for cursor alone`` () =
     let calls = ref 0
     let matcher () =
         calls.Value <- calls.Value + 1
         "Edit|Write"
     let specs = Apply.hookSpecsFor [ "cursor"; "claude" ] matcher
-    Assert.Equal(6, specs.Length)
+    Assert.Equal(7, specs.Length)
     Assert.Contains(specs, fun (e, m, c) -> e = "PreToolUse" && m = Some "Bash" && c = "reins hook pre-bash")
     Assert.Contains(specs, fun (e, m, c) -> e = "PreToolUse" && m = Some "Read|Grep|Glob" && c = "reins hook pre-read")
     Assert.Contains(specs, fun (e, m, c) -> e = "PostToolUse" && m = Some "Edit|Write" && c = "reins hook post-tool")
-    Assert.Empty(Apply.hookSpecsFor [ "copilot" ] matcher)
+    Assert.Equal<(string * string option * string) list>(specs, Apply.hookSpecsFor [ "copilot" ] matcher)
     Assert.Empty(Apply.hookSpecsFor [ "cursor" ] matcher)
-    Assert.Equal(1, calls.Value) // tools.yml is read only when hooks are installed
+    Assert.Empty(Apply.hookSpecsFor [] matcher)
+    Assert.Equal(2, calls.Value) // tools.yml is read only when hooks are installed
 
 [<Fact>]
 let ``the manifest template has no dispatch switch and an empty hosts section`` () =
@@ -167,6 +168,7 @@ let private enrichment (host: string) (model: string option) (extra: string list
       Host = host
       ProjectRoot = "/work/shop"
       ExtraArgs = extra
+      Tag = HostAdapters.noTag
       Entry = (roleEntry registry "test").Value
       Tier = "simple"
       Model = model
@@ -244,9 +246,9 @@ let ``each host has its row: status, isolation, command file and model selection
 
 [<Fact>]
 let ``default dispatch argv per headless host carries the fixed prompt and no bypass flag`` () =
-    let prompt = HostAdapters.briefPrompt "_code_agent/s1/runs/test/brief.md"
+    let prompt = HostAdapters.briefPrompt "_code_agent/s1/runs/test/brief.md" HostAdapters.noTag
     Assert.Equal("Read and follow the brief at _code_agent/s1/runs/test/brief.md. Write the handoff exactly where it says.", prompt)
-    let argv h m = HostAdapters.dispatchArgv (HostAdapters.adapterFor h) "_code_agent/s1/runs/test/brief.md" "/work/shop" m []
+    let argv h m = HostAdapters.dispatchArgv (HostAdapters.adapterFor h) "_code_agent/s1/runs/test/brief.md" HostAdapters.noTag "/work/shop" m []
     Assert.Equal<string list>([ "copilot"; "-p"; prompt; "-C"; "/work/shop"; "--model"; "gpt-5" ], argv "copilot" (Some "gpt-5"))
     Assert.Equal<string list>([ "copilot"; "-p"; prompt; "-C"; "/work/shop" ], argv "copilot" None)
     Assert.Equal<string list>([ "gemini"; "-p"; prompt; "-m"; "gemini-2.5-pro" ], argv "gemini" (Some "gemini-2.5-pro"))
@@ -320,12 +322,12 @@ let ``E11 approval flags with a value in the next argument; value-dependent ones
 let ``E11 a reprinted card gets its dispatch from the current manifest`` () =
     let card = enrichCard (obj """{"step_id":"test","key":"test","role":"test"}""") (enrichment "copilot" None [])
     let manifest = Some(obj """{"orchestration":{"hosts":{"copilot":{"extra_args":["--allow-tool","shell(git:*)"]}}}}""")
-    let fresh = refreshDispatch manifest "copilot" "/work/shop" None card
+    let fresh = refreshDispatch manifest "copilot" HostAdapters.noTag "/work/shop" None card
     let argv = (fresh["dispatch"]["argv"]).AsArray() |> Seq.map (fun n -> n.GetValue<string>()) |> Seq.toList
     Assert.Equal<string list>([ "--allow-tool"; "shell(git:*)" ], argv |> List.skip (argv.Length - 2))
     Assert.Equal(card["brief_path"].ToJsonString(), fresh["brief_path"].ToJsonString())
     // nothing changed: the same card
-    Assert.Equal(card.ToJsonString(), (refreshDispatch None "copilot" "/work/shop" None card).ToJsonString())
+    Assert.Equal(card.ToJsonString(), (refreshDispatch None "copilot" HostAdapters.noTag "/work/shop" None card).ToJsonString())
 
 // ---------------------------------------------------------------------------
 // Lane host choice and the refusal (Q4)

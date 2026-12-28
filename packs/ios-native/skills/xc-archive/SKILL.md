@@ -90,6 +90,10 @@ pwsh $Archive -Scheme MyApp -Platform iOS -SigningStyle Manual `
   -ProvisioningProfileUuid $env:APPLE_PROV_PROFILE_UUID
 ```
 
+In a workspace that lists several repos the script needs the one to work on: `-Folder <folder of the repo>` (or the
+variable `REINS_REPO_FOLDER`); it does not guess. The output is then in `build/<folder of the repo>/`
+of the folder the script is started in.
+
 Output: `build/{Scheme}.xcarchive` (override with `-OutputDir` / `-ArchivePath`).
 
 ---

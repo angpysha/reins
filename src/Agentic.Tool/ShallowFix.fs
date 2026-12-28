@@ -104,6 +104,7 @@ let private regexOk (pattern: string) =
 /// Signals of one YAML file, and a problem line per entry that could not be used (the entry is skipped, never guessed).
 let loadFile (path: string) : Signal list * string list =
     if not (File.Exists path) then [], []
+    elif PathSafety.isSpecialFile path then [], [ $"{Path.GetFileName path} is no regular file" ]
     else
         let name = Path.GetFileName path
         match Lanes.loadYamlRoot path with

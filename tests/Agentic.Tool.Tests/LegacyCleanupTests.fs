@@ -323,7 +323,7 @@ let ``E3 a copy equal to the previous pipeline.home's source is tool-made, so it
         let lanes : Lanes.Lane list =
             [ for id in [ "micro"; "short"; "fast"; "full"; "spike" ] ->
                   { Lane = id; Workflow = "pipeline-" + id; Layer = Lanes.Core; SourceDir = ""; Path = ""; When = ""; CostRank = 0
-                    RisksIfWrong = ""; DeliversCode = true; Order = 0; StepRoles = []; Budgets = None; FeatureOwner = false } ]
+                    RisksIfWrong = ""; DeliversCode = true; Order = 0; StepRoles = []; Budgets = None; FeatureOwner = false; ReviewRounds = None } ]
         Assert.Empty(Verify.literalListHits proj lanes))
 
 [<Fact>]
@@ -675,6 +675,25 @@ let ``E13 the on-disk spelling of a path is used on a case-insensitive file syst
             Assert.Equal(Path.GetFullPath upper, real)
         // a path that does not exist keeps its tail
         Assert.EndsWith(Path.Combine("src", "new", "B.txt"), PathSafety.onDiskCase (Path.Combine(root, "src", "new", "B.txt"))))
+
+[<Fact>]
+let ``E13 only a file system that gives the stored name is asked for it, folder by folder`` () =
+    withTemp (fun root ->
+        let root = PathSafety.onDiskCase root
+        write (Path.Combine(root, "mnt", "src", "a.txt")) "a"
+        // the volume at mnt answers with the spelling it was asked with, as ExFAT and FAT do; what is above it does not
+        let onVolume (p: string) = p.StartsWith(Path.Combine(root, "mnt"), StringComparison.OrdinalIgnoreCase)
+        let stored (p: string) = if onVolume p then Path.GetFileName p |> Option.ofObj else PathSafety.storedName p
+        let asked = Path.Combine(root, "mnt", "SRC", "A.txt")
+        if File.Exists asked then
+            let spelled (gives: string -> bool) = PathSafety.onDiskCaseWith gives stored asked
+            Assert.Equal(asked, spelled (fun _ -> true)) // the fault this is about
+            Assert.Equal(Path.Combine(root, "mnt", "src", "a.txt"), spelled (fun p -> not (onVolume p) && PathSafety.givesStoredNames p))
+        Assert.False(PathSafety.givesStoredNames (Path.Combine(root, "not-there")))
+        if OperatingSystem.IsMacOS() then
+            Assert.False(PathSafety.givesStoredNames "/dev") // devfs: neither of the two
+            Assert.Equal(List.contains (DriveInfo(root).DriveFormat) [ "apfs"; "hfs" ], PathSafety.givesStoredNames root)
+        else Assert.False(PathSafety.givesStoredNames root))
 
 [<Fact>]
 let ``core/enforcement.yml names only checks verify implements`` () =
