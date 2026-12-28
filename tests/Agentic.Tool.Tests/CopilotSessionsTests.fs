@@ -400,7 +400,11 @@ let ``an edit on Copilot that a link leads out of the workspace, or into what no
         // a listed repo may be a link itself
         Directory.Move(at ws "apps/web", at top "web")
         link "apps/web" (at top "web")
-        Assert.Equal("", edit "apps/web/src/a.txt"))
+        Assert.Equal("", edit "apps/web/src/a.txt")
+        // by the path in its real folder too, and a link inside it leads out all the same
+        link "apps/web/src/out" (at top "outside")
+        Assert.Equal("", edit (at top "web/src/a.txt"))
+        for p in [ "apps/web/src/out/a.txt"; at top "web/src/out/a.txt"; at (PathSafety.realPath top) "web/src/out/a.txt" ] do Assert.Contains("a link on its way leads", edit p))
 
 [<Fact>]
 let ``verify names a rule whose folder is a link or holds one`` () =

@@ -179,7 +179,7 @@ let whole (project: string) (session: string) (round: int) (number: int) (change
             let no (why: string) = Error(409, $"{name} {why}")
             let above = ReviewShown.above project r
             let isHere = part.Path.StartsWith(above, StringComparison.Ordinal)
-            match ReviewStore.sectionsOf (Encoding.UTF8.GetString diff) |> Map.tryFind part.Path, (if isHere then PathSafety.plainPlace project (part.Path.Substring above.Length) else None) with
+            match ReviewStore.sectionsOf (Encoding.UTF8.GetString diff) |> Map.tryFind part.Path, (if isHere then Repos.plainPlace project (part.Path.Substring above.Length) else None) with
             | None, _ -> no "is not in the diff of the round"
             | Some _, _ when not isHere -> no "lies outside this workspace"
             | Some _, None -> no "is a link, or lies behind one or outside this workspace"

@@ -218,11 +218,13 @@ let private commitGiven (project: string) (places: Place list) (cwd: string) (re
 
 /// What is changed and not committed; when that is nothing, the last commit.
 let private byItself (project: string) (places: Place list) (cwd: string) : Result<Asked, string> =
+    let listed = Repos.listed project
     let changed (p: Place) =
         // a repository without a commit yet
         let head = if (git p [ "rev-parse"; "--verify"; "--quiet"; "HEAD" ]).IsOk then "HEAD" else RepoDiff.emptyTree p.Folder |> Option.defaultValue "HEAD"
         match git p [ "diff"; head; "--name-only"; "--no-renames"; "--relative"; "-z" ], git p [ "ls-files"; "--others"; "--exclude-standard"; "-z" ] with
-        | Ok a, Ok b -> Ok(names a @ names b |> List.map (inPlace p))
+        // to the repository of the workspace a listed repo is one new entry, or a link
+        | Ok a, Ok b -> Ok(names a @ names b |> List.map (inPlace p) |> List.filter (fun f -> p.Path <> "" || (Repos.repoOf project listed f).IsNone))
         | Error e, _ | _, Error e -> Error $"git could not say what is changed in {nameOf p}: {HandoffRules.oneLine e}"
     let changes = places |> List.map changed
     match changes |> List.tryPick (function Error e -> Some e | Ok _ -> None), changes |> List.collect (Result.defaultValue []) |> List.distinct with
@@ -243,6 +245,8 @@ let private byPath (project: string) (cwd: string) (approved: Set<string>) (path
         [ project, full; PathSafety.realPath project, (try PathSafety.realPath full with _ -> full) ]
         |> List.map (fun (root, full) -> Path.GetRelativePath(root, full).Replace('\\', '/'))
         |> List.tryFind (fun rel -> rel <> ".." && not (rel.StartsWith "../") && not (Path.IsPathRooted rel))
+        // named by its real path in a linked repo
+        |> Option.orElseWith (fun () -> try Repos.throughLink (Repos.linked project) (PathSafety.realPath full) with _ -> None)
     let resolve (path: string) =
         let from (folder: string) = let full = Path.GetFullPath(Path.Combine(folder, path)) in inside full |> Option.map (fun rel -> rel, full)
         let both = List.choose from [ cwd; project ]

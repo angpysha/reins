@@ -1,6 +1,6 @@
 # Feature Specification: Workspace Routing
 
-**Status**: Implementing (steps 1 to 5 built, not yet used in a real workspace) | **Created**: 2026-12-22 | **Depends on**: [014](../014-dynamic-agent-dispatch/spec.md) (cards, `step done`), [017](../017-local-review/spec.md) (review package), [019](../019-secret-leak-protection/spec.md) (secret scan) | **Used by**: [020](../020-project-dashboard/spec.md)
+**Status**: Implementing (steps 1 to 5 and linked repos (D6) built, not yet used in a real workspace) | **Created**: 2026-12-22 | **Depends on**: [014](../014-dynamic-agent-dispatch/spec.md) (cards, `step done`), [017](../017-local-review/spec.md) (review package), [019](../019-secret-leak-protection/spec.md) (secret scan) | **Used by**: [020](../020-project-dashboard/spec.md)
 
 ## Problem
 
@@ -19,6 +19,7 @@ In both cases an edit by the orchestrator in a nested repository is not blocked,
 
 - **Workspace**: the folder with `pipeline.manifest.json`. It holds the only `reins` install, the specs, the sessions and the memory.
 - **Repo**: a git repository listed in the workspace. It holds code and no `reins` files.
+- **Linked repo**: a listed repo whose path is a link (a symbolic link, a Windows junction) to a repository outside the workspace (D6). Its files are named by their path in the workspace (`api/src/x`).
 - A workspace with no listed repos is what exists today: one repo, the root itself. What changes for it is in SC-005.
 
 ## Flow
@@ -37,10 +38,10 @@ flowchart LR
 
 ### Repo table
 
-- **FR-001**: The manifest key `workspace.repos[]` lists the repos: `id` (short, unique), `path` (relative, inside the workspace, not inside another listed repo), `role` (one line for the agents), and optional `packs`, `build`, `test`, `format`, `depends_on` (ids) and `target_branch`. A value not given falls back to the workspace's.
-- **FR-002**: `reins repos detect` finds git repositories below the root and prints a proposed table. Linked worktrees, submodules of a listed repo and ignored tool folders are named as skipped, with the reason. `reins repos add|remove` writes the table; `reins repos list [--json]` prints it with each repo's branch and state. `/pipeline-setup` shows the proposal and the human decides.
+- **FR-001**: The manifest key `workspace.repos[]` lists the repos: `id` (short, unique), `path` (relative, inside the workspace, not inside another listed repo; a folder, or a link to a repository outside the workspace), `role` (one line for the agents), and optional `packs`, `build`, `test`, `format`, `depends_on` (ids) and `target_branch`. A value not given falls back to the workspace's.
+- **FR-002**: `reins repos detect` finds git repositories below the root and prints a proposed table. Linked worktrees, submodules of a listed repo and ignored tool folders are named as skipped, with the reason. A link to a repository outside the workspace is proposed, with the folder it leads to; any other link is skipped. `reins repos add|remove` writes the table; `reins repos list [--json]` prints it with each repo's branch and state, and where a link leads. `/pipeline-setup` shows the proposal and the human decides.
 - **FR-003**: `reins` writes no file into a repo: no manifest, no `.agents/`, no host folders. Only an agent's work on a card changes a repo.
-- **FR-004**: `verify` fails on a listed path that is missing, is not a git repository, leaves the workspace or is a link, and warns on a git repository below the root that is not listed. A manifest that is there and cannot be read is a problem of the table that stops every step: a repo may be listed in it.
+- **FR-004**: `verify` fails on a listed path that is missing, is not a git repository, leaves the workspace or is a link that may not be listed (D6), and warns on a git repository below the root that is not listed. A manifest that is there and cannot be read is a problem of the table that stops every step: a repo may be listed in it.
 
 ### Routing
 
@@ -94,6 +95,11 @@ Not seen:
 - The hooks and config of a root whose `.git` is a file, but for a linked worktree of an ordinary repository (a session copy), where they are read.
 - In a session copy: that `git worktree remove --force` or `rm` takes the folder away. `reins worktree list` and the dashboard then say that it is gone.
 - By the Bash guard: a command or path put together from shell variables or a substitution (`X=remove; reins worktree $X s1`), or run by a script file.
+- In a linked repo: who changed it. What the older setup, or anybody else, changes in the shared folder while a card is out counts as the change of the card. For work beside another setup use a session copy (`reins worktree add <session>`): it has a worktree of its own there.
+- A link of a listed repo that was changed while no card was out: the next card records the folder it leads to then, and nothing says that it is another one.
+- In a linked repo: commits by hand. `reins repos add --hook` is refused there, since the hook would also run for the older setup.
+- The hooks, for a chat that was opened in the real folder of a linked repo, or a shell of a host other than Claude Code that names that folder as its place: the workspace is not above it, so no install is found, or the one of the older setup. On Claude Code a chat that was opened in the workspace is covered wherever its shell stands. A command of `reins` or a gate script started in a linked repo does not find the workspace either, also after `cd api`: a program is told the real folder. Start it in the workspace, or give `--target`.
+- The code of a linked repo in a semantic index: it is one index for the whole workspace, and a provider may not follow the link (not tried). The code map has an index per repo and is not affected.
 - With git before 2.31 the user's git settings can still change what the scan of commits sees (version from memory, not tested).
 
 ## Success criteria
@@ -116,6 +122,8 @@ Not seen:
   - Refused now by `review open` (step 4): a `pipeline.manifest.json` that is there but is no JSON object. The tool cannot know then whether there are repos, and it built a package without them. No manifest at all stays as it was.
   - Refused now by the evidence check (step 4): a symbol with nothing after its last dot, such as `Core.`. The check looks for the last part of a name, and an empty one matched every file. A small difference, on purpose.
 
+  - Nothing changes there with D6: a link counts only when it is listed. For a workspace with a table, refused as before are all links but the listed one that D6 allows.
+
 ## Order of work
 
 1. Repo table, `reins repos`, verify (FR-001 to FR-004, FR-018). The dashboard (020) needs only this.
@@ -128,7 +136,7 @@ Not seen:
 
 - A session that runs over several workspaces.
 - Commits or pull requests in the repos, and branches other than the one of a session copy (FR-023).
-- Moving an existing workspace off its symlinks and scripts.
+- Moving an existing workspace off its symlinks and scripts. A symlink to a repository can be listed as it is (D6), so that move can wait.
 
 ## Decisions (owner, 2026-12-22)
 
@@ -137,6 +145,13 @@ Not seen:
 - **D3** The versioned copy of specs and manifest lives in the root's own git repository. The root may also have no git (FR-017).
 - **D4** In version 1 a card works in the repo's main folder, not in a linked worktree. Replaced by D5.
 - **D5** (owner, 2026-12-24) Every session that runs next to another one works in worktrees of its own.
+- **D6** (owner, 2026-12-28) A listed repo may be a link to a repository outside the workspace: for a transition, or to use `reins` for a while beside an older setup whose repos stay where they are.
+  - Only the listed path itself may be the link. It has to lead to the main folder of a repository outside the workspace. Refused, each with its reason: a link on the way to the path; a link to a place in the workspace, to a folder that holds the workspace, to a linked worktree, a submodule or no repository; one that leads nowhere or in a circle; two links to one folder, or to a folder inside another listed repo.
+  - Listing it is the consent, so there is no new key in the manifest. `reins` writes nothing into it (FR-003).
+  - A path counts as inside the workspace when it lies in its real folder, or when it is reached through a linked repo and lies in the real folder of that repo. A link inside a linked repo that leaves it is refused as before, also one back into the workspace.
+  - An edit, a read or a message that names a file by the real path is judged like one through the link.
+  - The baseline of a card records the real folder. `step done` refuses when the link leads to another folder then, when a link became a folder or a folder a link, and when the linked repo was taken out of the table meanwhile. A baseline of an older build has no such field: a link is refused then, a folder is judged as before.
+  - A session copy gets a real worktree of the repository at the same path, never the link. A link that is committed in the workspace would come along, so `worktree add` refuses it before it makes anything: `git rm --cached <path>`, then ignore it. The line in `.gitignore` is `/api`, not `/api/`: with the slash at the end git means folders only, and a link is none.
 
 ## Decisions made while building step 3 (2026-12-23)
 

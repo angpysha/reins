@@ -926,19 +926,26 @@ let timeBoxMs = 4000
 
 let private tryObj = Settings.tryParseObject
 
-/// The project of a hook call: walk up from `cwd` (else $CLAUDE_PROJECT_DIR, else the process cwd) to the
-/// directory that holds pipeline.manifest.json.
-let findProject (cwd: string option) : string option =
-    let start =
-        cwd
-        |> Option.orElse (Environment.GetEnvironmentVariable("CLAUDE_PROJECT_DIR") |> Option.ofObj |> Option.filter (fun s -> s <> ""))
-        |> Option.defaultValue (Directory.GetCurrentDirectory())
+/// The project of a hook call: walk up from `cwd` (else `opened`, the folder the chat was opened in, else the process cwd) to
+/// the directory that holds pipeline.manifest.json. A shell that stands in a linked repo can name its real folder, which has
+/// no workspace above it, or the one of another setup: then the project of `opened` counts, when it lists that repo.
+let findProjectFrom (opened: string option) (cwd: string option) : string option =
     let rec up (d: DirectoryInfo | null) =
         match d with
         | null -> None
         | d when File.Exists(Path.Combine(d.FullName, "pipeline.manifest.json")) -> Some d.FullName
         | d -> up d.Parent
-    try up (DirectoryInfo(start)) with _ -> None
+    let above (dir: string) = try up (DirectoryInfo(dir)) with _ -> None
+    let found = above (cwd |> Option.orElse opened |> Option.defaultValue (Directory.GetCurrentDirectory()))
+    match cwd, opened |> Option.bind above with
+    | Some here, Some project when found <> Some project ->
+        let real = try PathSafety.onDiskCase (PathSafety.realPath here) with _ -> here
+        if (Repos.throughLink (Repos.linked project) real).IsSome then Some project else found
+    | _ -> found
+
+/// `findProjectFrom` with $CLAUDE_PROJECT_DIR.
+let findProject (cwd: string option) : string option =
+    findProjectFrom (Environment.GetEnvironmentVariable("CLAUDE_PROJECT_DIR") |> Option.ofObj |> Option.filter (fun s -> s <> "")) cwd
 
 let openSessions (project: string) : string list = Workspace.openSessions project
 
@@ -984,8 +991,12 @@ let private relPath (project: string) (file: string) : string option =
         // Symlinked spellings (/tmp vs /private/tmp) of the same file compare equal; E13: so do case spellings on a
         // case-insensitive file system (the on-disk spelling is what `git ls-files` knows).
         let canon (p: string) = PathSafety.onDiskCase (Workspace.canonicalPath p)
-        let rel = Path.GetRelativePath(canon project, canon full)
-        if rel = "." || rel.StartsWith("..") || Path.IsPathRooted(rel) then None else Some(rel.Replace('\\', '/'))
+        let real = canon full
+        let rel = Path.GetRelativePath(canon project, real)
+        if rel = "." then None
+        // a file of a linked repo has its path in the workspace, however the call names it
+        elif rel.StartsWith("..") || Path.IsPathRooted(rel) then Repos.throughLink (Repos.linked project) real
+        else Some(rel.Replace('\\', '/'))
     with _ -> None
 
 /// Spec 021 FR-013: decided in the listed repo that holds the file, else in the workspace's own repository. A listed repo
@@ -1185,6 +1196,10 @@ let private leadsOut (project: string) (file: string) : bool =
     try
         let file, given, home = Path.GetFullPath file, Path.GetFullPath project, PathSafety.realPath project
         let named = if PathSafety.isUnder given file then Path.GetFullPath(Path.Combine(home, Path.GetRelativePath(given, file))) else file
+        // the real folder of a linked repo is its place in the workspace
+        let named =
+            if PathSafety.isUnder home named then named
+            else match Repos.throughLinkAsNamed (Repos.linked project) named with Some rel -> Path.GetFullPath(Path.Combine(home, rel)) | None -> named
         if not (PathSafety.isUnder home named) then false
         else
             let folders = home :: [ for r in (Repos.read project).Repos -> Path.GetFullPath(Repos.folderOf home r) ] |> List.map (fun f -> f, PathSafety.realPath f)

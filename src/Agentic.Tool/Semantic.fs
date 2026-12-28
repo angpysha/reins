@@ -399,7 +399,7 @@ let private headOf (project: string) : string option =
 /// Said with every use of the index in a workspace with a repo table.
 let private reposNote (project: string) : string option =
     if (Repos.listed project).IsEmpty then None
-    else Some "one index for the whole workspace: when a .gitignore of the workspace names a repo, the provider may have left that repo out"
+    else Some "one index for the whole workspace: when a .gitignore of the workspace names a repo, or the repo is a link, the provider may have left that repo out"
 
 let build (project: string) (cfg: Config) (p: Provider) : Result<Stamp, string> =
     try

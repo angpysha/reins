@@ -865,6 +865,12 @@ rules:
     enforcement: partial
     gap: "which repo the work is in is the agent's own finding: nothing records it and nothing refuses changes in several repos; commands are left out when the list does not fit the brief budget, and the brief says so"
     enforced_by: ["reins step next (the brief)"]
+  - id: linked-repo-is-checked
+    rule: "A listed repo that is a link to a repository outside the workspace is checked like a folder: its files are scanned, judged against the declared set and reviewed, and a link that leads elsewhere at step done is refused"
+    source: "spec 021 D6"
+    enforcement: partial
+    gap: "what another setup changes in the shared folder while a card is out counts as the change of the card; a chat opened in the real folder of the repo has no hooks of the workspace; no pre-commit hook is installed there"
+    enforced_by: ["reins repos add, verify:repos (which link may be listed)", "reins step done (the real folder in the baseline; repo_not_checked reason)", "the pre-edit hook (a real path is mapped to the workspace)", "tests LinkedReposTests, ReposTests"]
   - id: gates-per-repo
     rule: "The dev and test gate run the command of every listed repo in its folder and the command of the workspace, or one repo with -Repo; one failure fails the gate, and the dev gate scans each repo it covers for secrets"
     source: "spec 021 FR-009"

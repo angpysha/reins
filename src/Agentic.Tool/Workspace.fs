@@ -394,6 +394,13 @@ let facts (project: string) (card: Card) : Facts =
         match manifestText project [ "tracker"; "type" ] with
         | Some "beads" -> Some(manifestText project [ "tracker"; "prefix" ] |> Option.filter (fun s -> s <> "") |> Option.defaultValue "bd")
         | _ -> None
+    // a path in a linked repo is one of this workspace, also by the real folder
+    let linked = lazy (Repos.linked project)
+    let canon (path: string) =
+        let real = canonicalPath path
+        match Repos.throughLink linked.Value real with
+        | Some rel -> Path.Combine(card.Root, rel)
+        | None -> real
     { Root = card.Root
       RepoName = card.Name
       RepoSlug = card.Remote
@@ -402,7 +409,7 @@ let facts (project: string) (card: Card) : Facts =
       TrackerHas = trackerHas project
       SessionExists = fun id -> Directory.Exists(Path.Combine(project, "_code_agent", id))
       RepoRootOf = repoRootOf
-      Canon = canonicalPath
+      Canon = canon
       Home = Some(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)) |> Option.filter (fun s -> s <> "")
       CaseInsensitive = caseInsensitiveFs ()
       Confirmed = confirmedTokens project }

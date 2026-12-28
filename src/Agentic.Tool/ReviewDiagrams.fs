@@ -325,6 +325,7 @@ type private Disk(project: string, cfg: Secrets.Config) =
     let names = Dictionary<string, Set<string> option>()
     let texts = Dictionary<string, Result<string[], string>>()
     let rounds = Dictionary<int, Lazy<Set<string>>>()
+    let plainPlace = Repos.plainPlace project
     let once (known: Dictionary<'k, 'v>) (key: 'k) (make: unit -> 'v) : 'v =
         match known.TryGetValue key with
         | true, v -> v
@@ -340,7 +341,7 @@ type private Disk(project: string, cfg: Secrets.Config) =
     member _.IsFull = full
     /// Whether a file is what it was. None: that cannot be told.
     member _.IsStill(path: string, hash: string) : bool option =
-        match PathSafety.plainPlace project path with
+        match plainPlace path with
         | None -> None
         | Some _ when hash = "" -> None
         | Some f when hash = gone -> Some(not (Path.Exists f))
@@ -364,7 +365,7 @@ type private Disk(project: string, cfg: Secrets.Config) =
                 | Some text -> Ok(text.TrimEnd('\n').Split '\n'))
     /// By its name alone: an agent may read such a file that git tracks and that holds nothing known, but nobody asked to see it here.
     member _.IsForSecrets(path: string) : bool = (Secrets.protectedFileOf cfg path).IsSome
-    member _.Place(path: string) : string option = PathSafety.plainPlace project path
+    member _.Place(path: string) : string option = plainPlace path
     member _.HasSomething(path: string) : bool = Path.Exists(Path.Combine(project, path))
     /// The files a round shows, as paths of the workspace.
     member _.FilesOf(session: string, round: int) : Lazy<Set<string>> =

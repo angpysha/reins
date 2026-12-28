@@ -6,7 +6,8 @@ module Agentic.Tool.RepoChecks
 // functions, by Steps.fs.
 //
 // - The baseline of a card gets an object `repos` (empty when there is none):
-//   repo path -> { listed, id, head | unborn, status, dirty, loose, shallow }.
+//   repo path -> { listed, id, real, head | unborn, status, dirty, loose, shallow }. `real` is there for a linked repo only:
+//   the folder its link led to. `step done` refuses when it leads to another one, or is no link any more.
 // - A linked worktree of the repository around it or of a listed repo is no nested repository: another session works
 //   there. Nor are the volatile folders of the hosts (`HandoffRules.volatileEntries`) a part of any repository.
 // - Paths are relative to the workspace, whatever repository holds them.
@@ -297,11 +298,13 @@ let recordMore (o: JsonObject) (now: GitNow) : unit =
     o["loose"] <- array now.Loose
     o["shallow"] <- array now.Shallow
 
-/// `id`: of a listed repo. It finds the entry again when the repo gets another path in the table.
-let private entryOf (folder: string) (id: string option) (now: GitNow) : JsonObject =
+/// `id`: of a listed repo. It finds the entry again when the repo gets another path in the table. `real`: where the link of a
+/// linked repo led when it was read.
+let private entryOf (folder: string) (id: string option) (real: string option) (now: GitNow) : JsonObject =
     let o = JsonObject()
     o["listed"] <- JsonValue.Create id.IsSome
     id |> Option.iter (fun i -> o["id"] <- JsonValue.Create i)
+    real |> Option.iter (fun r -> o["real"] <- JsonValue.Create r)
     match now.Head with
     | Some h -> o["head"] <- JsonValue.Create h
     | None -> o["unborn"] <- JsonValue.Create true
@@ -357,9 +360,11 @@ let baseline (project: string) (root: GitNow option) : Result<JsonObject, string
                     items
                     |> inParallel (fun (path, id) ->
                         let folder = folderOf project path
+                        // before the state is read: a link changed in between is then found at step done
+                        let real = Repos.linkedFolder project path
                         match Secrets.cannotScanRepo project path with
                         | Some why -> path, Error why
-                        | None -> path, readNow project folder |> Result.map (fun now -> entryOf folder id now, nested folder now))
+                        | None -> path, readNow project folder |> Result.map (fun now -> entryOf folder id real now, nested folder now))
                 for (path, r) in read do
                     match r with
                     | Ok(entry, _) -> entries[path] <- entry
@@ -572,6 +577,19 @@ let inside (project: string) (skip: string -> bool) (judged: string -> bool) (pa
             | problems -> Error(String.Join("; ", problems))
     level 1 [] (below path now)
 
+/// Why the folder at the place of a repo is not the one the card was dispatched on: a link that is new, gone or leads to
+/// another folder now. A baseline of an older build holds no link, and in it none could be listed. A linked repo that was
+/// taken out of the table has no consent any more, and its files could not be scanned.
+let private movedFault (project: string) (item: Item) (entry: JsonObject) : string option =
+    let same (a: string) (b: string) = PathSafety.isUnder a b && PathSafety.isUnder b a
+    match str entry "real", Repos.linkedFolder project item.ItemPath with
+    | None, None -> None
+    | None, Some now -> Some $"it is a link to {now} now, and it was none when the card was dispatched"
+    | Some was, None -> Some $"it was a link to {was} when the card was dispatched, and it is no link to a folder now"
+    | Some was, Some now when not (same was now) -> Some $"its link led to {was} when the card was dispatched, and it leads to {now} now"
+    | Some was, Some _ when not item.ItemListed -> Some $"it is a link to {was} and was taken out of the table after the card was dispatched"
+    | Some _, Some _ -> None
+
 let private readItem (table: bool) (project: string) (owners: string list) (item: Item) : Result<Read, string> =
     let folder = folderOf project item.ItemPath
     let recordedHead, before, dirty =
@@ -586,7 +604,8 @@ let private readItem (table: bool) (project: string) (owners: string list) (item
         match item.ItemBase with
         | Unknown why -> Some why
         | Recorded o when recordedHead.IsNone && isNull o["unborn"] -> Some "the baseline recorded for it at dispatch cannot be used"
-        // A listed folder swapped for a link would show the files of another place.
+        // A folder swapped for a link, or a link that leads elsewhere now, would show the files of another place.
+        | Recorded o when (movedFault project item o).IsSome -> movedFault project item o
         | _ when item.ItemListed -> Repos.pathFault project item.ItemPath
         // git status runs the filters of the repository it reads: not those of one the step brought.
         | Commit _ when Repos.isGitRepository folder ->
@@ -737,8 +756,11 @@ let notRead (project: string) (c: Changes) (path: string) : bool =
 // ---------------------------------------------------------------------------
 
 /// Q9 (IO): a declared entry with its literal folder part resolved through in-project links (the wildcard tail and a
-/// trailing `/` kept). An entry that leaves the project or cannot be resolved is returned normalised as it was.
-let canonicalEntry (project: string) (entry: string) : string =
+/// trailing `/` kept). In a linked repo the links are followed below its real folder, and the path keeps the place of the repo in
+/// front. An entry that leaves the project or that repo, or cannot be resolved, is returned normalised as it was.
+let canonicalEntry (project: string) : string -> string =
+    let linked = lazy (Repos.linked project)
+    fun entry ->
     let n = HandoffRules.normalizePath entry
     try
         let trail = if n.EndsWith("/") then "/" else ""
@@ -746,11 +768,16 @@ let canonicalEntry (project: string) (entry: string) : string =
         let literal = segs |> Array.takeWhile (fun s -> not (s.Contains('*') || s.Contains('?') || s.Contains('[')))
         if literal.Length = 0 then n
         else
-            let rootReal = PathSafety.realPath project
-            let real = PathSafety.onDiskCase (PathSafety.realPath (Path.Combine(Array.append [| project |] literal)))
+            let held = Repos.heldByLink project linked.Value (String.Join('/', literal))
+            let rootReal = match held with Some(l, _) -> l.Real | None -> PathSafety.realPath project
+            let start = match held with Some(l, rest) -> Path.Combine(l.Real, rest) | None -> Path.Combine(Array.append [| project |] literal)
+            let real = PathSafety.onDiskCase (PathSafety.realPath start)
             if not (PathSafety.isUnder rootReal real) then n
             else
-                let relReal = Path.GetRelativePath(PathSafety.onDiskCase rootReal, real).Replace('\\', '/')
+                let relReal =
+                    match held with
+                    | Some(l, _) -> Repos.throughLink [ l ] real |> Option.defaultValue n
+                    | None -> Path.GetRelativePath(PathSafety.onDiskCase rootReal, real).Replace('\\', '/')
                 let tail = segs |> Array.skip literal.Length
                 String.Join("/", Array.append [| relReal |] tail) + trail
     with _ -> n

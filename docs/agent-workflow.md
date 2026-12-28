@@ -246,6 +246,7 @@ Tasks whose files overlap get sequential cards.
 - A card that declares no files (a fix after the review, a test step, the micro lane) gets the list of repos with their commands, and the agent finds out which one the work is in.
 - `reins` takes the repo of a card from its files. The brief names its folder, branch, packs, and build, test and format commands; skills and modules of other stacks are left out. A pack that is not installed in the workspace is a WARN with the fix (a FAIL in `reins verify`); the card still goes out.
 - Give each repo its own test command. Without one its cards and the test gate use the workspace's: a script of a pack then works on that repo, any other command may not cover it, and `reins verify`, the brief and the gate say so.
+- A listed repo may be a link to a repository outside the workspace, for example while an older setup still uses it: `ln -s ../old/api api`, then `reins repos add api`. Put `/api` in `.gitignore`, without a slash at the end. What the older setup changes there while a card is out counts as the change of the card, so work in a session copy when both are in use. Run `reins` commands in the workspace folder, or with `--target`: from inside a linked repo the workspace is not found.
 - Two sessions at the same time need a folder each: `reins worktree add <session>` makes a copy with a worktree of every repo ([install.md](install.md#two-sessions-at-the-same-time)).
 
 ## Developer steps (Phase 7)

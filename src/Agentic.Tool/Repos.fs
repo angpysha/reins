@@ -170,6 +170,9 @@ let read (root: string) : Table =
 // Git folders
 // ---------------------------------------------------------------------------
 
+/// Where the path in a `.git` file of `folder` starts: git reads it from the real folder, also when `folder` is a link.
+let private gitFileBase (folder: string) : string = if PathSafety.isLink folder then PathSafety.realPath folder else folder
+
 /// What the `.git` entry of a folder says about it (the folder itself, never a parent).
 type GitFolder =
     | NoGit
@@ -188,7 +191,7 @@ let gitFolder (folder: string) : GitFolder =
             let line = File.ReadLines dot |> Seq.tryHead |> Option.defaultValue ""
             if not (line.StartsWith("gitdir:", StringComparison.Ordinal)) then BrokenGitFile
             else
-                let gitDir = Path.GetFullPath(Path.Combine(folder, line.Substring("gitdir:".Length).Trim()))
+                let gitDir = Path.GetFullPath(Path.Combine(gitFileBase folder, line.Substring("gitdir:".Length).Trim()))
                 let slashed = gitDir.Replace('\\', '/')
                 if not (File.Exists(Path.Combine(gitDir, "HEAD"))) then BrokenGitFile
                 elif File.Exists(Path.Combine(gitDir, "commondir")) then LinkedWorktreeFolder
@@ -207,7 +210,7 @@ let gitDirOf (folder: string) : string option =
         elif File.Exists dot then
             let line = File.ReadLines dot |> Seq.tryHead |> Option.defaultValue ""
             if line.StartsWith("gitdir:", StringComparison.Ordinal) then
-                Some(Path.GetFullPath(Path.Combine(folder, line.Substring("gitdir:".Length).Trim())))
+                Some(Path.GetFullPath(Path.Combine(gitFileBase folder, line.Substring("gitdir:".Length).Trim())))
             else None
         else None
     with _ ->
@@ -354,13 +357,46 @@ let moduleDirs (gitDir: string) : string list =
 // Validation
 // ---------------------------------------------------------------------------
 
-/// Why the folder at `rel` cannot be a repo of the workspace, from the disk. A link on any segment counts.
+/// The real folder behind the place of a repo when that place itself is a link (a symbolic link, a junction); None for a
+/// folder that is no link, and for a link that leads to no folder.
+let linkedFolder (root: string) (rel: string) : string option =
+    try
+        let place = absolute root rel
+        if not (PathSafety.isLink place) then None
+        else Some(PathSafety.onDiskCase (PathSafety.realPath place)) |> Option.filter Directory.Exists
+    with _ -> None
+
+/// Why the link at the place of a repo is not one that may be listed (decision D6): it has to lead to the main folder of a
+/// repository outside the workspace.
+let private linkProblem (root: string) (rel: string) : string option =
+    let bad (what: string) = Some $"path '{rel}' is a link {what}"
+    if (workspaceOfCopy root).IsSome then
+        bad "and this folder is a copy of the workspace, where every repo needs a worktree of its own; delete the link, then run in this folder: reins worktree add <session>"
+    else
+        match (try Some(PathSafety.onDiskCase (PathSafety.realPath (absolute root rel))) with _ -> None) with
+        | None -> bad "that leads in a circle"
+        | Some real ->
+            let home = PathSafety.realPath root
+            if File.Exists real then bad $"to a file ({real})"
+            elif not (Directory.Exists real) then bad $"to {real}, which does not exist"
+            elif PathSafety.isUnder home real then bad $"to a place inside the workspace ({real}); list the real folder"
+            elif PathSafety.isUnder real home then bad $"to {real}, and the workspace lies in that folder"
+            else
+                match gitFolder real with
+                | MainFolder -> None
+                | LinkedWorktreeFolder -> bad $"to a linked worktree ({real}); link to the main folder of the repo"
+                | SubmoduleFolder -> bad $"to a submodule ({real}), and only the main folder of a repository can be linked"
+                | NoGit
+                | BrokenGitFile -> bad $"to {real}, which is not a git repository"
+
+/// Why the folder at `rel` cannot be a repo of the workspace, from the disk. A link on the way to it counts; the place itself
+/// may be one (`linkProblem`).
 let private folderProblem (root: string) (rel: string) : string option =
     let segments = rel.Split('/')
     let prefixes = [ for n in 1 .. segments.Length -> String.Join('/', segments |> Array.take n) ]
     let full = absolute root rel
     match prefixes |> List.tryFind (fun p -> PathSafety.isLink (absolute root p)) with
-    | Some link when link = rel -> Some $"path '{rel}' is a link; list the real folder"
+    | Some link when link = rel -> linkProblem root rel
     | Some link -> Some $"path '{rel}' goes through the link '{link}'; list the real folder"
     | None ->
         // `git worktree add` of the root leaves the listed repos out
@@ -400,11 +436,14 @@ let private cycleOf (repos: Repo list) (id: string) : string list option =
     walk id [ id ]
 
 /// Every rule of the table (FR-001, FR-004): ids valid and unique; each path relative, inside the workspace, not inside
-/// another listed repo, an existing folder that is no link, a git repository and no linked worktree (but for the parts of a
-/// session copy); `depends_on` known and without a cycle.
+/// another listed repo, an existing folder or a link to one outside the workspace (`linkProblem`), a git repository and no
+/// linked worktree (but for the parts of a session copy); no two links to one folder, or to one inside the other;
+/// `depends_on` known and without a cycle.
 let validate (root: string) (repos: Repo list) : Problem list =
     let sound = repos |> List.filter (fun r -> (pathProblem r.Path).IsNone)
     let inside (outer: Repo) (inner: Repo) = PathSafety.isUnder (absolute root outer.Path) (absolute root inner.Path)
+    // a link leads out of the workspace, so only two links can share a folder
+    let links = [ for (i, r) in List.indexed repos do if List.contains r sound then match linkedFolder root r.Path with Some real -> i, r, real | None -> () ]
     [ for (id, same) in repos |> List.groupBy (fun r -> r.Id) do
           if not (isValidId id) then
               yield problem (Some id) $"repo '{id}': the id must be 1 to 40 lower-case letters, digits or '-', starting with a letter or digit"
@@ -421,6 +460,13 @@ let validate (root: string) (repos: Repo list) : Problem list =
                           yield blocked $"path '{r.Path}' is inside the listed repo '{other.Id}' ({other.Path})"
                       elif j < i then
                           yield blocked $"path '{r.Path}' is already listed as '{other.Id}'"
+              for (_, _, real) in links |> List.filter (fun (j, _, _) -> j = i) do
+                  for (j, other, there) in links do
+                      if j <> i && not (inside other r) && PathSafety.isUnder there real then
+                          if not (PathSafety.isUnder real there) then
+                              yield blocked $"path '{r.Path}' is a link to a folder inside the listed repo '{other.Id}' ({there})"
+                          elif j < i then
+                              yield blocked $"path '{r.Path}' is a link to the folder that is listed as '{other.Id}' ({there})"
               match folderProblem root r.Path with
               | Some p -> yield blocked p
               | None -> ()
@@ -497,9 +543,91 @@ let packProblems (root: string) (repos: Repo list) : Problem list =
 // Which repo holds a file
 // ---------------------------------------------------------------------------
 
+/// `path` (relative to the workspace) in its spelling on disk, which is the one git uses (`API` in the table, `api` on disk).
+let onDisk (root: string) (path: string) : string =
+    try
+        let top = PathSafety.onDiskCase root
+        Path.GetRelativePath(top, PathSafety.onDiskCase (Path.Combine(root, path))).Replace('\\', '/')
+    with _ ->
+        path
+
+/// The repos of the table whose path can be one, with their paths as on disk.
+let listed (root: string) : Repo list =
+    (read root).Repos
+    |> List.filter (fun r -> (pathProblem r.Path).IsNone)
+    |> List.map (fun r -> { r with Path = onDisk root r.Path })
+
+/// A listed repo whose place in the workspace is a link, and the real folder it leads to. Files in it are named by their
+/// path in the workspace all the same.
+type LinkedRepo = { Repo: Repo; Real: string }
+
+/// Those of `repos` that are links and may be listed. One the table must not have opens no folder.
+let linkedOf (root: string) (repos: Repo list) : LinkedRepo list =
+    [ for r in repos do
+          if (pathProblem r.Path).IsNone then
+              match linkedFolder root r.Path with
+              | Some real when (folderProblem root r.Path).IsNone -> { Repo = r; Real = real }
+              | _ -> () ]
+
+let linked (root: string) : LinkedRepo list = linkedOf root (listed root)
+
+/// The path in the workspace of a file in the real folder of a linked repo; None for any other. `real`: absolute, links
+/// followed.
+let throughLink (linked: LinkedRepo list) (real: string) : string option =
+    linked
+    |> List.tryFind (fun l -> PathSafety.isUnder l.Real real)
+    |> Option.map (fun l ->
+        match Path.GetRelativePath(l.Real, real).Replace('\\', '/') with
+        | "." -> l.Repo.Path
+        | rest -> l.Repo.Path + "/" + rest)
+
+/// `throughLink` for a path as it is written, with the links inside the repo not followed: only the folders above are, up to the
+/// one that is the real folder of a linked repo.
+let throughLinkAsNamed (linked: LinkedRepo list) (full: string) : string option =
+    if linked.IsEmpty then None
+    else
+        let rec above (d: string | null) = match d with null -> [] | d -> d :: above (Path.GetDirectoryName d)
+        let realOf (d: string) = try PathSafety.onDiskCase (PathSafety.realPath d) with _ -> d
+        above full
+        |> List.rev
+        |> List.tryPick (fun d ->
+            let real = realOf d
+            linked
+            |> List.tryFind (fun l -> l.Real = real)
+            |> Option.map (fun l -> (l.Repo.Path + "/" + Path.GetRelativePath(d, full).Replace(Path.DirectorySeparatorChar, '/'))))
+
+/// The linked repo at whose place `rel` (relative to the workspace) lies, and the rest of the path in it.
+let heldByLink (root: string) (linked: LinkedRepo list) (rel: string) : (LinkedRepo * string) option =
+    if linked.IsEmpty || String.IsNullOrWhiteSpace rel then None
+    else
+        let full = absolute root rel
+        linked
+        |> List.tryFind (fun l -> PathSafety.isUnder (absolute root l.Repo.Path) full)
+        |> Option.map (fun l -> l, (match Path.GetRelativePath(absolute root l.Repo.Path, full).Replace(Path.DirectorySeparatorChar, '/') with "." -> "" | rest -> rest))
+
+/// `PathSafety.escapesProject` for a workspace with linked repos: what lies in one must stay in its real folder, everything else in
+/// the workspace. The table is read once, when the first path is asked for.
+let escapes (root: string) : string -> bool =
+    let linked = lazy (linked root)
+    fun rel ->
+        try
+            match heldByLink root linked.Value (rel.Replace('\\', '/')) with
+            | Some(l, rest) -> PathSafety.escapesProject l.Real rest
+            | None -> PathSafety.escapesProject root rel
+        with _ -> true
+
+/// `PathSafety.plainPlace` in the same way: the link of a listed repo is no link on the way.
+let plainPlace (root: string) : string -> string option =
+    let linked = lazy (linked root)
+    fun rel ->
+        match (try heldByLink root linked.Value rel with _ -> None) with
+        | Some(l, rest) -> PathSafety.plainPlace l.Real rest
+        | None -> PathSafety.plainPlace root rel
+
 /// The repo that holds `path`, given relative to the workspace or absolute; None for a file of the workspace itself or
 /// outside it. By text, at segment boundaries, with the case rule of `PathSafety.isUnder`; the longest path wins. Only
-/// an absolute path that is not below `root` as written is resolved on disk (`/tmp` and `/private/tmp` on macOS).
+/// an absolute path that is not below `root` as written is resolved on disk (`/tmp` and `/private/tmp` on macOS, the real
+/// folder of a linked repo).
 let repoOf (root: string) (repos: Repo list) (path: string) : Repo option =
     let holding (rootSeen: string) (full: string) =
         repos
@@ -512,7 +640,10 @@ let repoOf (root: string) (repos: Repo list) (path: string) : Repo option =
         else
             let full = Path.GetFullPath path
             if PathSafety.isUnder (Path.GetFullPath root) full then holding root full
-            else holding (PathSafety.realPath root) (PathSafety.realPath full)
+            else
+                let real = PathSafety.realPath full
+                holding (PathSafety.realPath root) real
+                |> Option.orElseWith (fun () -> linkedOf root repos |> List.tryFind (fun l -> PathSafety.isUnder l.Real real) |> Option.map (fun l -> l.Repo))
     with _ ->
         None
 
@@ -540,6 +671,8 @@ type Skipped = { Path: string; Reason: SkipReason }
 type Detected =
     { /// Paths relative to the workspace, in walk order.
       Found: string list
+      /// Those of `Found` that are links, with the real folder.
+      Links: Map<string, string>
       Skipped: Skipped list }
 
 /// Folders of tools and build output: never searched.
@@ -568,9 +701,16 @@ let private submodulesOf (repo: string) : string list =
     with _ ->
         []
 
-/// Git repositories below the workspace folder. A repo found is not searched further and links are not followed.
+/// Git repositories below the workspace folder. A repo found is not searched further. A link is not followed, but it is found
+/// when it may be listed (`linkProblem`) and is the only one to its folder; the one that is listed goes first.
 let detect (root: string) : Detected =
     let found = ResizeArray<string>()
+    let links = Collections.Generic.Dictionary<string, string>()
+    let listedLinks = linked root
+    let isAlias (path: string) (real: string) =
+        [ for l in listedLinks do l.Repo.Path, l.Real
+          for KeyValue(p, r) in links do p, r ]
+        |> List.exists (fun (p, r) -> p <> path && (PathSafety.isUnder r real || PathSafety.isUnder real r))
     let skipped = ResizeArray<Skipped>()
     let skip path reason = skipped.Add { Path = path; Reason = reason }
     let rec walk (dir: string) (rel: string) (depth: int) =
@@ -578,7 +718,13 @@ let detect (root: string) : Detected =
         for child in children do
             let name = Path.GetFileName child
             let path = if rel = "" then name else rel + "/" + name
-            if PathSafety.isLink child then (if isGitRepository child then skip path Link)
+            if PathSafety.isLink child then
+                match linkedFolder root path with
+                | Some real when not (ignoredFolders.Contains name) && (folderProblem root path).IsNone && not (isAlias path real) ->
+                    found.Add path
+                    links[path] <- real
+                    for s in submodulesOf child do skip (path + "/" + s) Submodule
+                | _ -> if isGitRepository child then skip path Link
             elif ignoredFolders.Contains name then (if name <> ".git" then skip path IgnoredFolder)
             else
                 match gitFolder child with
@@ -591,7 +737,7 @@ let detect (root: string) : Detected =
                 | BrokenGitFile -> skip path BrokenRepository
                 | NoGit -> if depth < maxDepth then walk child path (depth + 1)
     walk root "" 1
-    { Found = List.ofSeq found; Skipped = List.ofSeq skipped }
+    { Found = List.ofSeq found; Links = links |> Seq.map (|KeyValue|) |> Map.ofSeq; Skipped = List.ofSeq skipped }
 
 /// Git repositories below the workspace that belong to no listed repo (FR-004): those found, and submodules of the
 /// workspace's own repository, whose changes the root's git reports by folder name only.
@@ -721,7 +867,9 @@ let private readOnly =
 
 /// Git looks for a repository in `folder` and in no folder above it.
 let private ownRepository (folder: string) : (string * string) list =
-    match Path.GetDirectoryName(Path.GetFullPath folder) with
+    // git stands in the real folder of a linked repo
+    let real = try (if PathSafety.isLink folder then PathSafety.realPath folder else folder) with _ -> folder
+    match Path.GetDirectoryName(Path.GetFullPath real) with
     | null -> []
     | parent -> [ "GIT_CEILING_DIRECTORIES", parent ]
 
@@ -916,20 +1064,6 @@ let gitStateWithin (timeoutMs: int) (folder: string) : Result<GitState, string> 
 /// Read-only, at most about 5 seconds, and never the state of a parent repository.
 let gitState (folder: string) : Result<GitState, string> = gitStateWithin 5_000 folder
 
-/// `path` (relative to the workspace) in its spelling on disk, which is the one git uses (`API` in the table, `api` on disk).
-let onDisk (root: string) (path: string) : string =
-    try
-        let top = PathSafety.onDiskCase root
-        Path.GetRelativePath(top, PathSafety.onDiskCase (Path.Combine(root, path))).Replace('\\', '/')
-    with _ ->
-        path
-
-/// The repos of the table whose path can be one, with their paths as on disk.
-let listed (root: string) : Repo list =
-    (read root).Repos
-    |> List.filter (fun r -> (pathProblem r.Path).IsNone)
-    |> List.map (fun r -> { r with Path = onDisk root r.Path })
-
 /// `ids` and every repo they depend on, the direct ones first, over any number of steps (a cycle ends it).
 let withDependencies (repos: Repo list) (ids: string list) : string list =
     let direct (id: string) = repos |> List.tryFind (fun r -> r.Id = id) |> Option.map (fun r -> r.DependsOn |> List.filter (fun d -> repos |> List.exists (fun x -> x.Id = d))) |> Option.defaultValue []
@@ -999,7 +1133,8 @@ let private changeTable (root: string) (change: JsonObject -> JsonArray -> Resul
             Error ex.Message
 
 /// Adds a repo to the table. Refused when it brings a problem the table did not have before (an older entry that is
-/// broken already does not stand in the way). Returns the entry as written: the path in its spelling on disk.
+/// broken already does not stand in the way). Returns the entry as written: the path in its spelling on disk, of a link its
+/// own path and not where it leads.
 let add (root: string) (repo: Repo) : Result<Repo, string> =
     match pathProblem repo.Path with
     | Some p -> Error p
@@ -1084,6 +1219,7 @@ let private runDetect (root: string) (json: bool) (out: TextWriter) : int =
             r["id"] <- JsonValue.Create id
             r["path"] <- JsonValue.Create path
             r["listed"] <- JsonValue.Create listed.IsSome
+            r["link_to"] <- (match d.Links.TryFind path with Some real -> JsonValue.Create real | None -> null)
             repos.Add r
         o["repos"] <- repos
         let skipped = JsonArray()
@@ -1097,9 +1233,10 @@ let private runDetect (root: string) (json: bool) (out: TextWriter) : int =
     else
         out.WriteLine $"{rows.Length} git repo(s) below the workspace"
         for (path, listed, id) in rows do
+            let link = match d.Links.TryFind path with Some real -> $" (a link to {real})" | None -> ""
             match listed with
-            | Some i -> out.WriteLine $"- {path}: listed as {i}"
-            | None -> out.WriteLine $"- {path}: not listed; add it with: reins repos add {quoted path} --id {id} --role \"<one line>\""
+            | Some i -> out.WriteLine $"- {path}{link}: listed as {i}"
+            | None -> out.WriteLine $"- {path}{link}: not listed; add it with: reins repos add {quoted path} --id {id} --role \"<one line>\""
         for s in d.Skipped do
             if s.Reason <> IgnoredFolder then out.WriteLine $"skipped {s.Path} ({skipReasonText s.Reason})"
         match d.Skipped |> List.filter (fun s -> s.Reason = IgnoredFolder) |> List.map (fun s -> s.Path) with
@@ -1114,6 +1251,7 @@ let private runList (hooks: HookTools option) (root: string) (json: bool) (out: 
         match hooks, state with
         | Some h, Ok _ -> Some(h.Status folder)
         | _ -> None
+    let linkTo (r: Repo) = if (pathProblem r.Path).IsNone then linkedFolder root r.Path else None
     let states =
         table.Repos
         |> List.toArray
@@ -1132,6 +1270,7 @@ let private runList (hooks: HookTools option) (root: string) (json: bool) (out: 
             let e = JsonObject()
             e["id"] <- JsonValue.Create r.Id
             e["path"] <- JsonValue.Create r.Path
+            e["link_to"] <- text (linkTo r)
             e["role"] <- text r.Role
             e["packs"] <- stringArray r.Packs
             e["build"] <- text r.Build
@@ -1181,7 +1320,8 @@ let private runList (hooks: HookTools option) (root: string) (json: bool) (out: 
                 | Some(true, _) -> "; pre-commit secret hook"
                 | Some(false, _) -> "; no pre-commit secret hook"
                 | None -> ""
-            out.WriteLine $"- {r.Id} ({r.Path}): {git}{scan}{deps}{role}"
+            let link = match linkTo r with Some real -> $", a link to {real}" | None -> ""
+            out.WriteLine $"- {r.Id} ({r.Path}{link}): {git}{scan}{deps}{role}"
         for p in table.Problems do err.WriteLine $"WARN {p.Message}"
     0
 
@@ -1236,6 +1376,9 @@ let runCliWith (hooks: HookTools option) (cwd: string) (out: TextWriter) (err: T
                     && PathSafety.isUnder (absolute root path) (folderOf root r) && PathSafety.isUnder (folderOf root r) (absolute root path)
                 let listed = (read root).Repos |> List.tryFind same
                 match listed with
+                // reins writes nothing through a link, and the hook would run for whoever else works in that folder
+                | _ when flags.ContainsKey "--hook" && (pathFault root path).IsNone && (linkedFolder root path).IsSome ->
+                    refused "add" $"path '{path}' is a link to {(linkedFolder root path).Value}, and reins installs no hook in a linked repo: it would also run for every other setup that uses that folder. Add the repo without --hook"
                 | Some r when given = [ "--hook" ] ->
                     match pathFault root r.Path with
                     | Some p -> refused "add" p
@@ -1263,6 +1406,9 @@ let runCliWith (hooks: HookTools option) (cwd: string) (out: TextWriter) (err: T
                 match add root repo with
                 | Ok r ->
                     out.WriteLine $"OK added repo '{r.Id}' ({r.Path}) to workspace.repos in pipeline.manifest.json"
+                    match linkedFolder root r.Path with
+                    | Some real -> out.WriteLine $"INFO {r.Path} is a link to {real}: what somebody else changes in that folder while a card is out counts as the change of the card; to work beside another setup, use a session copy (reins worktree add <session>)"
+                    | None -> ()
                     for p in packProblems root [ r ] @ testWarnings [ r ] do err.WriteLine $"WARN {p.Message}"
                     for (session, key) in hooks |> Option.map (fun h -> h.CardsOut root) |> Option.defaultValue [] do
                         err.WriteLine $"WARN card {key} of session {session} is out and was dispatched without this repo, so step done will refuse it; its new start is: reins step next {session} --retry {key}"

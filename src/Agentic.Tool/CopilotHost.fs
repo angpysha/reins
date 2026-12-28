@@ -297,10 +297,14 @@ let linkedRules (root: string) (manifest: JsonObject option) : string list =
             let fixedPart = segs |> Array.takeWhile (fun s -> s.IndexOfAny [| '*'; '?'; '[' |] < 0)
             let from = if Path.IsPathRooted path then Path.GetPathRoot path |> Option.ofObj |> Option.defaultValue "" else root
             let folder = Path.Combine(from, String.Join("/", fixedPart))
-            // the root itself may stand behind a link: that is the same place
+            // the root itself may stand behind a link: that is the same place; so is the place of a linked repo
             let rel = Path.GetRelativePath(root, folder)
+            let root', rel' =
+                match (if rel.StartsWith ".." || Path.IsPathRooted rel then None else Repos.heldByLink root (Repos.linked root) rel) with
+                | Some(l, rest) -> l.Real, rest
+                | None -> root, rel
             let real = PathSafety.realPath folder
-            if real <> Path.GetFullPath(Path.Combine(PathSafety.realPath root, rel)) then [ String.Join("/", fixedPart) ]
+            if real <> Path.GetFullPath(Path.Combine(PathSafety.realPath root', rel')) then [ String.Join("/", fixedPart) ]
             elif fixedPart.Length < segs.Length && Directory.Exists folder then
                 [ for entry in Directory.EnumerateFileSystemEntries folder |> Seq.truncate 5000 do
                       if PathSafety.isLink entry && not (try PathSafety.isUnder real (PathSafety.realPath entry) with _ -> false) then

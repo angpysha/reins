@@ -2480,7 +2480,8 @@ let private gitStatusEntries (project: string) =
 let private gitStatusPaths (project: string) = gitStatusEntries project |> Result.map (List.map snd)
 
 /// Q6: every on-disk entry a declared entry covers (a glob's matches under its literal folder, a folder's whole tree),
-/// walked without ever entering a link, that is a link resolving outside the project. At most 20000 entries are walked.
+/// walked without entering a link, that is a link resolving outside the project. The link of a listed repo is entered, and a
+/// link in it must stay in that repo. At most 20000 entries are walked.
 let declaredLinksOutside (project: string) (entry: string) : string list =
     try
         let n = HandoffRules.normalizePath entry
@@ -2491,7 +2492,10 @@ let declaredLinksOutside (project: string) (entry: string) : string list =
         if not wild && not isDir && not (Directory.Exists(Path.Combine(project, n))) then []
         else
             let start = Path.Combine(Array.append [| project |] literal)
-            if not (Directory.Exists start) || PathSafety.isLink start then []
+            let escapes = Repos.escapes project
+            let repoLinks = [ for l in Repos.linked project -> Repos.folderOf project l.Repo ]
+            let isClosedLink (path: string) = PathSafety.isLink path && not (repoLinks |> List.exists (fun l -> PathSafety.isUnder l path && PathSafety.isUnder path l))
+            if not (Directory.Exists start) || isClosedLink start then []
             else
                 let found = ResizeArray<string>()
                 let mutable budget = 20000
@@ -2501,28 +2505,29 @@ let declaredLinksOutside (project: string) (entry: string) : string list =
                         if budget > 0 then
                             let r = rel project e
                             let covered = not wild || HandoffRules.declaredMatch n r
-                            if PathSafety.isLink e then
-                                if covered && PathSafety.escapesProject project r then found.Add r
+                            if isClosedLink e then
+                                if covered && escapes r then found.Add r
                             elif Directory.Exists e then walk e
                 walk start
                 found |> Seq.toList
     with _ -> []
 
 /// Q9: see `RepoChecks.canonicalEntry`.
-let canonicalEntry (project: string) (entry: string) : string = RepoChecks.canonicalEntry project entry
+let canonicalEntry (project: string) : string -> string = RepoChecks.canonicalEntry project
 
 /// R4 + Q6: a declared entry leads out of the project: its literal part through a link, or any on-disk match.
 let declaredEscapes (project: string) (entry: string) : bool =
-    PathSafety.escapesProject project entry || not (declaredLinksOutside project entry).IsEmpty
+    Repos.escapes project entry || not (declaredLinksOutside project entry).IsEmpty
 
 /// Q6/Q11 (IO): the reasons a changed path of a step is refused, whatever its declared set: it is a link (made or
-/// changed by the step), its real path (deepest existing ancestor) is outside the project, or it is a regular file
-/// with a second hard link.
+/// changed by the step), its real path (deepest existing ancestor) is outside the project or, in a linked repo, outside that
+/// repo, or it is a regular file with a second hard link.
 let changedPathReasons (project: string) (changed: string list) : string list =
+    let escapes = Repos.escapes project
     [ for p in changed |> List.distinct do
           let full = Path.Combine(project, p)
           if PathSafety.isLink full then yield $"changed_path_is_link: {HandoffRules.oneLine p} (a link written or changed by the step; replace it with a real file)"
-          elif PathSafety.escapesProject project p then yield $"changed_path_outside_project: {HandoffRules.oneLine p} (resolves outside the project through a link)"
+          elif escapes p then yield $"changed_path_outside_project: {HandoffRules.oneLine p} (resolves outside the project through a link)"
           else
               match PathSafety.hardLinkCount full with
               | Some n when n > 1 -> yield $"changed_path_hard_link: {HandoffRules.oneLine p} ({n} names; the other may be outside the project)"
@@ -3583,9 +3588,10 @@ let private prepareAgent
                     let own =
                         // The literal part itself (or one of its folders) may be the link.
                         let segs = (HandoffRules.normalizePath bad).TrimEnd('/').Split('/')
+                        let repos = [ for l in Repos.linked ctx.Project -> l.Repo.Path ]
                         [ for i in 1 .. segs.Length do
                               let rel = String.Join("/", segs |> Array.take i)
-                              if PathSafety.isLink (Path.Combine(ctx.Project, rel)) then yield rel ]
+                              if PathSafety.isLink (Path.Combine(ctx.Project, rel)) && not (List.contains rel repos) then yield rel ]
                     (own @ inside) |> List.distinct
                 else []
             let fix =

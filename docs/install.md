@@ -545,6 +545,8 @@ a new branch. Open a new chat in that folder. Before the first copy:
   A copy holds what is committed. Your own files there that git ignores may stay ignored.
 - The workspace folder itself must be a git repository (`git init`), with the listed repos in its
   `.gitignore` or recorded in it. Repos that are submodules get no copy in this version.
+  A repo that is a link gets a real worktree in the copy. The link itself must not be in git:
+  `git rm --cached <path>`, and a line without a slash at the end in `.gitignore` (`/api`).
 - Ignored files do not come along: install packages there again, and copy the `.env` files the work
   needs. `add` names them.
 

@@ -1711,7 +1711,7 @@ let repoFindings (target: string) : Finding list =
         let untested = Repos.testWarnings table.Repos |> List.map (fun p -> finding "repos" Warn p.Message)
         let unlisted = packs @ untested @ unlisted
         if problems.IsEmpty then
-            finding "repos" Pass $"{table.Repos.Length} listed repo(s) ({csv (table.Repos |> List.map (fun r -> r.Id))}): each path is a git repository inside the workspace" :: unlisted
+            finding "repos" Pass $"{table.Repos.Length} listed repo(s) ({csv (table.Repos |> List.map (fun r -> r.Id))}): each path is a git repository inside the workspace, or a link to one outside it" :: unlisted
         else
             problems @ unlisted
 

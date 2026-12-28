@@ -399,9 +399,11 @@ let verdictsRecorded (root: string) (engineRun: string) (gate: string) : Decisio
     if engineRun = "" then [] else readAll root |> fst |> List.filter (fun d -> d.Record = "gate_verdict" && d.EngineRun = engineRun && d.Gate = gate)
 
 /// `path` lies in the project, also behind every link.
-let private isInside (root: string) (path: string) : bool =
-    let full = Path.GetFullPath(Path.Combine(root, path))
-    PathSafety.isUnder (Path.GetFullPath root) full && not (PathSafety.escapesProject root (Path.GetRelativePath(root, full)))
+let private isInside (root: string) : string -> bool =
+    let escapes = Repos.escapes root
+    fun path ->
+        let full = Path.GetFullPath(Path.Combine(root, path))
+        PathSafety.isUnder (Path.GetFullPath root) full && not (escapes (Path.GetRelativePath(root, full)))
 
 /// What a project file held, as a `Saw`, the path shown with `/`.
 let sawBytes (root: string) (path: string) (bytes: byte[]) : Saw =
@@ -428,9 +430,10 @@ let sawFolder (root: string) (folder: string) : Saw list =
 
 /// The files of the project that a text names by their path in it. The text may be an agent's: it can only add to the list.
 let sawNamed (root: string) (text: string) : Saw list =
+    let isInside = isInside root
     [ for m in Text.RegularExpressions.Regex.Matches(text, @"(?<![\w./\\-])[\w.@+~-]+(?:/[\w.@+~-]+)*") -> m.Value.TrimEnd '.' ]
     |> List.distinct
-    |> List.filter (fun path -> path <> "" && File.Exists(Path.Combine(root, path)) && isInside root path)
+    |> List.filter (fun path -> path <> "" && File.Exists(Path.Combine(root, path)) && isInside path)
     |> List.choose (fun path -> sawFile root (Path.Combine(root, path)))
 
 // ---------------------------------------------------------------------------

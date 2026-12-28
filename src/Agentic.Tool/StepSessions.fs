@@ -197,7 +197,12 @@ let worksOn (root: string) (chat: string option) (cwd: string option) : Binding 
                 match Runs.tryReadRun (Runs.sessionDir root b.Session) b.Key with
                 | Some(Ok r) -> r.State = Dispatched && fst (Attempts.currentMark r) = Some b.Mark
                 | _ -> false
-            isOut && (try PathSafety.isUnder (real b.Folder) (real cwd) with _ -> false))
+            isOut
+            && (try
+                    let here = real cwd
+                    // the shell can name the real folder of a linked repo
+                    PathSafety.isUnder (real b.Folder) here || (Repos.throughLink (Repos.linked b.Folder) here).IsSome
+                with _ -> false))
     | _ -> None
 
 /// A chat that hands cards out, or that a gate waits in, never becomes the session of a card, whatever its messages quote.

@@ -615,6 +615,16 @@ let private workspaceFaults (workspace: string) (listed: Repos.Repo list) : stri
           | Repos.MainFolder when not (Directory.Exists(Path.Combine(folder, ".git"))) -> yield $"the git directory of repo '{r.Id}' lies elsewhere (its .git is a file), so it gets no worktree"
           | _ -> () ]
 
+/// Listed repos whose place is a link in the commit a copy is made of: the copy would get the link, and work in the folder it
+/// leads to instead of a worktree of its own.
+let private committedLinks (commit: string) (workspace: string) (listed: Repos.Repo list) : string list =
+    [ for r in listed do
+          match read workspace [ "--literal-pathspecs"; "ls-tree"; "-z"; "--full-tree"; commit; "--"; r.Path ] with
+          | Ok text when text.StartsWith("120000 ", StringComparison.Ordinal) ->
+              yield $"repo '{r.Id}' is a link that is committed in the workspace, so a copy would get the link and share the folder behind it. Take it out of git (git rm --cached {quote r.Path}), name it in .gitignore and commit that; then run this command again"
+          | Ok _ -> ()
+          | Error e -> yield $"it is not known whether the workspace has {r.Path} in git: {e}" ]
+
 /// The commit a new worktree starts from.
 let private startOf (from: string option) (rel: string) (main: string) : Result<Plan, string> =
     match from, refCommit main (defaultArg from "HEAD") with
@@ -714,7 +724,9 @@ let private complete (workspace: string) (copy: string) (o: AddOptions) (now: Da
                   yield $"session '{s}' has a run in this folder that is not over, and this command would change whose secret allowlist counts in it. Let it end; or the human ends it, then the lane starts again: reins step close {s}; reins worktree add {o.Session}; reins step next {s} --spec <task>"
               for r in listed do
                   let main = Repos.folderOf workspace r
-                  if List.contains r missing then
+                  if PathSafety.isLink (Repos.folderOf copy r) then
+                      yield $"{Repos.folderOf copy r} is a link, so work on repo '{r.Id}' here would change the folder behind it, and not a worktree of this copy. Delete the link here (when it is committed, take it out of git: git rm --cached {quote r.Path}, name it in .gitignore and commit that); then run this command again"
+                  elif List.contains r missing then
                       match Repos.gitFolder main with
                       | Repos.MainFolder when Directory.Exists(Path.Combine(main, ".git")) -> ()
                       | Repos.SubmoduleFolder -> yield $"repo '{r.Id}' is a submodule of the workspace, and those get no worktree of their own in this version (spec 021, FR-029)"
@@ -772,6 +784,7 @@ let addWatched (at: string -> unit) (o: AddOptions) (now: DateTime) : Result<str
             let held = plans.Head |> Result.toOption |> Option.map (fun p -> notCommitted root p.Commit)
             let faults =
                 [ for p in plans do match p with Error e -> yield e | Ok _ -> ()
+                  match plans.Head with Ok p -> yield! committedLinks p.Commit root listed | Error _ -> ()
                   yield! branchFaults branch mains
                   match place with
                   | Error e -> yield e

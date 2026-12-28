@@ -105,6 +105,7 @@
     <Compile Include="PaceTests.fs" />
     <Compile Include="ChatOriginTests.fs" />
     <Compile Include="WayBackTests.fs" />
+    <Compile Include="LinkedReposTests.fs" />
     <Compile Include="PanelTests.fs" />
     <Compile Include="ShallowFixTests.fs" />
     <Compile Include="EngineLaneTests.fs" />

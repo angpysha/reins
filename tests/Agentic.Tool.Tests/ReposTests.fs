@@ -169,13 +169,96 @@ let ``valid repos have no problem; missing, plain, file, nested and linked paths
         Directory.CreateDirectory(at root "plain/.git") |> ignore
         has "is not a git repository" (messages (one "plain"))
         if tryLink (at root "link-in") (at root "shop-web") then
-            has "is a link" (messages (one "link-in"))
+            has "is a link to a place inside the workspace" (messages (one "link-in"))
             makeRepo (at root "real/deep")
             Directory.CreateSymbolicLink(at root "via", at root "real") |> ignore
             has "goes through the link 'via'" (messages (one "via/deep"))
         withFolder (fun outside ->
             makeRepo (at outside "billing")
-            if tryLink (at root "link-out") (at outside "billing") then has "is a link" (messages (one "link-out"))))
+            // decision D6: a link to a repository outside the workspace may be listed
+            if tryLink (at root "link-out") (at outside "billing") then Assert.Empty(one "link-out")))
+
+[<Fact>]
+let ``D6 a listed link leads to the main folder of a repository outside the workspace, and to one of its own`` () =
+    withFolder (fun top ->
+        let root, old = at top "ws", at top "old"
+        makeRepo (at old "shop-api")
+        makeRepo (at old "shop-api/vendor/lib")
+        makeRepo (at old "whole")
+        git (at old "shop-api") [ "worktree"; "add"; "-q"; at old "feature" ]
+        git (at old "whole") [ "-c"; "protocol.file.allow=always"; "submodule"; "--quiet"; "add"; at old "shop-api"; "sub" ]
+        Directory.CreateDirectory(at old "plain") |> ignore
+        write (at old "file.txt") "x"
+        setManifest root "{\"project\": {\"name\": \"shop\"}}"
+        makeRepo top
+        if tryLink (at root "api") (at old "shop-api") then
+            let link (name: string) (target: string) = Directory.CreateSymbolicLink(at root name, target) |> ignore
+            let of' (entries: (string * string) list) = Repos.validate root [ for id, path in entries -> repo id path ]
+            Assert.Empty(of' [ "api", "api" ])
+            link "gone" (at old "nowhere")
+            link "loop" (at root "loop")
+            link "feature" (at old "feature")
+            link "sub" (at old "whole/sub")
+            link "plain" (at old "plain")
+            link "above" top
+            link "same" (at old "shop-api")
+            link "lib" (at old "shop-api/vendor/lib")
+            link "hop" (at root "same")
+            File.CreateSymbolicLink(at root "file", at old "file.txt") |> ignore
+            for name, part in
+                [ "gone", "which does not exist"
+                  "loop", "leads in a circle"
+                  "feature", "to a linked worktree"
+                  "sub", "to a submodule"
+                  "plain", "which is not a git repository"
+                  "file", "to a file"
+                  "above", "the workspace lies in that folder" ] do
+                has part (messages (of' [ name, name ]))
+            has "goes through the link 'api'" (messages (of' [ "x", "api/vendor/lib" ]))
+            // over another link it is the same folder
+            for other in [ "same"; "hop" ] do has "is a link to the folder that is listed as 'api'" (messages (of' [ "api", "api"; "x", other ]))
+            for order in [ [ "api", "api"; "lib", "lib" ]; [ "lib", "lib"; "api", "api" ] ] do
+                has "path 'lib' is a link to a folder inside the listed repo 'api'" (messages (of' order))
+            let id (path: string) = Repos.repoOf root [ repo "api" "api" ] path |> Option.map (fun r -> r.Id)
+            Assert.Equal(Some "api", id "api/src/a.txt")
+            Assert.Equal(Some "api", id (at old "shop-api/src/new.txt"))
+            Assert.Equal(Some "api", id (PathSafety.realPath (at old "shop-api")))
+            Assert.Equal(None, id (at old "shop-api-v2/x"))
+            Assert.Equal(None, id (at old "whole/src/a.txt")))
+
+[<Fact>]
+let ``D6 detect, add and list show a link and where it leads, and add keeps its path`` () =
+    withWorkspace (fun root ->
+        withFolder (fun outside ->
+            makeRepo (at outside "billing")
+            let real = PathSafety.onDiskCase (PathSafety.realPath (at outside "billing"))
+            if tryLink (at root "billing") (at outside "billing") then
+                Directory.CreateSymbolicLink(at root "zbilling", at outside "billing") |> ignore
+                let d = Repos.detect root
+                Assert.Equal<string list>([ "billing"; "shop-api"; "shop-web" ], d.Found)
+                Assert.Equal<(string * string) list>([ "billing", real ], Map.toList d.Links)
+                Assert.Equal<Repos.Skipped list>([ skipped "zbilling" Repos.Link ], d.Skipped)
+                Assert.Contains($"- billing (a link to {real}): not listed", (let _, out, _ = cli root [ "detect" ] in out))
+                let found = object' (let _, out, _ = cli root [ "detect"; "--json" ] in out)
+                Assert.Contains(System.Text.Json.JsonSerializer.Serialize real, found.ToJsonString())
+                let before = File.ReadAllText(Repos.manifestPath root)
+                let code, _, err = cli root [ "add"; "billing"; "--hook" ]
+                Assert.Equal(1, code)
+                Assert.Contains("no hook in a linked repo", err)
+                Assert.Equal(before, File.ReadAllText(Repos.manifestPath root))
+                let code, out, err = cli root [ "add"; "billing"; "--id"; "billing" ]
+                Assert.True((code = 0), err)
+                Assert.Contains("while a card is out", out)
+                Assert.Equal<string list>([ "billing" ], (Repos.load root).Repos |> List.map (fun r -> r.Path))
+                Assert.Empty (Repos.load root).Problems
+                Assert.Equal(1, (let code, _, _ = cli root [ "add"; "billing"; "--hook" ] in code))
+                Assert.False(File.Exists(at outside "billing/.git/hooks/pre-commit"))
+                let _, out, _ = cli root [ "list" ]
+                Assert.Contains($"- billing (billing, a link to {real}): main ", out)
+                Assert.Contains(System.Text.Json.JsonSerializer.Serialize real, (object' (let _, out, _ = cli root [ "list"; "--json" ] in out)).ToJsonString())
+                // the other link to the same folder stays an alias when that one is listed
+                Assert.Equal<string list>([ "shop-api"; "shop-web" ], Repos.unlisted root (Repos.listed root) (Repos.detect root))
+                Assert.Equal(1, (let code, _, _ = cli root [ "add"; "zbilling" ] in code))))
 
 [<Fact>]
 let ``depends_on names known ids and has no cycle`` () =

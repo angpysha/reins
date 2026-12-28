@@ -2059,7 +2059,7 @@ let maxLinkHops = 40
 /// `maxLinkHops`) AND on the fully resolved target. When none of them matches a name rule the path is readable (an
 /// ordinary link to an ordinary file, even a dangling, looping or outside link). When one matches, the content/tracked
 /// exceptions above are judged on the resolved target file (by the target's own rule when its name matches one); a target
-/// that cannot be resolved, loops, is missing or lies outside the project is blocked. A hard link cannot be told apart
+/// that cannot be resolved, loops, is missing or lies outside the project (and its linked repos) is blocked. A hard link cannot be told apart
 /// from an ordinary file and is judged by its own name only.
 let protectedReadOf (cfg: Config) (project: string option) (cwd: string option) (path: string) : string option =
     let p = path.Trim().Trim('"', '\'')
@@ -2120,22 +2120,25 @@ let protectedReadOf (cfg: Config) (project: string option) (cwd: string option) 
             try
                 let rootReal = PathSafety.realPath pr
                 let real = PathSafety.realPath file
+                let rel =
+                    if PathSafety.isUnder rootReal real then Some(Path.GetRelativePath(rootReal, real).Replace('\\', '/'))
+                    else Repos.throughLink (Repos.linked pr) real
                 let inside =
                     File.Exists file
                     && (chain.IsSome || not (PathSafety.isLink file))
-                    && PathSafety.isUnder rootReal real
+                    && rel.IsSome
                     && FileInfo(real).Length <= maxReadCheckBytes
                 if not inside then Some g
                 elif contentRule then
                     let text = File.ReadAllText real
                     if text.Contains("-----BEGIN ") && not (text.Contains(pk)) && not (text.Contains("PRIVATE KEY BLOCK")) then None else Some g
                 else
-                    let rel = Path.GetRelativePath(rootReal, real).Replace('\\', '/')
+                    let rel = defaultArg rel ""
                     match Repos.repoOf rootReal (Repos.read pr).Repos rel with
                     | Some r ->
                         // Spec 021 FR-013: tracked is decided in the listed repo that holds the file.
                         let folder = Repos.folderOf rootReal r
-                        match Repos.runGit folder [ "--literal-pathspecs"; "ls-files"; "-z"; "--"; Path.GetRelativePath(folder, real).Replace('\\', '/') ] 3_000 with
+                        match Repos.runGit folder [ "--literal-pathspecs"; "ls-files"; "-z"; "--"; Path.GetRelativePath(folder, Path.Combine(rootReal, rel)).Replace('\\', '/') ] 3_000 with
                         | Ok listed when listed <> "" && (scanWith cfg (Some rel) (fun _ -> false) (File.ReadAllText real)).IsEmpty -> None
                         | _ -> Some g
                     | None ->
@@ -2185,12 +2188,13 @@ let maxScanBytes = 50L * 1024L * 1024L
 /// (`file:rule:line`) matches.
 let scanFiles (runner: Runner) (exe: string option) (project: string) (rels: string list) (honour: string -> string -> bool) : ScanOutcome =
     let rels = rels |> List.map (fun r -> r.Replace('\\', '/')) |> List.filter (fun r -> r <> "" && not (isAllowlistFile r)) |> List.distinct
+    let escapes = Repos.escapes project
     let judged =
         rels
         |> List.map (fun r ->
             let full = Path.Combine(project, r)
             try
-                r, Ok(File.Exists full && not (PathSafety.isLink full) && not (PathSafety.isSpecialFile full) && not (PathSafety.escapesProject project r) && FileInfo(full).Length <= maxScanBytes)
+                r, Ok(File.Exists full && not (PathSafety.isLink full) && not (PathSafety.isSpecialFile full) && not (escapes r) && FileInfo(full).Length <= maxScanBytes)
             with ex -> r, Error ex.Message)
     let usable = judged |> List.choose (fun (r, ok) -> if ok = Ok true then Some r else None)
     let unreadable (rel: string) (why: string) =

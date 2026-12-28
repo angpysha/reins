@@ -268,7 +268,11 @@ let private includedBy (config: string) : string list =
             if (n = "include.path" || n.StartsWith("includeif.", StringComparison.Ordinal) && n.EndsWith(".path", StringComparison.Ordinal)) && value <> "" && seen.Count < 20 then
                 let path = if value.StartsWith "~/" then Path.Combine(home, value.Substring 2) else value
                 try
-                    let full = Path.GetFullPath(Path.Combine(Path.GetDirectoryName file |> Option.ofObj |> Option.defaultValue ".", path))
+                    let dir = Path.GetDirectoryName file |> Option.ofObj |> Option.defaultValue "."
+                    let named (from: string) = Path.GetFullPath(Path.Combine(from, path))
+                    // git goes up (`../`) from the real folder: in a linked repo that is another place than the one the text names
+                    let full, there = named dir, named (PathSafety.realPath dir)
+                    let full = if PathSafety.realPath full = PathSafety.realPath there then full else there
                     if seen.Add full then follow full
                 with _ -> ()
     follow config
