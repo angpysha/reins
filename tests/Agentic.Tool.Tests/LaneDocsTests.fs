@@ -372,7 +372,7 @@ let ``session-start and prompt-submit are silent in a project with no session, a
 
 [<Fact>]
 let ``the command reference has a section for every command, and its generator makes it`` () =
-    let read (path: string) = File.ReadAllText(Path.Combine(repoRoot (), path))
+    let read (path: string) = File.ReadAllText(Path.Combine(repoRoot (), path)).Replace("\r\n", "\n")
     let reference, generator = read "docs/reference/cli.md", read "scripts/gen-cli-docs.ps1"
     let missing = [ for c in Help.commands do if not (reference.Contains $"\n## {c.Name}\n" && generator.Contains $"'{c.Name}'") then c.Name ]
     Assert.Equal<string list>([], missing)

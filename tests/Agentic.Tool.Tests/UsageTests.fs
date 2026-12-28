@@ -884,7 +884,7 @@ let private pathWithGitleaks (top: string) : string option =
     else
         let file = Path.Combine(top, "bin", "gitleaks")
         write file "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --report-path ]; then echo '[]' > \"$2\"; fi\n  shift\ndone\n"
-        File.SetUnixFileMode(file, UnixFileMode.UserRead ||| UnixFileMode.UserWrite ||| UnixFileMode.UserExecute)
+        TestHelpers.makeProgram file
         Some(string (Path.GetDirectoryName file) + string Path.PathSeparator + path)
 
 [<Fact>]
@@ -1044,15 +1044,26 @@ let ``a session whose start is not known counts from its first card and says so`
 
 [<Fact>]
 let ``a session whose state.json has a day only, or nothing, began when its folder was made`` () =
+    // .NET on Linux does not know when a folder was made and gives its last change, which the lock of the collection is
+    let known =
+        let dir = Directory.CreateTempSubdirectory("reins-made-").FullName
+        try
+            let made = Directory.GetCreationTimeUtc dir
+            Threading.Thread.Sleep 50
+            File.WriteAllText(Path.Combine(dir, "a.txt"), "")
+            Directory.GetCreationTimeUtc dir = made
+        finally Directory.Delete(dir, true)
     for created in [ "\"created\":\"2026-12-20\","; "" ] do
         withHost (fun h ws ->
             write (Path.Combine(Runs.sessionDir ws "s1", "state.json")) ("{" + created + "\"status\":\"in_progress\"}")
             let now = DateTime.UtcNow
-            card (inChat chatA) ws "s1" "one" "developer" [ { Mark = m1; Out = now.AddMinutes 3.0; Done = Some(now.AddMinutes 9.0) } ]
+            card (inChat chatA) ws "s1" "one" "developer" [ { Mark = m1; Out = now.AddMinutes(if known then 3.0 else -3.0); Done = Some(now.AddMinutes 9.0) } ]
             lines (h.Chat chatA) [ answer "msg_1" (now.AddMinutes -5.0) 1; answer "msg_2" (now.AddMinutes 1.0) 2; answer "msg_3" (now.AddMinutes 5.0) 4 ]
             let d = collect ws "s1"
             Assert.Equal(6L, main d)
-            Assert.Empty d.Problems)
+            // where it is not known, the first card stands for it, and that is said
+            if known then Assert.Empty d.Problems
+            else Assert.Contains("start of the session is not known", Assert.Single d.Problems))
 
 // ---------------------------------------------------------------------------
 // Each call once, in the right place (FR-029)

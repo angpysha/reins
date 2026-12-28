@@ -832,7 +832,8 @@ let ``a signed answer is kept with its way, and the gate after a review asks for
         let l = List.exactlyOne (Pace.read ())
         Assert.Equal(("terminal", true, SignedAnswerTests.theRecord(ws).Id), (l.Way, l.Proven, l.Record))
         // it was shown by the signing, and the time of the signing is in it
-        Assert.InRange(l.Seconds.Value, 0.0, started.Elapsed.TotalSeconds))
+        // it is kept to a tenth of a second
+        Assert.InRange(l.Seconds.Value, 0.0, started.Elapsed.TotalSeconds + 0.05))
     SignedAnswerTests.withRound (fun root desk ws ->
         let code, _, err = SignedAnswerTests.cli desk ws (SignedAnswerTests.answerFile root "review\nrest ok" @ [ "--sign" ])
         Assert.True((code = 0), err)

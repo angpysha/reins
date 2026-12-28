@@ -21,6 +21,16 @@ type NotOnWindowsTheoryAttribute(reason: string) as this =
     inherit TheoryAttribute()
     do if OperatingSystem.IsWindows() then this.Skip <- reason
 
+/// Makes a file that was just written a program that can be started. On Linux a start fails ("Text file busy") while any
+/// process has the file open for writing, and one that another test starts in the moment of the writing has it open too, until
+/// it runs its own program. So there the file that is started is a copy that `cp` wrote, and no process of ours ever did.
+let makeProgram (path: string) =
+    if not (OperatingSystem.IsWindows()) then
+        File.SetUnixFileMode(path, File.GetUnixFileMode path ||| UnixFileMode.UserRead ||| UnixFileMode.UserWrite ||| UnixFileMode.UserExecute)
+        if OperatingSystem.IsLinux() then
+            use p = Diagnostics.Process.Start("/bin/sh", [ "-c"; "cp -p \"$0\" \"$0.new\" && mv -f \"$0.new\" \"$0\""; path ])
+            p.WaitForExit()
+            if p.ExitCode <> 0 then failwith $"{path} was not made a program: {p.ExitCode}"
 
 /// Recursive delete that also works for a git repository on Windows, where the files under
 /// `.git/objects` are read-only and `Directory.Delete` would throw UnauthorizedAccessException.

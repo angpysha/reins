@@ -56,7 +56,7 @@ let private isExecutable (path: string) =
     not (OperatingSystem.IsWindows()) && File.GetUnixFileMode path &&& UnixFileMode.UserExecute <> UnixFileMode.None
 
 let makeExecutable (path: string) =
-    if not (OperatingSystem.IsWindows()) then File.SetUnixFileMode(path, File.GetUnixFileMode path ||| UnixFileMode.UserExecute)
+    TestHelpers.makeProgram path
 
 /// The files of a repository on branch main with one commit, made once: a copy is much cheaper than three git calls.
 let private template : Lazy<(string * byte array * bool) list * string list> =
@@ -79,7 +79,8 @@ let makeRepo (dir: string) =
     for d in folders do Directory.CreateDirectory(at dir d) |> ignore
     for (f, bytes, executable) in files do
         File.WriteAllBytes(at dir f, bytes)
-        if executable then makeExecutable (at dir f)
+        // git's examples of hooks: nobody starts them
+        if executable then File.SetUnixFileMode(at dir f, File.GetUnixFileMode(at dir f) ||| UnixFileMode.UserExecute)
 
 /// Every file and folder below `dir`, `.git` included, with content and time.
 let fingerprint (dir: string) : string =
@@ -170,6 +171,19 @@ let setCards (ws: string) (cards: (int * string list) list) =
     let steps = String.Join(",", all |> List.map (fun (n, _) -> $"\"fan:impl:{n}\":{{\"type\":\"agent\",\"status\":\"paused\"}}"))
     write (at ws ".specify/workflows/runs/r1/state.json") ("""{"run_id":"r1","workflow_id":"wf","status":"paused","current_step_id":"fan","created_at":"2026-12-22T08:00:00Z","step_results":{""" + steps + "}}")
 
+/// Stands in for `specify`, which a machine may not have, and does what it does with these workspaces: the items of their fan-out are
+/// no list, so the run ends as failed, and nothing else changes.
+let engineThatStops (project: string) (args: string list) : Result<string, string> =
+    match args with
+    | "workflow" :: "resume" :: run :: _ ->
+        let file = at project $".specify/workflows/runs/{run}/state.json"
+        let state = JsonNode.Parse(File.ReadAllText file).AsObject()
+        state["status"] <- JsonValue.Create "failed"
+        state["error"] <- JsonValue.Create "Fan-out step 'fan': 'items' must resolve to a list"
+        File.WriteAllText(file, state.ToJsonString())
+        Ok(state.ToJsonString())
+    | _ -> failwith $"the engine of the tests knows no {args}"
+
 /// A workspace with the repos shop-api and web, a session whose engine run waits at an implement batch, and its run lock.
 let workspaceWith (kind: Root) (repos: string) (extraStep: string) (deliversCode: bool) (f: string -> unit) =
     let top = Path.Combine(Path.GetTempPath(), "repo-checks-" + Guid.NewGuid().ToString("N"))
@@ -204,7 +218,7 @@ let workspaceWith (kind: Root) (repos: string) (extraStep: string) (deliversCode
             // as the CLI runs: the tool's own writes are journaled
             PathSafety.withRoot ws (fun () ->
                 Protected.install ()
-                try f ws finally PathSafety.setWriteObserver None)))
+                try Steps.withEngine engineThatStops (fun () -> f ws) finally PathSafety.setWriteObserver None)))
     finally
         TestHelpers.deleteTree top
 

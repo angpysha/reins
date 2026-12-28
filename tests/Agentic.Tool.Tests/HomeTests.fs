@@ -34,6 +34,12 @@ let private stopped (ws: string) =
           let r = hook event payload
           r.Code, r.Err ]
 
+/// Whatever this computer has: no tool is required in the workspace.
+let private noTools (ws: string) =
+    let all = (Tools.load (PipelineHome.resolvePipelineHome ()) [] ws).Tools
+    Assert.NotEmpty all
+    write (at ws ".agents/tools.yml") ("tools:\n" + String.Join("", [ for t in all -> $"  - {{ id: {t.Id}, kind: {t.Kind}, need: {{ default: optional }}, probe: {{ builtin: always_ok }} }}\n" ]))
+
 /// `step next` in a process where the required `specify` is not found: no card.
 let private noCard (ws: string) : string =
     let code, text = cli ws [ "step"; "next"; session ]
@@ -65,10 +71,7 @@ let ``after an update of the tool the hooks and the tool check of an open run ho
 let ``an open run goes on after an update of the tool, with its own lock`` () =
     claude "" (fun ws ->
         installed ws |> ignore
-        // whatever this computer has: no tool is required here
-        let all = (Tools.load (PipelineHome.resolvePipelineHome ()) [] ws).Tools
-        Assert.NotEmpty all
-        write (at ws ".agents/tools.yml") ("tools:\n" + String.Join("", [ for t in all -> $"  - {{ id: {t.Id}, kind: {t.Kind}, need: {{ default: optional }}, probe: {{ builtin: always_ok }} }}\n" ]))
+        noTools ws
         let lock () = match RunGuard.read ws session "r1" with Ok(Some l) -> l | other -> failwith $"{other}"
         let before = lock ()
         Directory.Delete(versionFolder ws, true)
@@ -79,6 +82,7 @@ let ``an open run goes on after an update of the tool, with its own lock`` () =
 let ``a push of a session with a review gate stays stopped after an update of the tool`` () =
     workspaceWith Ignores table CommittedOtherwiseTests.gateStep true (fun ws ->
         installed ws |> ignore
+        noTools ws
         dispatch ws
         let push () = let r = hook "pre-bash" (runs main ws "git push") in r.Code, r.Err
         let before = push ()

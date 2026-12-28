@@ -1340,7 +1340,7 @@ let private nextWithEngine (root: string) (ws: string) : string * string list =
         ($"#!/bin/sh\necho \"$*\" >> \"{calls}\"\ncat > \"{state}\" <<'E'\n"
          + """{"run_id":"r1","workflow_id":"pipeline-micro","status":"completed","step_results":{"approve-plan":{"type":"gate","status":"completed"}},"error":null}"""
          + "\nE\necho '{}'\n")
-    File.SetUnixFileMode(program, UnixFileMode.UserRead ||| UnixFileMode.UserWrite ||| UnixFileMode.UserExecute)
+    TestHelpers.makeProgram program
     let psi = Diagnostics.ProcessStartInfo((Tools.resolveExecutable "dotnet").Value, WorkingDirectory = ws, RedirectStandardOutput = true, RedirectStandardError = true)
     for a in [ typeof<HubData.Input>.Assembly.Location; "step"; "next"; "s1"; "--target"; ws ] do psi.ArgumentList.Add a
     for k, v in [ "PATH", Path.Combine(root, "bin") + ":/usr/bin:/bin"; "AGENTIC_PIPELINE_HOME", Path.Combine(root, "state") ] do psi.Environment[k] <- v

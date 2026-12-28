@@ -590,8 +590,9 @@ module OneSession =
         let refused (ws: string) = (Steps.folderRefusal ws second).IsSome
         twoSessions (fun ws ->
             Assert.True(refused ws)
-            // the session itself goes on, under any spelling of its name
-            Assert.Equal(None, Steps.folderRefusal ws "S1")
+            // the session itself goes on, under any spelling of its name where the disk takes them for one
+            Assert.Equal(None, Steps.folderRefusal ws "s1")
+            Assert.Equal(Directory.Exists(Runs.sessionDir ws "S1"), (Steps.folderRefusal ws "S1").IsNone)
             for status in [ "failed"; "running" ] do
                 setCards ws [ 1, [ "shop-api/src/**" ] ]
                 setEngine ws status
@@ -2375,7 +2376,7 @@ module EndToEnd =
             // nothing here may start the hosts of whoever runs this
             for host in [ "claude"; "copilot" ] do write (Path.Combine(bin, host)) $"#!/bin/sh\necho \"$@\" >> \"{state}/{host}-was-started\"\nexit 1\n"
             for f in [ own; Path.Combine(bin, "claude"); Path.Combine(bin, "copilot") ] do
-                File.SetUnixFileMode(f, UnixFileMode.UserRead ||| UnixFileMode.UserWrite ||| UnixFileMode.UserExecute)
+                TestHelpers.makeProgram f
         let mutable path = bin + ":" + Environment.GetEnvironmentVariable "PATH"
         // the Python of `specify` has the packages the engine and the tool check need
         match Tools.resolveExecutable "specify" |> Option.map (fun f -> File.ReadLines f |> Seq.tryHead |> Option.defaultValue "") with

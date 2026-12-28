@@ -56,7 +56,7 @@ let private script (dir: string) (name: string) (body: string) =
     let p = Path.Combine(dir, name)
     Directory.CreateDirectory dir |> ignore
     File.WriteAllText(p, "#!/bin/sh\n" + body.Replace("\r\n", "\n"))
-    File.SetUnixFileMode(p, UnixFileMode.UserRead ||| UnixFileMode.UserWrite ||| UnixFileMode.UserExecute)
+    TestHelpers.makeProgram p
     p
 
 /// Skipped, and listed as skipped, where a program is missing.

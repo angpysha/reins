@@ -36,6 +36,9 @@ let private makeRepo (dir: string) =
     git dir [ "config"; "user.name"; "test" ]
     git dir [ "config"; "commit.gpgsign"; "false" ]
     git dir [ "config"; "core.autocrlf"; "false" ]
+    // else a commit starts it, and it goes on in the background while a test looks at the files
+    git dir [ "config"; "maintenance.auto"; "false" ]
+    git dir [ "config"; "gc.auto"; "0" ]
     write (Path.Combine(dir, "src", "a.txt")) "one\n"
     git dir [ "add"; "-A" ]
     git dir [ "commit"; "-q"; "-m"; "first" ]

@@ -120,6 +120,9 @@ let ``SC-005 without a repo table the package, the map, the slice and their git 
         // it holds the hash of the verdict, which has its time
         let text = Regex.Replace(text, "(holds this list as data, sha256 )[0-9a-f]{64}", "$1<hash>")
         let text = noCommits text
+        // the paths in it are as long as the temporary folder of the machine
+        let noSize (text: string) = Regex.Replace(text, @"\b\d+(?=/30000 est_tokens)", "<size>")
+        let text = noSize text
         // spec 020: another mark and chat id each time
         let text = Regex.Replace(text, @"\[reins:[2-9a-hjkmnp-z]{10}\]", "[reins:<mark>]")
         let text = Regex.Replace(text, @"\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", "<chat>")
@@ -132,7 +135,7 @@ let ``SC-005 without a repo table the package, the map, the slice and their git 
         // it says that no rule marked a file, and its package names `marks.json` with its hash;
         // its diff names git's whole hashes.
         // Spec 023: `step next` says that no hook checks what Copilot does here.
-        Assert.Equal((File.ReadAllText expected).Replace("\r\n", "\n"), text))
+        Assert.Equal((File.ReadAllText expected).Replace("\r\n", "\n") |> noSize, text))
 
 // ---------------------------------------------------------------------------
 // FR-014: the review package
@@ -1264,7 +1267,7 @@ module Shown =
             File.Delete(at api $"src/{name}")
             Assert.Equal(None, gate ws)
             write (at api $"src/{name}") "1\n"
-            for f in [ name; "src/Thumbs.db"; "src/desktop.ini" ] do File.Delete(at api f)
+            for f in [ name; "src/Thumbs.db"; "src/desktop.ini"; "src/Desktop.ini" ] do File.Delete(at api f)
             git api [ "add"; "src" ] |> ignore
             git api [ "commit"; "-q"; "-m"; "as shown" ] |> ignore
             Assert.Equal(None, gate ws)

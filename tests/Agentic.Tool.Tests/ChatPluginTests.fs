@@ -109,8 +109,10 @@ let ``setup says what it wrote and what it took away, and leaves to the human wh
         let refused (at: string) =
             let code, _, err = setup ()
             Assert.Equal(1, code)
-            for part in [ file at; "nothing was written"; "move it away yourself"; "run this again" ] do Assert.Contains(part, err)
-            for part in [ file at; "move it away yourself" ] do Assert.Contains(part, ChatPlugin.keep () |> Assert.Single)
+            // Windows writes the place with its own separator
+            let slashes (text: string) = text.Replace('\\', '/')
+            for part in [ slashes (file at); "nothing was written"; "move it away yourself"; "run this again" ] do Assert.Contains(part, slashes err)
+            for part in [ slashes (file at); "move it away yourself" ] do Assert.Contains(part, ChatPlugin.keep () |> Assert.Single |> slashes)
         File.Delete(file "reins/state.d.ts")
         Directory.CreateDirectory(file "reins/state.d.ts") |> ignore
         File.WriteAllText(file "reins/state.d.ts/notes.txt", "mine")

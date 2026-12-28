@@ -1825,8 +1825,19 @@ let private engineRunIds (project: string) : Set<string> =
     let dir = engineRunsDir project
     if Directory.Exists(dir) then Directory.GetDirectories(dir) |> Array.map Path.GetFileName |> Set.ofArray else Set.empty
 
+/// Tests only: what answers in this flow instead of `specify`, from the project and the arguments.
+let private engineOverride = Threading.AsyncLocal<(string -> string list -> Result<string, string>) option>()
+
+let withEngine (engine: string -> string list -> Result<string, string>) (f: unit -> 'a) : 'a =
+    let before = engineOverride.Value
+    engineOverride.Value <- Some engine
+    try f () finally engineOverride.Value <- before
+
 /// Run `specify` with an argv list in the project; returns the merged output.
 let private callEngine (project: string) (args: string list) (timeoutMs: int) : Result<string, string> =
+    match engineOverride.Value with
+    | Some engine -> engine project args
+    | None ->
     match Tools.resolveExecutable "specify" with
     | None -> Error "specify is not on PATH (Spec Kit CLI; see: reins tools check)"
     | Some exe ->

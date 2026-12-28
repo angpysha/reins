@@ -349,7 +349,7 @@ let ``a scan whose error text cannot be read is not done, and never clean`` () =
             let scan (report: string) (exit: int) (holds: string) =
                 let words = [ "#!/bin/sh"; "while [ \"$1\" != --report-path ]; do shift; done"; $"printf '%%s' '{report}' > \"$2\""; holds; $"exit {exit}" ]
                 File.WriteAllText(exe, String.Join("\n", words) + "\n")
-                File.SetUnixFileMode(exe, UnixFileMode.UserRead ||| UnixFileMode.UserWrite ||| UnixFileMode.UserExecute)
+                TestHelpers.makeProgram exe
                 try Secrets.scanFiles Secrets.realRunner (Some exe) project [ "a.txt" ] (fun _ _ -> false)
                 finally
                     if File.Exists child then

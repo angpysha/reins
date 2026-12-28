@@ -77,7 +77,7 @@ let ``a text that does not end is not waited for without a limit`` () =
 let private held (dir: string) (name: string) : string =
     let file = Path.Combine(dir, name)
     File.WriteAllText(file, "#!/bin/sh\nsleep 60 &\necho '[{\"id\":\"demo-1\",\"status\":\"open\"}]'\n")
-    File.SetUnixFileMode(file, UnixFileMode.UserRead ||| UnixFileMode.UserWrite ||| UnixFileMode.UserExecute)
+    TestHelpers.makeProgram file
     file
 
 [<TestHelpers.NotOnWindowsFact(TestHelpers.unixOnly)>]

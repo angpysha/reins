@@ -28,7 +28,7 @@ let private exec (exe: string) (args: string list) : string =
 
 let private script (path: string) (text: string) : string =
     File.WriteAllText(path, "#!/bin/sh\n" + text)
-    File.SetUnixFileMode(path, UnixFileMode.UserRead ||| UnixFileMode.UserWrite ||| UnixFileMode.UserExecute)
+    TestHelpers.makeProgram path
     path
 
 /// `ssh-keygen` with a human beside it who knows the passphrase. It fails when an agent or an askpass program could answer.

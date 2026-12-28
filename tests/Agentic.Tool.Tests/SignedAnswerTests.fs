@@ -794,7 +794,7 @@ let private afterVerify (root: string) (desk: Desk) (command: string) : Signing.
     let at = desk.At
     let sh = Path.Combine(root, "keygen-then.sh")
     write sh ("#!/bin/sh\n\"" + at.Programs.SshKeygen.Value + "\" \"$@\"\nc=$?\ncase \" $* \" in *\" verify \"*) " + command + ";; esac\nexit $c\n")
-    File.SetUnixFileMode(sh, UnixFileMode.UserRead ||| UnixFileMode.UserWrite ||| UnixFileMode.UserExecute)
+    TestHelpers.makeProgram sh
     { at with Programs = { at.Programs with SshKeygen = Some sh } }
 
 [<TestHelpers.NotOnWindowsFact(KeysTests.noKeys)>]
@@ -1082,7 +1082,7 @@ let ``only ssh-keygen that ran to its end says that a signature does not hold`` 
             let ends (body: string) =
                 let sh = Path.Combine(root, "ends.sh")
                 write sh ("#!/bin/sh\n" + body + "\n")
-                File.SetUnixFileMode(sh, UnixFileMode.UserRead ||| UnixFileMode.UserWrite ||| UnixFileMode.UserExecute)
+                TestHelpers.makeProgram sh
                 check sh
             Assert.Equal(Ok true, check desk.At.Programs.SshKeygen.Value)
             for body in [ "exit 1"; "exit 127"; "exit 255" ] do Assert.Equal(Ok false, ends body)
@@ -1093,7 +1093,7 @@ let ``only ssh-keygen that ran to its end says that a signature does not hold`` 
 let private signedThenChanged (root: string) (desk: Desk) (ws: string) =
     ok (cli desk ws (answerFile root "review\nok src/a.txt\nrest ok\nchange all more" @ [ "--sign" ])) |> ignore
     File.AppendAllText(Path.Combine(ws, "src/a.txt"), "evil\n")
-    git ws [ "commit"; "-q"; "-a"; "-m"; "x" ] |> ignore
+    git ws [ "-c"; "user.email=test@example.com"; "-c"; "user.name=test"; "-c"; "commit.gpgsign=false"; "commit"; "-q"; "-a"; "-m"; "x" ] |> ignore
     ok (cli desk ws [ "open"; "s1" ]) |> ignore
 
 let private sinceOf (ws: string) : ReviewSince.View option =
@@ -1132,7 +1132,7 @@ let ``an answer without a signature after a signed one opens the whole change, a
         let answer = answerFile root "review\nok src/a.txt\nrest ok\nchange all more" |> List.map (fun a -> if a = "1" then "2" else a)
         ok (cli desk ws answer) |> ignore
         File.AppendAllText(Path.Combine(ws, "src/a.txt"), "harmless\n")
-        git ws [ "commit"; "-q"; "-a"; "-m"; "y" ] |> ignore
+        git ws [ "-c"; "user.email=test@example.com"; "-c"; "user.name=test"; "-c"; "commit.gpgsign=false"; "commit"; "-q"; "-a"; "-m"; "y" ] |> ignore
         ok (cli desk ws [ "open"; "s1" ]) |> ignore
         let o = since ()
         Assert.Equal("the answer to round 2 was given file by file and is not signed", string o["since"].["answered"])
