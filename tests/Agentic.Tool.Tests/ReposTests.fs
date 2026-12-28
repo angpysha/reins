@@ -316,9 +316,18 @@ let ``git state is never that of a parent repository, and a slow git is stopped`
         // a .git folder that looks like a repository but is none: git itself would walk up to the parent
         write (at root "broken/.git/HEAD") "ref: refs/heads/main\n"
         Assert.Contains("not a git repository", error (at root "broken"))
-        match Repos.gitStateWithin 0 root with
-        | Error e -> Assert.Contains("took too long", e)
-        | Ok _ -> failwith "expected a timeout")
+        // a git that never ends in time: the real one can be done before even a limit of 0 ms is looked at
+        let slowly (f: unit -> unit) =
+            if OperatingSystem.IsWindows() then f ()
+            else
+                let slow = at root "slow/git"
+                write slow "#!/bin/sh\nexec sleep 30\n"
+                TestHelpers.makeProgram slow
+                Repos.withGit (Some slow) (2, 50) f
+        slowly (fun () ->
+            match Repos.gitStateWithin (if OperatingSystem.IsWindows() then 0 else 200) root with
+            | Error e -> Assert.Contains("took too long", e)
+            | Ok _ -> failwith "expected a timeout"))
 
 // ---------------------------------------------------------------------------
 // add, remove, list
