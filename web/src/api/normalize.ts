@@ -324,6 +324,16 @@ const workspace = (o: Obj): Workspace => {
     sessions: list(o.sessions, session),
     copies: list(o.copies, copy),
     usage: workspaceUsage(obj(o.usage)),
+    lane_only: o.lane_only === true,
+    bypasses: list(o.bypasses, (b) => ({
+      chat: str(b.chat),
+      host: optStr(b.host),
+      begun: str(b.begun),
+      ended: optStr(b.ended),
+      how: str(b.how),
+      files_total: num(b.files_total),
+      files: strings(b.files),
+    })),
     problems: strings(o.problems),
   }
 }

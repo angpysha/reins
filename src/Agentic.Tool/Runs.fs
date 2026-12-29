@@ -106,7 +106,7 @@ let projectRootFrom (start: string) : string option =
     try up (DirectoryInfo(start)) with _ -> None
 
 /// Verbs that take `--target` and otherwise default to the current directory.
-let private targetVerbs = set [ "update"; "apply"; "sync"; "verify"; "recommend"; "dashboard"; "lanes"; "tools"; "runs"; "step"; "workspace"; "repos"; "usage"; "worktree" ]
+let private targetVerbs = set [ "update"; "apply"; "sync"; "verify"; "recommend"; "dashboard"; "lanes"; "tools"; "runs"; "step"; "workspace"; "repos"; "usage"; "worktree"; "lane-only" ]
 
 /// Without `--target`, append the project root found above `cwd` as the target (never changes the working
 /// directory). No manifest, another verb, or already at the root: the arguments are returned unchanged.

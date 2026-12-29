@@ -121,6 +121,7 @@
     <Compile Include="ReviewPush.fs" />
     <Compile Include="Steps.fs" />
     <Compile Include="Worktree.fs" />
+    <Compile Include="LaneOnly.fs" />
     <Compile Include="Hooks.fs" />
     <Compile Include="Report.fs" />
     <Compile Include="RunView.fs" />

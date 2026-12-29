@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { normalizeHub } from '../api/normalize'
 import type {
-  AgentSkills, AgentUsage, Attention, AttemptUsage, CardCount, CardSession, CopyRepo, Counts, CurrentCard, EarlierCard, Ended, Gate, GateDecisionCount, GateDecisions, GitState, Hub, Repo,
+  AgentSkills, AgentUsage, Attention, AttemptUsage, Bypass, CardCount, CardSession, CopyRepo, Counts, CurrentCard, EarlierCard, Ended, Gate, GateDecisionCount, GateDecisions, GitState, Hub, Repo,
   RepoCurrent, Review, ReviewComment, ReviewMark, ReviewPart, SecretEvent, Session, SessionCopy, SessionUsage, SigningKey, Skills, Step, Sum, Task, TaskWait, TokenCounts, UsageAmount, UsageLimits, UsageRow, Workspace, WorkspaceUsage,
 } from '../api/types'
 import { cardsOf, emptySum, hasNoData, sumOf, utcDay } from '../lib/usage'
@@ -14,8 +14,9 @@ const KY = keysOf<SigningKey>({ name: true, kind: true, added: true, store: true
 const W = keysOf<Workspace>({
   id: true, name: true, path: true, registered_at: true, source: true, temporary: true, availability: true, status: true, counts: true,
   updated_at: true, host: true, tracker: true, packs: true, agents: true, dispatch: true, spec_kit: true, constitution: true, vision: true,
-  skills: true, gate_decisions: true, repos: true, sessions: true, copies: true, usage: true, problems: true,
+  skills: true, gate_decisions: true, repos: true, sessions: true, copies: true, usage: true, lane_only: true, bypasses: true, problems: true,
 })
+const BY = keysOf<Bypass>({ chat: true, host: true, begun: true, ended: true, how: true, files_total: true, files: true })
 const CO = keysOf<SessionCopy>({ path: true, session: true, repos: true, problem: true })
 const CR = keysOf<CopyRepo>({ path: true, repo: true, branch: true, changed_files: true, problem: true })
 const C = keysOf<Counts>({ sessions: true, in_progress: true, waiting_on_gate: true, failed: true, completed: true, legacy: true, secret_events: true })
@@ -103,6 +104,7 @@ describe('fixture', () => {
       w.usage.card_counts.forEach((x) => has(x, CC))
       has(w.gate_decisions, GD)
       w.gate_decisions.per_gate.forEach((x) => has(x, GP))
+      w.bypasses.forEach((x) => has(x, BY))
       for (const c of w.copies) {
         has(c, CO)
         c.repos.forEach((r) => has(r, CR))

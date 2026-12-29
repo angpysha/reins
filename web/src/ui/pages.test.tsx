@@ -118,6 +118,35 @@ describe('workspace', () => {
   })
 })
 
+describe('work outside the pipeline', () => {
+  const ruled = hub.workspaces.find((w) => w.bypasses.length > 0)!
+  const other = hub.workspaces.find((w) => !w.lane_only)!
+
+  test('a workspace shows each freed chat with its state and files', () => {
+    const shown = page(`#/w/${ruled.id}`)
+    expect(shown).toContain('7c1d0e52 Claude Code')
+    expect(shown).toContain('4be0a913 GitHub Copilot')
+    expect(shown).toContain('api/src/routes.ts')
+    expect(shown).not.toContain('reins lane-only on')
+  })
+
+  test('with the rule off the page says how to switch it on', () => {
+    expect(page(`#/w/${other.id}`)).toContain('reins lane-only on')
+    for (const w of hub.workspaces.filter((w) => ['path_unavailable', 'not_installed', 'manifest_error'].includes(w.availability))) expect(page(`#/w/${w.id}`)).not.toContain('Work outside the pipeline')
+  })
+
+  test('the first page names an open bypass, not one that ended', () => {
+    expect(page('#/')).toContain('1 chat may change files without a lane')
+    const ended = { ...hub, workspaces: hub.workspaces.map((w) => ({ ...w, bypasses: w.bypasses.map((b) => ({ ...b, ended: b.begun })) })) }
+    expect(page('#/', { ...live, hub: ended })).not.toContain('without a lane')
+  })
+
+  test('files over the cap are counted', () => {
+    const many = { ...hub, workspaces: hub.workspaces.map((w) => ({ ...w, bypasses: w.bypasses.map((b) => ({ ...b, files_total: b.files.length + 7 })) })) }
+    expect(page(`#/w/${ruled.id}`, { ...live, hub: many })).toContain('and 7 more')
+  })
+})
+
 describe('repo', () => {
   test('state, dependencies both ways and routed steps', () => {
     const api = page(to('Shop', '/repo/shop-api'))

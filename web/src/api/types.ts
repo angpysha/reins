@@ -110,7 +110,26 @@ export interface Workspace {
   sessions: Session[]
   copies: SessionCopy[]
   usage: WorkspaceUsage
+  /** Every change of an agent goes through a lane (spec 025). */
+  lane_only: boolean
+  /** Newest first. */
+  bypasses: Bypass[]
   problems: string[]
+}
+
+/** A chat that the human freed from the rule that every change goes through a lane. */
+export interface Bypass {
+  /** The first 8 characters of its id. */
+  chat: string
+  /** Null: given in a terminal and not used yet. */
+  host: string | null
+  begun: string
+  /** Null: still open. */
+  ended: string | null
+  how: Open<'chat' | 'terminal'>
+  files_total: number
+  /** At most 200 for a chat. */
+  files: string[]
 }
 
 /** A copy of the workspace for one session, made of git worktrees (`reins worktree`). */

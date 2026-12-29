@@ -260,7 +260,8 @@ The **constitution** (`/speckit.constitution`, seeded from `PROJECT.md`) is crea
 `/pipeline-adapt` and enforced across all phases.
 
 **Lanes:** Spike (explore), Micro (one-file), Short, Fast (bugs), Full (features). The
-coordinator picks the cheapest safe lane and warns if you force a heavier one.
+coordinator proposes the cheapest safe lane, you name it, and it warns if you force a heavier one. Only Micro
+it opens by itself, for a small change; you approve once, the finished change.
 
 ### How a lane runs
 
@@ -274,7 +275,7 @@ reins step done   →  checks the handoff (outputs, files, size)  →  next step
 | Lane | Steps |
 |------|-------|
 | spike | specify-ready → specify → review-spec |
-| micro | … implement → review-impl → verify → closeout |
+| micro | specify-ready → specify → implement → review-impl → verify → closeout |
 | short, fast, full | implement fans out over the planner's `parallel_tasks` (3 at a time; overlapping files run one after the other) → `test` → converge loop (review, fix, re-review, max 3) → escalation gate only if findings remain |
 | full only | security check (only when the plan says it touches security) with its gate, `docs` |
 

@@ -595,6 +595,9 @@ type private WorkspaceFacts =
       Repos: RepoFacts list
       Sessions: SessionFacts list
       Limits: UsageLimits.Limits
+      /// Spec 025.
+      LaneOnly: bool
+      Bypasses: (LaneOnly.Record * LaneOnly.Bypass) list
       /// The folders of the root's linked worktrees; not looked at yet.
       Worktrees: string list
       /// The workspace this folder is a session copy of.
@@ -609,7 +612,7 @@ type private CopyFacts =
 
 let private noFacts (problem: string) : WorkspaceFacts =
     { RealPath = None; Availability = "path_unavailable"; ManifestName = None; Host = []; Tracker = None; Packs = []; Agents = []; Dispatch = None
-      SpecKit = None; Constitution = false; Vision = None; Shared = []; PerAgent = []; Custom = []; Decisions = []; Repos = []; Sessions = []; Limits = UsageLimits.noLimits; Worktrees = []; CopyOf = None
+      SpecKit = None; Constitution = false; Vision = None; Shared = []; PerAgent = []; Custom = []; Decisions = []; Repos = []; Sessions = []; Limits = UsageLimits.noLimits; LaneOnly = false; Bypasses = []; Worktrees = []; CopyOf = None
       WorkspaceProblems = [ problem ] }
 
 let private folderNames (dir: string) : string list =
@@ -750,6 +753,8 @@ let private readWorkspace (folderExists: string -> bool) (specifyOnPath: bool) (
           Repos = repos
           Sessions = sessions
           Limits = limits
+          LaneOnly = LaneOnly.isOn root
+          Bypasses = LaneOnly.bypasses root
           Worktrees = attempt problems "session copies" [] (fun () -> Worktree.worktreeFolders root)
           CopyOf = attempt problems "session copies" None (fun () -> Repos.workspaceOfCopy root)
           WorkspaceProblems = List.ofSeq problems }
@@ -963,6 +968,19 @@ type Reader(probes: Probes) =
               "repos", repos |> List.map (fun r -> repoJson install states facts status r) |> objects
               "sessions", facts.Sessions |> List.map (fun s -> s.Json) |> objects
               "copies", copies |> List.map (copyJson states facts) |> objects
+              "lane_only", flag facts.LaneOnly
+              "bypasses",
+              facts.Bypasses
+              |> List.map (fun (r, b) ->
+                  object
+                      [ "chat", text (r.Chat.Substring(0, min 8 r.Chat.Length))
+                        "host", optText r.Host
+                        "begun", text b.Begun
+                        "ended", optText b.Ended
+                        "how", text b.How
+                        "files_total", number (b.Files.Length + b.More)
+                        "files", texts b.Files ])
+              |> objects
               "problems", texts facts.WorkspaceProblems ]
 
     let attentionJson (marks: Map<string, Later>) (now: DateTime) (workspace: string) (i: Item) : JsonObject =

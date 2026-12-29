@@ -218,7 +218,8 @@ Lead makes the eligibility call when creating the task and records `flow: short`
 
 ### Lane selection guidance (five lanes)
 
-The coordinator picks the **cheapest lane that is still safe** at intake. See
+The coordinator proposes the **cheapest lane that is still safe** at intake and the human names it; `micro`
+it opens by itself. See
 [pipeline-flows.md](pipeline-flows.md) for the full operational guide.
 
 **Every lane** begins with coordinator **micro-intake**: lane tag on the tracker issue

@@ -29,6 +29,7 @@ Same text as the CLI: `reins help <command>` (or `reins <command> --help`) and
 | [`workspace`](#workspace) | Wrong-workspace guard: print the workspace card, or confirm a pending wrong-workspace notice so edits and step next work again. |
 | [`repos`](#repos) | The repo table of a workspace that holds several git repositories (spec 021): one reins install in the folder above them, `workspace.repos[]` in pipeline.manifest.json. Without a table the workspace is one repo, the folder itself. |
 | [`worktree`](#worktree) | One copy of the workspace per session, made of git worktrees (spec 021): two sessions work at the same time, each in a folder and on a branch of its own. |
+| [`lane-only`](#lane-only) | The rule that every change of an agent goes through a lane (spec 025): with orchestration.lane_only in pipeline.manifest.json an edit without a run in progress is blocked, and only the human frees a chat. |
 | [`secrets`](#secrets) | Human only: put the edited secret allowlist (.gitleaks.toml, .gitleaksignore, orchestration.secrets) into effect. |
 | [`skills`](#skills) | User skills and vendored upstream skills: add, bind, remove, list, outdated, update. |
 | [`owner`](#owner) | Feature owner: check the feature dossier (dossier.md) against the ids the tool reads from spec.md, tasks.md and memory (spec 017 FR-013, FR-014, FR-016, FR-024). |
@@ -961,6 +962,7 @@ reins hook git-pre-commit
 | `pre-bash` | bind the gate cards of each session a command names to the chat that runs reins step next `<session>` (for one hour); only while the workspace or one of its session copies has a run lock in the per-user state that the tool has not recorded completed, superseded or released (in progress, failed, aborted or refused; project files cannot switch this off; also when the chat stands elsewhere and the command names the workspace with --target or cd): block (exit 2) a Bash command that runs reins hook, starts, resumes or feeds a Claude Code session (claude -p, --bg, -r, -c, claude `<text>`, a pipe into claude), names the per-user run state, or runs a human-only command (--retry, --accept-protected, --accept-dirty, step override, step close, --share-folder, workspace confirm, skills add/bind/remove/update, repos add/remove, apply, update, install, sync), and always reins worktree remove and reins pace; the message names reins step close `<session>` for an abandoned session; the words count anywhere in the text but in one plain grep, rg, echo, git grep, git log --grep or git commit -m with nothing around it; a longer commit message goes into a file: git commit -F `<file>` (a heuristic on the command text); a command that cannot be checked in time is blocked too while such a lock is there |
 | `chats of the host` | in the same states: block for every agent what writes the files in which Claude Code keeps its chats (`projects/**/*.jsonl`), by the edit tools and by Bash in the plain forms. By them reins tells whether the human sent an answer or a plugin did. Reading is free, and so are the memory folders beside them |
 | `code of the host` | in the same states as pre-bash (a run is open, failed or aborted, not without one): block for every agent, that of a card too, what writes where Claude Code and Copilot take code from that runs in a chat by itself: dev-mods/, plugins/, skills/ and settings.json in the folder of Claude Code (~/.claude), extensions/, installed-plugins/, hooks/ and settings.json in that of Copilot (~/.copilot), and .claude/skills/, .claude/plugins/ and .github/extensions/ of the project. Such code could send a message as if the human had typed it. By the edit tools, and by Bash in the plain forms (>, tee, cp, mv, rsync, ln, sed -i, rm, git clone, curl -o, tar -x, a script given in the command), and claude plugin install, enable, update, init, configure and marketplace add. Reading is free, and so is running the script of a skill. So are the data of plugins (plugins/data/) and the source of a link that lies there, under its own name; the link itself is guarded. A script file, a tool of an MCP server or a path made of variables is not seen: this makes it harder and is no proof. reins step next names once the mods and extensions that were added or changed since the session began, by the list the run began with, and again when one changes again |
+| `lane-only` | with orchestration.lane_only (reins help lane-only) and no run in progress: pre-edit blocks an edit by the main chat and by subagents, also when it cannot be checked, pre-bash a command that writes a file of the workspace; session-start says the rule, prompt-submit takes the human's `reins off` and `reins on`, and post-tool notes which files a freed chat changed. CronCreate, ScheduleWakeup and a command that starts a chat are blocked when they hold `reins off` |
 | `pre-bash secrets` | always: block (exit 2) a command whose text holds a secret, one that prints secret material (cat/less/grep/… or < of a protected secret file, git show `rev:<file>`, git diff/log -p on one, printenv, bare env/set/export, echo $…TOKEN or $env:…TOKEN, gh auth token, az account get-access-token, az keyvault secret show, aws configure get …secret…, aws secretsmanager get-secret-value, kubectl get secret -o yaml\|json, dotnet user-secrets list, docker compose config, security find-generic-password -w, git credential fill, …), git commit --no-verify or -c core.hooksPath, a write to a gitleaks allowlist file (redirect, cp/mv, sed -i, tee, …) and reins secrets accept, and, with or without a run, any command that may write runs/ or config.toml in the per-user state (run locks, answers, the journal, the accepted allowlist): plain readers (cat, ls, grep, jq) pass, but not of runs/pace/ or of a folder that holds it (how fast the human answers); ordinary commands (git status, npm install, env FOO=1 cmd, grep -r token docs, echo $TOKENIZERS_PARALLELISM, git commit -uno) pass |
 | `pre-read` | always: block (exit 2) what reaches runs/pace/ in the per-user state (how fast the human answers), Read of a protected secret file, and Grep/Glob whose path or glob targets one (.env, `.env.*`, .envrc, `*.pem`, `*.crt`, `*.key`, `id_rsa*`, .npmrc, credentials.json, `*.tfvars`, … ; `*.example`, `*.sample`, `*.template`, `*.dist`, `*.pub` stay readable); `*.pem/*.crt/*.cer/*.key` are blocked only with a private-key header; `.env*`, .envrc, .npmrc, .pypirc, `*.tfvars` are readable when git tracks them and no secret pattern is found; a link is judged by its name, every hop and its resolved target (settings.txt -> .env is blocked), the exceptions by the target; the accepted orchestration.secrets.protected_files and readable_files add globs |
 | `git-pre-commit` | what the git pre-commit hook installed by apply/update runs: gitleaks git --pre-commit --staged on the staged changes, with the accepted allowlist (3-part file:rule:line fingerprints); exit 1 with file:line (rule) when it finds a secret, when gitleaks is missing, or when the scan fails; 0 when clean. apply leaves an existing hook in place and adds its block at the top; with core.hooksPath, husky, lefthook or pre-commit it writes nothing and prints a WARN with the line to add; verify reports it |
@@ -1130,6 +1132,48 @@ When the session is over (in a terminal, in the workspace):
 
 ```bash
 reins worktree remove 20261117-fix-login
+```
+
+## lane-only
+
+The rule that every change of an agent goes through a lane (spec 025): with orchestration.lane_only in pipeline.manifest.json an edit without a run in progress is blocked, and only the human frees a chat.
+
+```text
+reins lane-only show [--target DIR]
+reins lane-only on | off [--target DIR]
+reins lane-only bypass --chat ID [--target DIR]
+reins lane-only end --chat ID [--target DIR]
+```
+
+| Option | Meaning |
+|--------|---------|
+| `show` | read-only: whether the rule is on, and the chats that have or had a bypass, with the number of files they changed |
+| `on, off` | human only (always blocked from the agent's Bash): write orchestration.lane_only, which holds for the workspace and its session copies. Without the key the rule is off |
+| `bypass --chat ID` | human only: this chat and its subagents may change files without a lane. The message of a block names the command with the id. In Claude Code the human can type `reins off` as a whole message instead; in Copilot this command is the only way, since a message there does not prove who typed it |
+| `end --chat ID` | human only: the bypass is over, like `reins on` in the chat. A new chat never has one; a resumed one keeps its own |
+| `what is blocked` | edits of the main chat and of subagents, and Bash commands that write in the plain forms, in the workspace and every listed repo, new files too. Free are files git ignores, _code_agent/, specs/ and .agents/, and in Bash the commands of reins, git and br, but not what is redirected from them into a file. A script file or a build tool that writes is not seen |
+| `while a run is in progress` | its own rules decide alone, and a bypass loosens none of them |
+| `--target DIR` | target repository (default: current directory) |
+| `exit codes` | 0 done, 1 refused with the reason |
+
+**Examples**
+
+Turn the rule on (in a terminal):
+
+```bash
+reins lane-only on
+```
+
+What is free now:
+
+```bash
+reins lane-only show
+```
+
+Free one chat (in a terminal):
+
+```bash
+reins lane-only bypass --chat 0a0a0a0a-88e3-4a3a-b52a-9d1595be07a1
 ```
 
 ## secrets

@@ -38,7 +38,7 @@ let literalLaneListSeverity = Fail
 
 /// Checks this verify implements; `verify:<id>` enforcement points must name one of them.
 let implementedChecks =
-    [ "V1"; "V2"; "V3"; "V4"; "V5"; "V6"; "V7"; "V8"; "V9"; "V10"; "V11"; "V12"; "V14"; "V15"; "V16"; "V17"; "V18"; "FR022"; "tier"; "tools"; "hosts"; "secrets"; "coverage"; "repos"; "speckit-presets"; "plugin" ]
+    [ "V1"; "V2"; "V3"; "V4"; "V5"; "V6"; "V7"; "V8"; "V9"; "V10"; "V11"; "V12"; "V14"; "V15"; "V16"; "V17"; "V18"; "FR022"; "tier"; "tools"; "hosts"; "secrets"; "coverage"; "repos"; "speckit-presets"; "plugin"; "lane-only" ]
 
 let private finding check severity message =
     { Check = check; Severity = severity; Message = message }
@@ -1688,6 +1688,13 @@ let usageLimitFindings (target: string) : Finding list =
     | [] -> [ finding "usage" Pass "usage.limits: a session over its limit is warned about, nothing is stopped" ]
     | wrong -> wrong |> List.map (fun p -> finding "usage" Warn $"{p}; fix: usage.limits in pipeline.manifest.json")
 
+/// Spec 025 FR-001. Without the key, or with false, nothing is printed.
+let laneOnlyFindings (target: string) : Finding list =
+    match Settings.tryParseObject (Repos.manifestPath target) |> Option.map Settings.laneOnlyOf with
+    | Some(_, Some wrong) -> [ finding "lane-only" Fail $"{wrong}; fix: reins lane-only on, or off" ]
+    | Some(true, None) -> [ finding "lane-only" Pass "every change of an agent goes through a lane; the human frees a chat" ]
+    | _ -> []
+
 /// Spec 022 step 5: the plugin for Claude Code and the canvas for Copilot, which are of the user and not of the project. Without their folders there is nothing to say.
 let chatPluginFindings () : Finding list =
     ChatPlugin.kits
@@ -1811,6 +1818,7 @@ let run (target: string) : int =
     for f in secretFindings target (HostDetect.hostsFromManifest target |> List.map HostDetect.hostToString) do add f
     for f in repoFindings target do add f
     for f in usageLimitFindings target do add f
+    for f in laneOnlyFindings target do add f
     for f in speckitPresetFindings catalog target (HostDetect.hostsFromManifest target |> List.map HostDetect.hostToString) do add f
     if hasDispatchKey manifestNode then
         printfn "INFO  pipeline.manifest.json orchestration.dispatch is ignored since D: every lane runs on agent steps (the key can be deleted)"

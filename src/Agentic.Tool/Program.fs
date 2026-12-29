@@ -696,6 +696,9 @@ let private mainWith (argv: string array) : int =
         // Spec 021 step 5: one copy of the workspace per session, made of git worktrees.
         | "worktree" :: rest ->
             Worktree.runCli (Directory.GetCurrentDirectory()) Console.Out Console.Error rest
+        // Spec 025: on, off, bypass and end are human-only; the pre-bash hook blocks them in every project.
+        | "lane-only" :: rest ->
+            LaneOnly.runCli (Directory.GetCurrentDirectory()) DateTime.UtcNow Console.Out Console.Error rest
         | "skills" :: rest ->
             // Like the other target verbs: without --target use the project above the current directory.
             let rest =
@@ -805,7 +808,7 @@ let private mainWith (argv: string array) : int =
             printfn "%s (package %s)" (Dashboard.versionOf pipelineHome) (packageVersion ())
             0
         | command :: _ ->
-            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | queue | panel | pace | runs | step | usage | hook | key | workspace | repos | worktree | skills | secrets | owner | review | gates | setup | prior-work | map | semantic | memory | recall | toon | version)"
+            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | queue | panel | pace | runs | step | usage | hook | key | workspace | repos | worktree | lane-only | skills | secrets | owner | review | gates | setup | prior-work | map | semantic | memory | recall | toon | version)"
     with
     | PathSafety.UnsafePath msg -> fail msg
     | :? ArgumentException as ex -> fail ex.Message

@@ -7,7 +7,7 @@
 #   partial      enforced only in part; `gap:` says in one line what is not covered
 #   instruction  text only (agent, rule or skill wording); no tool or hook checks it
 # A point `verify:<check>` must name a check that `verify` implements (V1-V12, V14-V18, tier, tools, hosts, secrets,
-# speckit-presets);
+# speckit-presets, lane-only);
 # any other point names the reins command or host hook that enforces the rule (or, for `instruction`, where
 # the text lives).
 # Increment A lists the rules A introduces; each later increment appends its own (B: the rules from
@@ -236,11 +236,11 @@ rules:
     enforcement: full
     enforced_by: ["verify:V9 (overlays composed onto the base lane)", "reins apply (installs pack overlays into .specify/workflows/overlays/)"]
   - id: lane-chosen-by-human
-    rule: "The lane is named by the human (proposal card, explicit lane id); the agent never confirms a lane on its own"
-    source: "FR-003, lane-proposal-card"
+    rule: "The lane is named by the human (proposal card, explicit lane id); the agent confirms by itself only a lane with self_start: true (micro), says so, and the human approves the finished change"
+    source: "FR-003, lane-proposal-card, spec 025 FR-014, FR-015"
     enforcement: partial
-    gap: "step next only checks that state.json has lane_status=confirmed and a flow; it cannot tell whether the human or the agent wrote it"
-    enforced_by: ["reins step next (refuses a session without lane_status=confirmed)"]
+    gap: "step next reads lane_status, flow and lane_decision_source from state.json, which the agent writes: one that claims a human's decision, or leaves the source out, is not found out, and then the gate does not warn either. Whether the change fits the lane is the agent's judgement; the warning counts files that are new or changed against git since the cards went out, so a file with uncommitted changes from before is not counted, and API, data, infrastructure or auth are not recognised"
+    enforced_by: ["reins step next (refuses a session without lane_status=confirmed, and agent_self_start for a lane without self_start)", "reins step next (the gate card warns when a lane the agent opened changed more than three files outside of tests, _code_agent/ and specs/)", "core/agents/coordinator.md (text)"]
   - id: reviewer-package-only
     rule: "The reviewer sees only the review package, not the implementer's reasoning (brief, handoff, summary)"
     source: "spec 017 FR-003, FR-010, Q-R8"
@@ -913,3 +913,15 @@ rules:
     enforcement: partial
     gap: "nothing stops a person or an agent from deleting the folder or running git worktree remove --force; the session folder in it is then lost, and list and the dashboard say that the folder is gone (only --folder-gone, the human's, makes git forget it); what is written into a folder under its new name after the last look goes with it"
     enforced_by: ["reins worktree remove", "reins hook pre-bash (always blocks reins worktree remove)", "tests WorktreeTests"]
+  - id: no-work-outside-a-lane
+    rule: "With orchestration.lane_only every change of an agent goes through a lane: without a run in progress no agent edits a file of the workspace, its copies or its listed repos"
+    source: "spec 025 FR-001 to FR-006"
+    enforcement: partial
+    gap: "only where the hooks of reins run: not in Gemini, OpenCode, Cursor and Windsurf, in Copilot only in a folder the human trusts, and not tried in the Copilot app; a chat that stands in another folder is not seen; a command is checked by its text, so a script file, a build tool or a path in a variable is not, and git is free to change files (checkout, restore, apply, rm), pipeline.manifest.json among them; .agents/ is free, so an agent could give another lane self_start in .agents/registry.json"
+    enforced_by: ["reins hook pre-edit", "reins hook pre-bash", "verify:lane-only (the value)", "tests LaneOnlyTests"]
+  - id: bypass-is-the-humans
+    rule: "Only the human frees a chat from the lanes, for that chat alone, and what it changed is shown"
+    source: "spec 025 FR-007 to FR-012, FR-016"
+    enforcement: partial
+    gap: "who sent `reins off` is read in the file in which Claude Code keeps the chat, whose format is not documented; what is not known there does not count; only files of the edit tools are noted, not those a command writes, and not what an agent changes with the rule off"
+    enforced_by: ["reins hook prompt-submit and pre-edit (the sender of `reins off`)", "reins hook pre-bash (always blocks reins lane-only on, off, bypass and end)", "reins dashboard (bypasses)", "tests LaneOnlyTests"]

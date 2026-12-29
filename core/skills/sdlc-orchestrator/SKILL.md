@@ -16,7 +16,7 @@ The skill only starts the run. The **`coordinator`** agent does the rest (`core/
 | Step | What happens |
 |------|--------------|
 | 1 | Preflight: ready manifest, current catalog, session bound |
-| 2 | Lane proposal from `reins lanes`; **you confirm a lane id** |
+| 2 | Lane from `reins lanes`: a small change (`self_start`) is opened without asking; for any other **you confirm a lane id** |
 | 3 | Loop: `reins step next` returns a card, the named agent runs it, `reins step done` validates |
 | 4 | Gates are shown to you verbatim; you answer approve or reject |
 

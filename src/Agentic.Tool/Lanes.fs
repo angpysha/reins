@@ -59,6 +59,8 @@ type Lane =
       StepRoles: StepRole list
       /// Spec 017 FR-022: the lane has a feature owner (`feature_owner` in lane.yml; absent means false).
       FeatureOwner: bool
+      /// Spec 025 FR-014: the agent may confirm the lane by itself (`self_start` in lane.yml; absent means false).
+      SelfStart: bool
       /// Spec 022 FR-014: how many review rounds may ask for changes before the human must decide (`review_rounds`; None: 3).
       ReviewRounds: int option }
 
@@ -216,16 +218,18 @@ let parsePackage (layer: Layer) (layerRoot: string) (dir: string) (errors: Resiz
                     | _ ->
                         errors.Add($"lane: {pkgLabel}: field 'delivers_code' must be true or false (got '{v}')")
                         None)
-            let featureOwner =
-                match tryScalar m "feature_owner" with
+            let optionalFlag (key: string) =
+                match tryScalar m key with
                 | None -> false
                 | Some v ->
                     match v.ToLowerInvariant() with
                     | "true" -> true
                     | "false" -> false
                     | _ ->
-                        errors.Add($"lane: {pkgLabel}: field 'feature_owner' must be true or false (got '{v}')")
+                        errors.Add($"lane: {pkgLabel}: field '{key}' must be true or false (got '{v}')")
                         false
+            let featureOwner = optionalFlag "feature_owner"
+            let selfStart = optionalFlag "self_start"
             let reviewRounds = if (tryScalar m "review_rounds").IsNone then None else intField "review_rounds" (Some 1)
             laneId
             |> Option.iter (fun id ->
@@ -270,6 +274,7 @@ let parsePackage (layer: Layer) (layerRoot: string) (dir: string) (errors: Resiz
                           Budgets = budgets
                           StepRoles = stepRoles |> Seq.toList
                           FeatureOwner = featureOwner
+                          SelfStart = selfStart
                           ReviewRounds = reviewRounds }
                 | _ -> None
 
@@ -340,6 +345,10 @@ let tryReadRegistryLanes (target: string) : Lane list option =
                     match el.TryGetProperty(k) with
                     | true, v when v.ValueKind = JsonValueKind.Number -> v.GetInt32()
                     | _ -> 0
+                let flag (el: JsonElement) (k: string) =
+                    match el.TryGetProperty(k) with
+                    | true, v -> v.ValueKind = JsonValueKind.True
+                    | _ -> false
                 let layer (el: JsonElement) =
                     match str el "layer" with
                     | "project" -> Project
@@ -356,17 +365,12 @@ let tryReadRegistryLanes (target: string) : Lane list option =
                       When = str el "when"
                       CostRank = num el "cost_rank"
                       RisksIfWrong = str el "risks_if_wrong"
-                      DeliversCode =
-                        (match el.TryGetProperty("delivers_code") with
-                         | true, v when v.ValueKind = JsonValueKind.True -> true
-                         | _ -> false)
+                      DeliversCode = flag el "delivers_code"
                       Order = num el "order"
                       Budgets = None
                       StepRoles = []
-                      FeatureOwner =
-                        (match el.TryGetProperty("feature_owner") with
-                         | true, v when v.ValueKind = JsonValueKind.True -> true
-                         | _ -> false)
+                      FeatureOwner = flag el "feature_owner"
+                      SelfStart = flag el "self_start"
                       ReviewRounds = None })
                 |> Seq.filter (fun l -> l.Lane <> "")
                 |> Seq.toList

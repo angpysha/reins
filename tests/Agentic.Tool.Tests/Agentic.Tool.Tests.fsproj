@@ -47,6 +47,7 @@
     <Compile Include="ToolsCacheTests.fs" />
     <Compile Include="SecretsTests.fs" />
     <Compile Include="RepoChecksTests.fs" />
+    <Compile Include="MicroLaneTests.fs" />
     <Compile Include="RoutingTests.fs" />
     <Compile Include="RepoReviewTests.fs" />
     <Compile Include="RepoGateTests.fs" />
@@ -106,6 +107,7 @@
     <Compile Include="ChatOriginTests.fs" />
     <Compile Include="WayBackTests.fs" />
     <Compile Include="LinkedReposTests.fs" />
+    <Compile Include="LaneOnlyTests.fs" />
     <Compile Include="PanelTests.fs" />
     <Compile Include="ShallowFixTests.fs" />
     <Compile Include="EngineLaneTests.fs" />

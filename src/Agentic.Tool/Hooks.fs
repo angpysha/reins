@@ -233,7 +233,7 @@ let editTools = [ "Edit"; "Write"; "MultiEdit"; "NotebookEdit" ]
 let editMatcher = String.Join("|", editTools)
 
 /// Never blocked: tool state, specs and the pipeline's own files (paths are project-relative, `/`).
-let exemptPrefixes = [ "_code_agent/"; "specs/"; ".agents/" ]
+let exemptPrefixes = LaneOnly.exemptPrefixes
 
 type PreEditInput =
     { ToolName: string option
@@ -734,6 +734,11 @@ let bashSecretDecisionWith (cfg: Secrets.Config) (isProtected: string -> string 
             "reins: Bash command blocked: reins key add, remove and reset are human-only commands (these keys prove that an answer is the human's); the human runs them in a terminal. reins key list is free to use. "
             + Secrets.onlyTextHint
         )
+    elif Secrets.runsLaneOnly command then
+        Block(
+            "reins: Bash command blocked: reins lane-only on, off, bypass and end are human-only commands (they decide whether a chat may change files without a lane); the human runs them in a terminal. reins lane-only show is free to use. "
+            + Secrets.onlyTextHint
+        )
     elif Secrets.runsPace command && Secrets.runsPace (withoutSaid command) then
         Block(
             "reins: Bash command blocked: reins pace is a human-only command (it shows and changes what reins keeps of how fast the human answers, which is for nobody else); the human runs it in a terminal. "
@@ -1209,7 +1214,95 @@ let private leadsOut (project: string) (file: string) : bool =
     // a loop of links leads nowhere
     with _ -> true
 
-let preEdit (p: Payload) : HookResult =
+// Spec 025: it looks at what the rules of a run let through, and only while there is no run.
+
+/// A run on agent steps or a legacy one is in progress in this folder: there the rules of 014 and 023 decide alone (FR-006).
+let private runsIn (folder: string) : bool = sessionKinds folder |> List.exists (fun (_, kind) -> kind <> Steps.NotInProgress)
+
+/// The project in which this call needs a lane: the rule is on, and no run is in progress there or in the folder the chat was opened in
+/// (an agent of a run may stand in a worktree of its own).
+let private laneRule (p: Payload) : string option =
+    findProject p.Cwd |> Option.filter (fun project -> LaneOnly.isOn project && not ([ project; defaultArg (findProject None) project ] |> List.distinct |> List.exists runsIn))
+
+let private laneBlock (project: string) (p: Payload) (what: string) : HookResult =
+    match LaneOnly.standing ChatOrigin.waitMs project p.SessionId with
+    | Ok() -> ok0
+    // it was the session of a card, and it opens no session of its own
+    | Error _ when isCardChat project p && (StepSessions.worksOn project p.SessionId p.Cwd).IsNone ->
+        { Out = ""; Err = $"reins: {what}: no run is in progress, and this chat {lostCard project p.SessionId.Value}. Do not go on with it here: say so to the human and stop."; Code = 2 }
+    | Error why -> { Out = ""; Err = LaneOnly.blockMessage project (not p.Copilot) p.SessionId why what; Code = 2 }
+
+/// The file of a call by its full path.
+let private fullPath (project: string) (p: Payload) (file: string) : string =
+    if Path.IsPathRooted file then file else Path.Combine(defaultArg p.Cwd project, file)
+
+/// The path of a file as named in the workspace, when changing it needs a lane.
+let private laneFile (project: string) : bool -> string -> string option =
+    let place = LaneOnly.placeIn project
+    fun orFolder file ->
+        place file
+        |> Option.filter (fun f -> LaneOnly.needsLane orFolder f && (f.Home = project || not (runsIn f.Home)))
+        |> Option.map (fun f -> if f.Rel = "" then "the workspace folder" else f.Rel)
+
+let private laneEdit (p: Payload) : HookResult =
+    let isRename = p.ToolName = Some "lsp" && p.Operation = Some "rename"
+    if not (isRename || p.ToolName |> Option.exists isEditCall) then ok0
+    else
+        match laneRule p with
+        | Some project when not (LaneOnly.isFree project p.SessionId) ->
+            match p.FilePath with
+            | Some file when not isRename ->
+                match laneFile project false (fullPath project p file) with
+                | Some rel -> laneBlock project p $"edit of {rel} blocked"
+                | None -> ok0
+            | _ -> laneBlock project p "edit blocked, and which files it changes cannot be told from the call"
+        | _ -> ok0
+
+let private laneBash (p: Payload) : HookResult =
+    let shut (why: string) = { Out = ""; Err = $"reins: {why}"; Code = 2 }
+    match p.ToolName, p.Command with
+    // FR-011: also while a run is in progress; the words would hold after it
+    | Some("CronCreate" | "ScheduleWakeup" as tool), _ when p.Later |> Option.exists LaneOnly.holdsOff && findProject p.Cwd |> Option.exists LaneOnly.isOn ->
+        shut $"{tool} blocked: its prompt would come back into a chat as a message, and it holds `reins off`. Only the human types that."
+    | Some("Bash" | "Monitor" | "mcp__terminal__run_in_terminal"), Some command when not (Secrets.isOnlyText command) ->
+        let c = Secrets.joinedLines command
+        if LaneOnly.holdsOff c && (startsClaude c || startsCopilot c) && findProject p.Cwd |> Option.exists LaneOnly.isOn then
+            shut "Bash command blocked: it starts or feeds a chat, and it holds `reins off`. Only the human types that."
+        else
+            match laneRule p with
+            | Some project when not (LaneOnly.isFree project p.SessionId) ->
+                let needs = laneFile project
+                let seen = Collections.Generic.Dictionary<string, string option>()
+                let clock = Diagnostics.Stopwatch.StartNew()
+                let hit (path: string) : string option =
+                    match seen.TryGetValue path with
+                    | true, known -> known
+                    | _ ->
+                        // a command that names many files must not use up the time of the hook: what is not looked at counts
+                        let found = if clock.ElapsedMilliseconds > 1500L then Some path else needs true path
+                        seen[path] <- found
+                        found
+                // a text in a script is a file when it is there, or when its folder is
+                let isNamed (text: string) =
+                    try
+                        let path = fullPath project p text
+                        (File.Exists path || (text.Contains '/' && Path.HasExtension path && Path.GetDirectoryName path |> Option.ofObj |> Option.exists Directory.Exists)) && (hit path).IsSome
+                    with _ -> false
+                if Secrets.writesIntoWorkspace isNamed (hit >> Option.isSome) p.Cwd command then
+                    let what = seen.Values |> Seq.tryPick id |> Option.defaultValue "the workspace"
+                    laneBlock project p $"Bash command blocked (a check on the command text), it writes {what}"
+                else ok0
+            | _ -> ok0
+    | _ -> ok0
+
+/// `first`, unless it lets the call through and `next` does not.
+let private andThen (next: unit -> HookResult) (first: HookResult) : HookResult =
+    if first.Code <> 0 then first
+    else
+        let second = next ()
+        if second.Code = 0 then first else second
+
+let private preEditOfRun (p: Payload) : HookResult =
     let isEditTool = p.ToolName |> Option.exists (fun t -> List.contains t editTools)
     let full (file: string) = match p.Cwd with Some c when not (Path.IsPathRooted file) -> Path.Combine(c, file) | _ -> file
     match p.FilePath with
@@ -1276,6 +1369,8 @@ let preEdit (p: Payload) : HookResult =
                   Code = 2 }
             | Block msg -> { Out = ""; Err = msg; Code = 2 }
 
+let preEdit (p: Payload) : HookResult = preEditOfRun p |> andThen (fun () -> laneEdit p)
+
 /// The projects a command names itself: `--target X`, and `cd X` before it. A session in one of them may keep the guard on
 /// although the chat stands somewhere else. Paths made of variables are not seen.
 let private projectsNamed (cwd: string option) (command: string) : string list =
@@ -1306,7 +1401,7 @@ let private pushBlock (projects: string list) (command: string) : string option 
                 $"reins: Bash command blocked: {what}. After the review gate of session '{session}' only what the human approved goes out. Run: reins review push {session} --target {PipelineHome.quote project}. It compares every repository with the approved round, pushes these commits and nothing else, and the pull request comes after it. Before the gate is approved nothing is pushed. A push that has nothing to do with this session is the human's, in a terminal.")))
 
 /// D4: PreToolUse for Bash (matcher `Bash`). The cheap text check runs first; the sessions are only read on a hit.
-let preBash (p: Payload) (now: DateTime) : HookResult =
+let private preBashOfRun (p: Payload) (now: DateTime) : HookResult =
     match p.ToolName, p.Command with
     // Spec 023 FR-013: it comes back as a message of this chat, and nothing in the message says who wrote it
     | Some("CronCreate" | "ScheduleWakeup" as tool), _ ->
@@ -1388,6 +1483,8 @@ let preBash (p: Payload) (now: DateTime) : HookResult =
              | ss -> { Out = ""; Err = bashBlockMessageFor ss why; Code = 2 })
     | _ -> ok0
 
+let preBash (p: Payload) (now: DateTime) : HookResult = preBashOfRun p now |> andThen (fun () -> laneBash p)
+
 /// The usage log keeps the tools it logged before spec 019 widened the PostToolUse matcher: edit tools, host search
 /// (when declared), Bash (when a code-search tool names an executable) and code-search MCP servers.
 let usageLogged (sources: LayerSource list) (tool: string) : bool =
@@ -1421,6 +1518,17 @@ let private secretSeen (p: Payload) (project: string option) (now: DateTime) : s
             Some(postToolWarningJson tool hits)
     | _ -> None
 
+/// Spec 025 FR-012: what a bypass let through, for the dashboard.
+let private noteLane (p: Payload) : unit =
+    if p.ToolOk <> Some false && p.ToolName |> Option.exists isEditCall then
+        match laneRule p, p.SessionId with
+        | Some project, Some chat when LaneOnly.isFree project p.SessionId ->
+            let needs = laneFile project false
+            p :: p.Also
+            |> List.choose (fun f -> f.FilePath |> Option.bind (fullPath project f >> needs))
+            |> LaneOnly.noteFiles project chat (if p.Copilot then Attempts.copilot else Attempts.claude)
+        | _ -> ()
+
 let postTool (p: Payload) (now: DateTime) : HookResult =
     let project = findProject p.Cwd
     let warning = secretSeen p project now
@@ -1442,6 +1550,7 @@ let postTool (p: Payload) (now: DateTime) : HookResult =
                 for t in targets do
                     Journal.appendLine (Path.Combine(Runs.runDir t.SessionDir t.Key, "usage.jsonl")) line
     | _ -> ()
+    noteLane p
     { ok0 with Out = defaultArg warning "" }
 
 /// Spec 019: PreToolUse for Read, Grep and Glob: a protected secret file is not read into the conversation.
@@ -1472,29 +1581,36 @@ let hasAnySession (project: string) : bool =
     with _ ->
         false
 
+/// The session of a card is no orchestrator. It begins before its first message says so, and as long as a card waits
+/// for one, a new chat may be it (spec 023); a new orchestrator then says `--fresh`.
+/// `clear` and `fork` give a new id, and nothing says of which chat: it may be the session of a card.
+let private maybeCard (project: string) (p: Payload) (session: string) : bool =
+    StepSessions.awaits project session || ((p.Source = Some "clear" || p.Source = Some "fork") && StepSessions.areOut project session)
+
+/// Spec 025 FR-005, "" with the rule off.
+let private laneLine (project: string) (p: Payload) : string =
+    let mayBeCard () = p.Source <> Some "resume" && openSessions project |> List.exists (Path.GetFileName >> string >> maybeCard project p)
+    if not (LaneOnly.isOn project) || isCardChat project p || mayBeCard () then ""
+    else (if LaneOnly.isFree project p.SessionId then LaneOnly.freeLine else LaneOnly.ruleLine) + "\n"
+
 let sessionStart (p: Payload) (now: DateTime) : HookResult =
     match findProject p.Cwd with
-    | Some project when not (hasAnySession project) -> ok0
+    | Some project when not (hasAnySession project) -> { ok0 with Out = laneLine project p }
     | Some project ->
         // Only agent-step sessions in progress get a fresh orchestrator baseline (decision 1); a resumed
         // conversation keeps its context, and a headless legacy `claude -p` session resets nothing.
         let started =
-            // The session of a card is no orchestrator. It begins before its first message says so, and as long as a card waits
-            // for one, a new chat may be it (spec 023); a new orchestrator then says `--fresh`.
-            // `clear` and `fork` give a new id, and nothing says of which chat: it may be the session of a card.
-            let maybeCard (session: string) =
-                StepSessions.awaits project session || ((p.Source = Some "clear" || p.Source = Some "fork") && StepSessions.areOut project session)
             if p.Source = Some "resume" || isCardChat project p then []
             else
                 sessionKinds project
                 |> List.filter (fun (_, k) -> k = Steps.AgentStepsInProgress)
                 |> List.map fst
-                |> List.filter (fun s -> not (maybeCard (string (Path.GetFileName s))))
+                |> List.filter (fun s -> not (maybeCard project p (string (Path.GetFileName s))))
         for s in started do Steps.startOrchestratorSession s now
         let names = started |> List.map Path.GetFileName
         let tail = if names.IsEmpty then "" else "\n" + $"""reins: orchestrator session started for: {String.Join(", ", names)}"""
         let home = String.Join("", PipelineHome.homeLines project |> List.map (fun why -> "\nreins: " + why))
-        { ok0 with Out = toolStatusLine project + home + tail + "\n" }
+        { ok0 with Out = toolStatusLine project + home + tail + "\n" + laneLine project p }
     | _ -> ok0
 
 /// What stands on stdout when `prompt-submit` did not get to the end: whether an answer in the message was recorded is not
@@ -1540,6 +1656,36 @@ let private noAnswer (project: string) (why: string) : string list =
     | waiting ->
         [ $"""reins: open: {String.Join(", ", waiting)}; nothing was recorded from this message. {why} The human answers in the chat of Claude Code that showed it, or signs in a terminal: reins step done SESSION GATE --verdict V --sign, for a review reins review answer SESSION --file FILE --sign""" ]
 
+/// The host says that no human typed the message. The desktop app gives `sdk` for what the human types (FR-013).
+let private notTyped (p: Payload) : bool =
+    match p.Source with
+    | None | Some "user" -> false
+    | Some "sdk" when StepSessions.entry () = Some "claude-desktop" -> false
+    | _ -> true
+
+/// Spec 025 FR-007: `reins off` and `reins on` as the whole message, under the conditions of an answer to a gate. What became of it.
+let private laneWord (project: string) (p: Payload) (now: DateTime) : string list =
+    let prompt = defaultArg p.Prompt ""
+    match RunGuard.answerText prompt with
+    | "reins off" | "reins on" as word when p.AgentId.IsNone && LaneOnly.isOn project ->
+        let refused (why: string) = [ $"reins: `{word}` was not recorded: {why}. The human {LaneOnly.howToFree project false p.SessionId}" ]
+        match p.SessionId with
+        | None -> refused "the host gave no id of the chat"
+        | _ when p.Copilot -> refused "a message in a chat of Copilot is no proof that the human typed it"
+        | _ when isCardChat project p -> refused "this chat was started for a card"
+        | _ when notTyped p -> refused $"the host says that no human typed it here (source: {HandoffRules.oneLine p.Source.Value})"
+        | Some chat when word = "reins off" ->
+            match LaneOnly.beginInChat project chat prompt p.SentIn now with
+            | Ok true -> [ "reins: noted: this chat may change files without a lane until the human types `reins on`. Who sent the message is looked up at the first change, and only the human's counts. While a run is in progress its rules hold all the same." ]
+            | Ok false -> [ "reins: this chat is free already, until the human types `reins on`." ]
+            | Error e -> refused e
+        | Some chat ->
+            match LaneOnly.finish project chat now with
+            | Ok true -> [ "reins: noted: every change in this chat goes through a lane again." ]
+            | Ok false -> [ "reins: this chat had no bypass; every change goes through a lane." ]
+            | Error e -> [ $"reins: `reins on` was not recorded: {e}" ]
+    | _ -> []
+
 /// `readable`: the payload is JSON. `told` gets what there is to say about an answer as soon as that is settled.
 let private promptSubmit (readable: bool) (told: string list -> unit) (p: Payload) (now: DateTime) : HookResult =
     // Spec 019: a message holding a built-in pattern hit is blocked before anything else (no card, no gate answer is
@@ -1549,7 +1695,7 @@ let private promptSubmit (readable: bool) (told: string list -> unit) (p: Payloa
     | _ :: _ as hits -> { ok0 with Out = promptBlockJsonWith (Secrets.allowlistNote project) hits }
     | [] ->
     match project with
-    | Some project when not (hasAnySession project) -> ok0
+    | Some project when not (hasAnySession project) -> { ok0 with Out = String.Join("", laneWord project p now |> List.map (fun l -> l + "\n")) }
     | Some project ->
         // D4: the human's answer comes first (only their own message: no agent_id); the card asks git for the remote.
         let ofCard = isCardChat project p
@@ -1579,11 +1725,11 @@ let private promptSubmit (readable: bool) (told: string list -> unit) (p: Payloa
                 let what = match message with RunGuard.Foreign what -> what | _ -> "only a note of the app"
                 let advice = match ReviewParts.namesForeign (defaultArg p.Prompt "") with Some how -> $" {how}. An answer given before stays." | None -> ""
                 noAnswer project $"It holds {what}, which is no word of the human; an answer is typed alone.{advice}"
-            // the desktop app gives `sdk` for what the human types (FR-013)
-            elif (match p.Source with None | Some "user" -> false | Some "sdk" when StepSessions.entry () = Some "claude-desktop" -> false | _ -> true) then
+            elif notTyped p then
                 noAnswer project $"The host says that no human typed it here (source: {HandoffRules.oneLine p.Source.Value})."
             elif not readable then [ (notKnown answerCheckMs p "could not read the message").TrimEnd '\n' ] |> List.filter ((<>) "")
             else promptAnswers project p now
+        let gates = laneWord project p now @ gates
         told gates
         // The card on every message (FR-097) and the mismatch check (FR-098); a hit writes the notice.
         let notice = mayRaiseNotice (p.AgentId.IsSome || ofCard || (match arrival with StepSessions.Arrived _ | StepSessions.Refused _ -> true | _ -> false)) (anyKind Steps.LegacyInProgress (sessionKinds project))
@@ -1664,6 +1810,11 @@ let private onFailure (checkMs: int) (event: string) (p: Payload) (told: string 
         { Out = ""
           Err = $"reins: edit blocked: the edit could not be checked ({what}), and a session is in progress here. Send it again, a long one in several calls."
           Code = 2 }
+    // spec 025: the same without a run, on every host
+    elif event = "pre-edit" && failed.IsEmpty && knownToBeOpen checkMs (fun () -> laneRule p |> Option.exists (fun project -> not (LaneOnly.isFree project p.SessionId))) then
+        { Out = ""
+          Err = $"reins: edit blocked: it could not be checked ({what}), and in this workspace every change of an agent goes through a lane. Send it again, a long one in several calls."
+          Code = 2 }
     elif event = "pre-bash" && runIsOpen () then notChecked "a session is in progress here"
     elif failed.IsEmpty then
         let out =
@@ -1695,6 +1846,7 @@ let private unparsableCheck (p: Payload) : HookResult =
     match findProject p.Cwd with
     | Some project ->
         unparsablePreEdit (anyKind Steps.AgentStepsInProgress (sessionKinds project)) (requiredFailed project)
+        |> andThen (fun () -> if (laneRule p).IsSome then laneBlock project p "edit blocked, its payload cannot be read" else ok0)
     | _ -> ok0
 
 /// `work` within its time box, and `checkMs` more to see whether an answer may be lost. Never throws. Work that did not end in

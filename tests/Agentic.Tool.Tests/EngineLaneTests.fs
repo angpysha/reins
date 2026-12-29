@@ -123,15 +123,17 @@ let private installProject (s: Scratch) : string =
     git s [ "commit"; "-q"; "-m"; "install" ] |> ignore
     out
 
-let private confirmLane (s: Scratch) (session: string) (lane: string) =
+let private confirmLaneAs (source: string) (s: Scratch) (session: string) (lane: string) =
     ok "checkpoint" (reins s [ "checkpoint"; "start"; session; "1"; "1.1"; "developer"; "e2e" ]) |> ignore
     let p = Path.Combine(s.Root, "_code_agent", session, "state.json")
     let o = JsonNode.Parse(File.ReadAllText p) :?> JsonObject
     o["lane_status"] <- JsonValue.Create "confirmed"
     o["flow"] <- JsonValue.Create lane
     o["lane"] <- JsonValue.Create lane
-    o["lane_decision_source"] <- JsonValue.Create "human_accepted_proposal"
+    o["lane_decision_source"] <- JsonValue.Create source
     File.WriteAllText(p, o.ToJsonString())
+
+let private confirmLane = confirmLaneAs "human_accepted_proposal"
 
 // ---- cards ------------------------------------------------------------------
 
@@ -217,6 +219,20 @@ let private humanSays (s: Scratch) (text: string) : string =
     Assert.Equal(0, c)
     o
 
+/// What `pre-edit` says to an agent that edits a file: 0 lets it, 2 blocks it.
+let private agentEdits (s: Scratch) (file: string) : int * string =
+    let payload = JsonObject()
+    payload["cwd"] <- JsonValue.Create s.Root
+    payload["hook_event_name"] <- JsonValue.Create "PreToolUse"
+    payload["session_id"] <- JsonValue.Create chat
+    payload["agent_id"] <- JsonValue.Create "a1"
+    payload["agent_type"] <- JsonValue.Create "developer"
+    payload["tool_name"] <- JsonValue.Create "Edit"
+    let input = JsonObject()
+    input["file_path"] <- JsonValue.Create(Path.Combine(s.Root, file))
+    payload["tool_input"] <- input
+    sh s.Root [ "AGENTIC_PIPELINE_HOME", s.Home ] (Some(payload.ToJsonString())) "dotnet" [ dll; "hook"; "pre-edit" ]
+
 let private gateDone (s: Scratch) (session: string) (key: string) (verdict: string) : int * string * string =
     let c, o = reins s [ "step"; "done"; session; key; "--verdict"; verdict ]
     c, o, o
@@ -263,7 +279,18 @@ let ``install and apply on a scratch project run clean, then the micro lane runs
             Assert.Contains("PASS", verify)
 
             let session = "s-micro"
-            confirmLane s session "micro"
+            // 025 FR-001, FR-002: with the rule on, no file changes before a lane is open
+            ok "lane-only on" (reins s [ "lane-only"; "on" ]) |> ignore
+            git s [ "commit"; "-aqm"; "lane-only" ] |> ignore
+            let before, why = agentEdits s "src/calc.py"
+            Assert.Equal(2, before)
+            Assert.Contains("open a session with the lane micro yourself", why)
+            // 025 FR-014: the agent opens this lane by itself, and no other
+            confirmLaneAs Steps.agentSelfStart s "s-short" "short"
+            let refusedCode, refused = reins s [ "step"; "next"; "s-short"; "--spec"; "Fix add()" ]
+            Assert.Equal(1, refusedCode)
+            Assert.Contains("lane 'short' is not one an agent may confirm by itself", refused)
+            confirmLaneAs Steps.agentSelfStart s session "micro"
             let j = nextCards s session [ "--spec"; "Fix add() returning a-b" ]
             Assert.Equal("specify", only j)
 
@@ -275,9 +302,22 @@ let ``install and apply on a scratch project run clean, then the micro lane runs
             Assert.Equal("specify", only (nextCards s session []))
             accept s session "specify" (hand "minimal spec" [ $"{feature}/spec.md" ] "{}")
 
+            // 025 FR-013: no gate between the spec and the change
+            Assert.Equal("implement", only (nextCards s session []))
+            let inRun, whyNot = agentEdits s "src/calc.py"
+            Assert.True((inRun = 0), whyNot)
+            write s "src/calc.py" "def add(a, b):\n    return a + b\n"
+            for f in [ "a"; "b"; "c" ] do write s $"src/{f}.py" "x = 1\n"
+            accept s session "implement" (hand "add returns a + b" [ "src/calc.py" ] "{}")
+
+            // the one gate: it names the spec and says that the change is larger than the lane is for
+            let gate = nextCards s session []
+            Assert.Equal("review-impl", only gate)
+            let shown = (cardOf gate "review-impl")["gate"] :?> JsonObject
+            Assert.Equal($"{feature}/spec.md", gv shown["show_file"])
+            Assert.Contains("It changed 4 outside of tests, _code_agent/ and specs/: src/a.py, src/b.py, src/c.py, src/calc.py.", gv shown["message"])
             // refused gate: the human has not replied, so --verdict is refused and nothing resumes
-            Assert.Equal("review-spec", only (nextCards s session []))
-            let c0, out0, _ = gateDone s session "review-spec" "approve"
+            let c0, out0, _ = gateDone s session "review-impl" "approve"
             Assert.Equal(1, c0)
             Assert.Contains("no human answer recorded", out0)
             // an answer typed by a subagent (the hook payload carries agent_id) is not the human's
@@ -288,31 +328,29 @@ let ``install and apply on a scratch project run clean, then the micro lane runs
             agentPayload["session_id"] <- JsonValue.Create chat
             agentPayload["agent_id"] <- JsonValue.Create "a1"
             sh s.Root [ "AGENTIC_PIPELINE_HOME", s.Home ] (Some(agentPayload.ToJsonString())) "dotnet" [ dll; "hook"; "prompt-submit" ] |> ignore
-            let c1, _, _ = gateDone s session "review-spec" "approve"
+            let c1, _, _ = gateDone s session "review-impl" "approve"
             Assert.Equal(1, c1)
             // a word that is not an option of the gate is refused as such
             humanSays s "approve" |> ignore
-            let c2, out2, _ = gateDone s session "review-spec" "maybe"
+            let c2, out2, _ = gateDone s session "review-impl" "maybe"
             Assert.Equal(1, c2)
             Assert.Contains("is not an option", out2)
-            let c3, out3, _ = gateDone s session "review-spec" "approve"
+            let c3, out3, _ = gateDone s session "review-impl" "approve"
             Assert.True((c3 = 0), out3)
 
             // 018 T014: the gate answered through the engine wrote its decision record
-            let decisions = ok "gates decisions" (reins s [ "gates"; "decisions"; "--gate"; "review-spec" ])
-            Assert.Contains("review-spec (spec, lane pipeline-micro, session s-micro): approve [chat, human-attested]", decisions)
+            let decisions = ok "gates decisions" (reins s [ "gates"; "decisions"; "--gate"; "review-impl" ])
+            // (this chat has no file, so the host does not say who typed the word)
+            Assert.Contains($"review-impl (other, lane pipeline-micro, session s-micro): approve [chat, {GateRecords.senderUnknown}]", decisions)
 
-            Assert.Equal("implement", only (nextCards s session []))
-            write s "src/calc.py" "def add(a, b):\n    return a + b\n"
-            accept s session "implement" (hand "add returns a + b" [ "src/calc.py" ] "{}")
-
-            Assert.Equal("review-impl", only (nextCards s session []))
-            answerGate s session "review-impl" "approve"
+            // SC-003: that was the one answer of the human
             Assert.Equal("closeout", only (nextCards s session []))
             accept s session "closeout" (hand "closed" [] "{}")
             let fin = nextCards s session []
             Assert.Equal("completed", fin["status"].GetValue<string>())
-            Assert.Empty(cardKeys fin)))
+            Assert.Empty(cardKeys fin)
+            // the run is over: the next change needs a lane of its own
+            Assert.Equal(2, fst (agentEdits s "src/calc.py"))))
 
 // ---------------------------------------------------------------------------
 // The short lane: owner cards, fan-out, the review gate (017 T020), a human retry

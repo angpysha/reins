@@ -67,7 +67,7 @@ these pass, in order: **ready manifest → session bound → lane confirmed**.
 | `catalog_version` ≠ the first number of `reins version` | Stop. Run `reins update` (keeps your settings, re-links IDEs, verifies). |
 | `spec_kit.enabled` but `.specify/` missing | Stop. Run `reins update` (initializes Spec Kit + one integration per IDE). |
 | No `_code_agent/{session}/` or incomplete `state.json` | Stop. Coordinator **creates/resumes** the session and binds Spec Kit twin ids (`feature_directory` + `.specify/feature.json`) before specialists. |
-| `lane_status=pending_human_decision` / no `flow` | Stop. Reply with an explicit lane id from `reins lanes`. Vague “just do it” is not enough — coordinator re-asks; `step next` refuses a session without a confirmed lane. |
+| `lane_status=pending_human_decision` / no `flow` | A small change that fits a lane with `self_start` (`micro`): the coordinator opens it by itself and says so. Else stop. Reply with an explicit lane id from `reins lanes`. Vague “just do it” is not enough — coordinator re-asks; `step next` refuses a session without a confirmed lane. |
 | Verify named MISS (pack skill, beads rule, host projection) | Fix the named gap, re-run verify, then restart SDLC. |
 
 Entry skill: `core/skills/sdlc-orchestrator/SKILL.md` · Agent (preflight):
@@ -87,12 +87,12 @@ Or invoke the **`sdlc-orchestrator`** skill / **`coordinator`** agent.
 
 The coordinator will:
 
-1. **Preflight** — refuse start until manifest is ready, session is bound, and you confirm
-   a lane (see table above).
+1. **Preflight** — refuse start until manifest is ready, session is bound, and the lane is
+   confirmed (see table above).
 2. **Create or resume** `_code_agent/{YYYYMMDD-slug}/` and bind `state.json` to the Spec Kit
    `feature_directory` (and `.specify/feature.json`) **before** any specialist runs.
 3. Propose the **cheapest safe lane** (from `reins lanes`) and wait for your
-   explicit lane id — never silent `flow`.
+   explicit lane id. Only `micro` it opens by itself, for a small change, and tells you in one line.
 4. After confirm: create/switch the **git branch** with the always-on **branch-format**
    skill (`{type}/{ISO-week}-{slug}` when the Spec Kit branch-format preset is installed;
    Spec Kit feature dirs stay `specs/NNN-slug`) and drive the matching **`/speckit.*`**
@@ -119,11 +119,27 @@ flowchart and step table are **generated from the lane packages** in
 lists the lanes of your install (packs and project lanes included).
 
 The coordinator **proposes** the **cheapest safe lane** and waits for your explicit lane id.
+A lane with `self_start: true` (`micro`) it opens without asking when the change fits: no API, data,
+infrastructure or auth change, and not more than three files expected. You then approve once, the finished change.
 If you ask for a heavier lane than needed, it **warns you** to save tokens; you can override.
 
 **Practical guide:** [lanes-and-checkpoints.md](lanes-and-checkpoints.md)
 
 Tag: `flow: <lane id>` on the tracker issue + `state.json`.
+
+### No agent work outside a lane
+
+`reins lane-only on` (in a terminal) switches a rule on for a workspace and its session copies: without a run in
+progress no agent changes a file there or in a listed repo. An edit is blocked, and the message says how to go on: the
+agent opens a `micro` session itself for a small change, and proposes a lane for a larger one. Files git ignores,
+`_code_agent/`, `specs/` and `.agents/` stay free.
+
+Only you free a chat, one at a time: type `reins off` as a whole message in Claude Code (`reins on` ends it), or run
+`reins lane-only bypass --chat ID` in a terminal, which is the only way for Copilot. The block names the command with the
+id. A new chat is under the rule again. The files a freed chat changed are kept for the dashboard, without their content.
+
+The rule works through the hooks of `reins`, so a host without them does not have it, and a command is checked by its text
+alone: a script or a build tool that writes files is not seen.
 
 ---
 
@@ -457,10 +473,10 @@ Coordinator tags `flow: short` → spec → plan → tasks (one card per paralle
 ### Trivial one-file change (micro)
 
 ```text
-Run SDLC for: fix typo in log message in RateLimitService (micro lane)
+Run SDLC for: fix typo in log message in RateLimitService
 ```
 
-Coordinator tags `flow: micro` → minimal spec → your approval → implement (code plan in `_code_agent/.../artifacts/tasks/`, unit tests) → your approval → closeout/PR. No plan, tasks, test or review step.
+Coordinator opens `micro` by itself, says so and tags `flow: micro` → minimal spec → implement (code plan in `_code_agent/.../artifacts/tasks/`, unit tests) → your approval of the short spec and the change → closeout/PR. No plan, tasks, test or review step. When more than three files changed (tests, `_code_agent/` and `specs/` not counted), the gate says so in a `WARN`; reject when the work needs a larger lane.
 
 ### Exploration (spike)
 

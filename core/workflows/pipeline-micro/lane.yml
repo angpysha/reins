@@ -5,6 +5,8 @@ cost_rank: 20
 risks_if_wrong: "Hidden design impact ships without a plan or tester pass"
 delivers_code: true
 feature_owner: false
+# the agent may confirm this lane by itself (lane_decision_source agent_self_start)
+self_start: true
 order: 20
 # estimates, not yet tuned from run metrics
 budgets:

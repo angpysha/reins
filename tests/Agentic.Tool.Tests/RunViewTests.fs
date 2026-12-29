@@ -26,7 +26,7 @@ let private tree (dir: string) : Map<string, string> =
 let private event (at: string) (t: string) (payload: string) =
     $"{{\"at\":\"{at}\",\"type\":\"{t}\",\"payload\":{payload}}}"
 
-/// A project with session s1 on engine run r1 (micro lane copy, paused), one agent run dispatched long ago (so it
+/// A project with session s1 on engine run r1 (micro lane copy with two gates, paused), one agent run dispatched long ago (so it
 /// is stale), secret events, a run lock whose ledger approved review-spec and whose review-impl card is open with the
 /// human's answer recorded, and an old-style session s0 with only an events.jsonl line of the older log format.
 let private fixture (root: string) (f: string -> string -> unit) =
@@ -35,10 +35,9 @@ let private fixture (root: string) (f: string -> string -> unit) =
         let project = Path.Combine(root, "p")
         Directory.CreateDirectory project |> ignore
         File.WriteAllText(Path.Combine(project, "pipeline.manifest.json"), """{"status":"ready","hosts":["claude"]}""")
-        let micro = (Lanes.discover (SkillMetaTests.realCatalogRoot ()) [] None).Lanes |> List.find (fun l -> l.Lane = "micro")
         let runDir = Path.Combine(project, ".specify", "workflows", "runs", "r1")
         Directory.CreateDirectory runDir |> ignore
-        File.Copy(Path.Combine(micro.SourceDir, "workflow.yml"), Path.Combine(runDir, "workflow.yml"))
+        File.WriteAllText(Path.Combine(runDir, "workflow.yml"), TestHelpers.twoGateMicro)
         File.WriteAllText(Path.Combine(runDir, "state.json"), """{"run_id":"r1","workflow_id":"pipeline-micro","status":"paused","current_step_id":"review-impl","step_results":{}}""")
         let sdir = Path.Combine(project, "_code_agent", "s1")
         Directory.CreateDirectory sdir |> ignore

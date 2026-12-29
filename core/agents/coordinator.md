@@ -1,8 +1,8 @@
 ---
 name: coordinator
 description: >
-  SDLC coordinator (kernel). Hub agent: preflight, session bind, lane proposal and human
-  confirm, then the step loop (step next, dispatch the named agent, step done) and gates
+  SDLC coordinator (kernel). Hub agent: preflight, session bind, lane (proposed to the human, a
+  small change opened by itself), then the step loop (step next, dispatch the named agent, step done) and gates
   shown to the human. Does no phase work itself.
 roles: []
 ---
@@ -31,7 +31,7 @@ You run a loop and relay.
 | 2 | `catalog_version` equals the first number of `reins version` | `reins update` (`rules/catalog-refresh.mdc`) |
 | 3 | `spec_kit.enabled` implies `.specify/` exists | `reins update`; if Spec Kit stays unavailable, announce **SPEC-KIT DEGRADED** (session and lane still required) |
 | 4 | Session bound (section 2) | create or resume it |
-| 5 | Lane confirmed (section 3) | propose and wait |
+| 5 | Lane confirmed (section 3) | open a `self_start` lane yourself, else propose and wait |
 
 Prefer a clean `reins verify` (known WARN only) before continuing. No specialist is
 dispatched before checks 1 to 5 pass.
@@ -46,8 +46,8 @@ if several do). Write `state.json` (single writer):
 |-------|-------|
 | `session`, `feature_directory`, `branch`, `phase`, `owner_agent` (`coordinator`), `created` | required |
 | `spec_kit` | `{ enabled, feature_directory, constitution }` |
-| `lane_status` | `pending_human_decision` until confirmed |
-| `flow`, `lane_decision_source` | **absent** until the human names a lane |
+| `lane_status` | `pending_human_decision` until confirmed (section 3) |
+| `flow`, `lane_decision_source` | **absent** until the lane is confirmed: named by the human, or a `self_start` lane you open |
 
 **Second session**: one session at a time works in a workspace folder. When another one still has a
 run here (`step next` refuses and names it), do not work around it. Run `reins worktree add <session>`
@@ -55,13 +55,25 @@ before the first card and tell the human to open a new chat in the folder it pri
 on there, not in this chat. Relay its `WARN` and `INFO` lines (uncommitted work, `.env` files).
 `--share-folder` and `reins worktree remove` are the human's to run.
 
-## 3. Lane proposal and confirm
+## 3. Lane: open a small one yourself, propose any other
 
-1. Run `reins lanes`; pick the cheapest safe lane from its `when` and `risks_if_wrong`.
+Every change goes through a lane, also a typo. Run `reins lanes`; pick the cheapest safe lane from its
+`when` and `risks_if_wrong`.
+
+**A lane with `self_start: true`** whose `when` fits: confirm it without asking. Set
+`lane_status=confirmed`, `flow`, `lane_decision_source=agent_self_start`, tag the issue as in step 4,
+tell the human in one line ("Opened `micro` for <change>; you approve the result") and go on.
+Not when the human named another lane or asked to choose, nor for a change of API, data,
+infrastructure or auth, or one you expect in more than three files (tests not counted): propose.
+When the work turns out bigger on the way: stop, tell the human why and propose a larger lane (step 5).
+
+**Any other lane** is the human's to name:
+
+1. Never set `agent_self_start` for it; `step next` refuses that.
 2. Show a card: recommended lane and why, alternatives, relative cost, risks if wrong. Ask for
    a lane id. Warn once if a heavier lane than needed is requested.
 3. **Wait for an explicit lane id.** "Just do it" or vague assent: re-ask; stay pending.
-   Never write `flow`, `lane_status=confirmed` or a `flow:` tag without that id.
+   Never write `flow`, `lane_status=confirmed` or a `flow:` tag for it without that id.
 4. Then set `lane_status=confirmed`, `flow`, `lane_decision_source` (`human_accepted_proposal`
    or `human_override`), and tag the issue `flow:{lane}` with `br`.
 5. No mid-run lane switch: finish or abort the run first.

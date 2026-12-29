@@ -54,3 +54,16 @@ let deleteTree (dir: string) =
             Thread.Sleep 200
             go (n - 1)
     go 5
+
+/// `pipeline-micro` as it was before spec 025, for a run that began then.
+let twoGateMicro =
+    let gate (id: string) (message: string) (input: string) =
+        $"  - id: {id}\n    type: gate\n    message: \"{message}\"\n    options: [approve, reject]\n    on_reject: abort\n    verdict_input: {input}\n"
+    let verdict (name: string) = $"  {name}:\n    type: string\n    enum: [\"\", approve, reject]\n    default: \"\"\n"
+    "schema_version: \"1.0\"\nworkflow:\n  id: \"pipeline-micro\"\ninputs:\n  session:\n    type: string\n    required: true\n  spec:\n    type: string\n    required: true\n"
+    + verdict "spec_verdict" + verdict "impl_verdict"
+    + "steps:\n  - id: specify\n    type: agent\n    command: speckit.specify\n    role: requirements\n"
+    + gate "review-spec" "Approve minimal spec before implement." "spec_verdict"
+    + "  - id: implement\n    type: agent\n    command: speckit.implement\n    role: implement\n"
+    + gate "review-impl" "Approve micro implementation before verify and closeout." "impl_verdict"
+    + "  - id: verify\n    type: shell\n    run: \"true\"\n  - id: closeout\n    type: agent\n    role: infra\n"

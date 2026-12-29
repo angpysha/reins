@@ -124,6 +124,16 @@ let stopWhenUnreadable (verb: string) (root: string) (files: string list) : unit
 // `orchestration.dispatch` (the T027 switch) is gone since D (T096): every lane runs on agent steps. A manifest that
 // still has the key keeps it (user-owned, `verify` prints one INFO that it is ignored).
 
+/// Spec 025 FR-001: `orchestration.lane_only` of the manifest, and what is wrong with it. A value that is no boolean counts as on.
+let laneOnlyOf (manifest: JsonObject) : bool * string option =
+    match manifest["orchestration"] with
+    | :? JsonObject as o when o.ContainsKey "lane_only" ->
+        match o["lane_only"] with
+        | :? JsonValue as v when v.GetValueKind() = JsonValueKind.False -> false, None
+        | :? JsonValue as v when v.GetValueKind() = JsonValueKind.True -> true, None
+        | _ -> true, Some "orchestration.lane_only must be true or false; until it is, it counts as true"
+    | _ -> false, None
+
 let writeObject (path: string) (node: JsonObject) =
     ensureDir (Path.GetDirectoryName(path))
     PathSafety.SafeFile.Replace(path, node.ToJsonString(writeOptions) + Environment.NewLine)

@@ -1,12 +1,12 @@
 import { useMemo } from 'react'
-import type { Hub, Workspace } from '../api/types'
+import type { Bypass, Hub, Workspace } from '../api/types'
 import { findSession, parentOf, repoName } from '../lib/hub'
 import { specKit, workspaceStatus } from '../lib/status'
 import { plural } from '../lib/time'
 import { couldHaveUsage, isCollected, rangeOf, rankBy, sliceOf } from '../lib/usage'
 import type { Group, UsageView } from '../lib/usage'
 import { useDataTime } from '../state/browser'
-import { Empty, Facts, Link, PageTitle, Problems, Section, StatusPill, Table, Tag, Tags, Time, card, cell, muted, row, wrap } from './kit'
+import { Command, Empty, Facts, Link, PageTitle, Problems, Section, StatusPill, Table, Tag, Tags, Time, card, cell, muted, row, wrap } from './kit'
 import { RepoRow, SessionTable, Unrouted, Updated } from './shared'
 import { Breakdown, Choice, EstimateNote, Figures, Gaps, LimitsLine, PeriodChoice, RangeText, RankChoice, TopSessions, groupLabel } from './usage'
 
@@ -92,6 +92,12 @@ export function WorkspacePage({ hub, workspace: w, usage, onUsage }: Props) {
               </tr>
             ))}
           </Table>
+        </Section>
+      )}
+
+      {(!Object.hasOwn(noInstall, w.availability) || w.bypasses.length > 0) && (
+        <Section id="outside" title="Work outside the pipeline" note="Chats that you freed from the rule that every change of an agent goes through a lane.">
+          <Outside workspace={w} />
         </Section>
       )}
 
@@ -203,5 +209,55 @@ function SkillGroup({ title, skills }: { title: string; skills: string[] }) {
       <h3 className={`mb-1 text-xs ${muted} ${wrap}`}>{title}</h3>
       <Tags items={skills} />
     </div>
+  )
+}
+
+const hostName: Record<string, string> = { claude: 'Claude Code', copilot: 'GitHub Copilot' }
+
+function Outside({ workspace: w }: { workspace: Workspace }) {
+  return (
+    <>
+      {!w.lane_only && !Object.hasOwn(noInstall, w.availability) && (
+        <div className="mb-3 text-sm">
+          <p className={muted}>The rule is off here: an agent can change files without a session, and nothing of that is shown. To switch it on, in a terminal:</p>
+          <Command command="reins lane-only on" folder={w.path} />
+        </div>
+      )}
+      {w.bypasses.length > 0 ? (
+        <Table label="Work outside the pipeline" head={['Chat', 'State', 'Freed', 'Changed files']}>
+          {w.bypasses.map((b, i) => (
+            <tr key={`${i}:${b.chat}`} className={row}>
+              <th scope="row" className={`${cell} font-normal`}>
+                <span className="font-mono text-xs">{b.chat}</span>
+                <span className={`block ${muted}`}>{b.host === null ? 'Host not known yet' : (hostName[b.host] ?? b.host)}</span>
+              </th>
+              <td className={cell}>
+                <StatusPill status={b.ended === null ? { label: 'Open', tone: 'warning', icon: 'alert', hint: 'This chat may change files without a lane' } : { label: 'Ended', tone: 'neutral', icon: 'check' }} />
+              </td>
+              <td className={cell}>
+                <Time at={b.begun} />
+                <span className={`block ${muted}`}>{b.how === 'terminal' ? 'in a terminal' : 'in the chat'}</span>
+              </td>
+              <td className={cell}><BypassFiles bypass={b} /></td>
+            </tr>
+          ))}
+        </Table>
+      ) : (
+        w.lane_only && <Empty>No chat was freed.</Empty>
+      )}
+    </>
+  )
+}
+
+function BypassFiles({ bypass: b }: { bypass: Bypass }) {
+  if (b.files_total === 0) return <span className={muted}>None seen</span>
+  return (
+    <details>
+      <summary className="cursor-pointer">{plural(b.files_total, 'file')}</summary>
+      <ul className={`mt-1 space-y-0.5 font-mono text-xs ${wrap}`}>
+        {b.files.map((f) => <li key={f}>{f}</li>)}
+      </ul>
+      {b.files_total > b.files.length && <p className={`mt-1 ${muted}`}>and {b.files_total - b.files.length} more</p>}
+    </details>
   )
 }

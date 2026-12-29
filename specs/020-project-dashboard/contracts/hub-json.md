@@ -61,7 +61,19 @@ interface Workspace {
   sessions: Session[]          // newest first; those of the session copies too, each name once
   copies: SessionCopy[]        // spec 021 FR-028
   usage: WorkspaceUsage
+  lane_only: boolean           // spec 025: every change of an agent goes through a lane
+  bypasses: Bypass[]           // spec 025: chats the human freed from that rule, newest first; empty with the rule off and none before
   problems: string[]
+}
+
+interface Bypass {
+  chat: string                 // the first 8 characters of its id
+  host: 'claude' | 'copilot' | null  // null: given in a terminal and not used yet
+  begun: string
+  ended: string | null         // null: still open
+  how: 'chat' | 'terminal'     // `reins off` in the chat, or `reins lane-only bypass`
+  files_total: number
+  files: string[]              // paths in the workspace that an edit tool changed, at most 200 for a chat
 }
 
 interface Repo {
@@ -292,6 +304,7 @@ Rules:
 - A repo with its own install stays a full entry in `workspaces[]`. `own_install` points at it, and the page shows it inside the repo instead of at the top level. Its attention items carry its own workspace id.
 
 - The sessions of a copy count for the workspace: `counts`, `status`, `updated_at`, `usage`, `attention`, and `status` and `current` of the repos. `git` of a repo is always the state in the workspace folder. Commands for a session are run in `copy`, else in `path` of the workspace.
+- `lane_only` and `bypasses` of a workspace are those of its session copies too. A `reins off` is in `bypasses` from the first change on, when it is known that the human typed it. What an agent changes with the rule off, or by a command, is not in `files`.
 - A session copy is never a workspace of its own. A registered one is left out when its workspace is there, else it stays with a problem line that names the workspace.
 - A session folder that lies in the workspace and in a copy (it came with a commit) is the workspace's, except the session a copy was made for.
 - A document has time limits, 8 s for the workspaces, 4 s for the session copies and 4 s for git. What is late is `path_unavailable`, a copy with a `problem`, or `git: null` with a problem line, and the next request picks it up.

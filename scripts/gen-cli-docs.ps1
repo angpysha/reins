@@ -13,7 +13,7 @@ function Format-Words { param([string]$Text)
     [regex]::Replace($Text, '(`[^`]*`)|(?<=^|\s)([("]*)([^\s`]*(?:\*|<[a-z])[^\s`]*?)([.,;:)"]*)(?=\s|$)', { param($m) if ($m.Groups[1].Success) { $m.Value } else { "$($m.Groups[2])``$($m.Groups[3])``$($m.Groups[4])" } })
 }
 
-$commands = @('install', 'update', 'recommend', 'apply', 'sync', 'verify', 'dashboard', 'speckit-packages', 'lanes', 'tools', 'checkpoint', 'queue', 'panel', 'pace', 'key', 'runs', 'step', 'usage', 'hook', 'workspace', 'repos', 'worktree', 'secrets', 'skills', 'owner', 'review', 'gates', 'setup', 'prior-work', 'map', 'semantic', 'memory', 'recall', 'toon', 'version')
+$commands = @('install', 'update', 'recommend', 'apply', 'sync', 'verify', 'dashboard', 'speckit-packages', 'lanes', 'tools', 'checkpoint', 'queue', 'panel', 'pace', 'key', 'runs', 'step', 'usage', 'hook', 'workspace', 'repos', 'worktree', 'lane-only', 'secrets', 'skills', 'owner', 'review', 'gates', 'setup', 'prior-work', 'map', 'semantic', 'memory', 'recall', 'toon', 'version')
 $sb = [Text.StringBuilder]::new()
 [void]$sb.AppendLine('# reins command reference')
 [void]$sb.AppendLine()

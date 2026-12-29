@@ -340,6 +340,11 @@ function WorkspaceCard({ hub, workspace: w }: { hub: Hub; workspace: Workspace }
           {countText(w.counts)}
           {w.counts.secret_events > 0 && `, ${plural(w.counts.secret_events, 'secret event')}`}
         </p>
+        {w.bypasses.some((b) => b.ended === null) && (
+          <p className="mt-1 text-sm">
+            <StatusPill status={{ label: 'Outside the pipeline', tone: 'warning', icon: 'alert' }} /> {plural(w.bypasses.filter((b) => b.ended === null).length, 'chat')} may change files without a lane
+          </p>
+        )}
         <Problems items={w.problems} />
       </header>
       <ul>

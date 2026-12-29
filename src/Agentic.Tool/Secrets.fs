@@ -741,6 +741,10 @@ let runsPriorWorkAnswer (command: string) : bool = namesHumanCommand "prior-work
 /// Spec 021 FR-027.
 let runsWorktreeRemove (command: string) : bool = namesHumanCommand "worktree" "remove" [ "add"; "list" ] command
 
+/// Spec 025: the rule, and the bypass of a chat. Only the look at them is free.
+let runsLaneOnly (command: string) : bool =
+    [ "on"; "off"; "bypass"; "end" ] |> List.exists (fun verb -> namesHumanCommand "lane-only" verb [ "show" ] command)
+
 let private reviewFree = [ "open"; "submit"; "verdict"; "lessons"; "triage"; "findings"; "parts" ]
 
 /// The one form of `reins review answer` that an agent may run: it can only take the answer the human typed in the chat.
@@ -1140,11 +1144,17 @@ let private withValues (segments: string list list) : string list list =
 /// Looked for from every quote, also from one that ends another text: which one opens cannot be told here.
 let private quotedRx = Regex(@"(?=(['""`])((?:(?!\1)\S)+)\1)", RegexOptions.CultureInvariant)
 
+/// An address, or a file on another machine; `C:\` is none.
+let private elsewhereRx = Regex(@"\A[\w.+@-]{2,}:", RegexOptions.CultureInvariant)
+
 /// A Bash command writes, unpacks, moves or takes away something at a path for which `isThere` says yes: the plain forms of
 /// `writesTo`, a folder copied beside it under its name, `git clone`, `curl -o`, `tar -x` and the like, and a script given in the
 /// command that writes and holds a quoted text without spaces for which `isNamed` says yes. Running a program that lies there is
 /// none of it. Not seen: a script file, and a path made in parts or of a variable that gets its value in another way.
-let rec writesInto (isNamed: string -> bool) (isThere: string -> bool) (cwd: string option) (command: string) : bool =
+///
+/// `wide`: the place is a whole workspace, and there every word would be a path in it. So of a command only the words that name what it
+/// writes are looked at, a path with a variable or on another machine is none, and of `reins`, `git` and `br` only the redirects count.
+let rec private writesIntoWith (wide: bool) (isNamed: string -> bool) (isThere: string -> bool) (cwd: string option) (command: string) : bool =
     let command = joinedLines command
     let segments = segmentsWith true (withoutHeredocs command) |> withValues
     let isOption (w: string) = w.StartsWith '-' && w <> "-"
@@ -1153,9 +1163,13 @@ let rec writesInto (isNamed: string -> bool) (isThere: string -> bool) (cwd: str
     |> List.exists (fun (stands, seg) ->
         let stands = defaultArg stands ""
         let path (w: string) = Path.Combine(stands, fromHome (w.Replace('\\', '/').Replace(string literalDollar, "$").TrimEnd ')'))
-        let there (w: string) = w <> "" && (try isThere (path w) with _ -> false)
-        let target (w: string) = if there w then Some w else None
+        let isElsewhere (w: string) = wide && (w.StartsWith '-' || elsewhereRx.IsMatch w || (fromHome w).IndexOfAny [| '$'; '`' |] >= 0)
+        let there (w: string) = w <> "" && not (isElsewhere w) && (try isThere (path w) with _ -> false)
         let words = launched seg
+        let program = match words with w :: _ -> cmdName w | [] -> ""
+        // the script of `sed` and the size of `truncate` stand among the files
+        let mustBeThere = wide && List.contains program [ "sed"; "perl"; "truncate" ]
+        let target (w: string) = if (not mustBeThere || Path.Exists(path w) || w.Contains '*') && there w then Some w else None
         let beside (ops: string list) =
             match List.rev ops with
             | into :: (_ :: _ as from) -> from |> List.exists (fun f -> there (into.TrimEnd '/' + "/" + Path.GetFileName((f.Replace('\\', '/')).TrimEnd '/')))
@@ -1167,6 +1181,21 @@ let rec writesInto (isNamed: string -> bool) (isThere: string -> bool) (cwd: str
                   if a.StartsWith(long + "=") then a.Substring(long.Length + 1)
                   elif a.StartsWith("-" + name) && a.Length > 2 then a.Substring 2 ]
         let anyOf (args: string list) = args |> List.exists (fun a -> not (isOption a) && there (a.Substring(a.IndexOf '=' + 1)) || a.Contains '=' && there (a.Substring(a.IndexOf '=' + 1)))
+        /// What `curl` and `wget` write into: what an option names, else for a name of the server the folder.
+        let outputs (program: string) (args: string list) =
+            let after, long, here =
+                if program = "curl" then @"\A-[fgikLsSv#]*o\z", [ "--output"; "--output-dir" ], args |> List.exists (fun a -> a = "--remote-name" || Regex.IsMatch(a, @"\A-[fgikLsSv#]*O[fgikLsSv#]*\z"))
+                else @"\A-[cnNqv]*[OP]\z", [ "--output-document"; "--directory-prefix" ], not (List.contains "--spider" args)
+            let named =
+                [ for a, b in List.pairwise args do if List.contains a long || Regex.IsMatch(a, after) then b
+                  for a in args do
+                      match a.IndexOf '=' with
+                      | i when i > 0 && List.contains (a.Substring(0, i)) long -> a.Substring(i + 1)
+                      | _ -> if program = "wget" && Regex.IsMatch(a, @"\A-[cnNqv]*O.") then a.Substring(a.IndexOf 'O' + 1) ]
+            if named.IsEmpty && here then [ "." ] else named
+        // the shell writes what `>` names, whichever the program
+        if wide && List.contains program [ "reins"; "agentic-tool"; "git"; "br" ] then (writesTo true target seg).IsSome
+        else
         (writesTo true target seg).IsSome
         || (writesTo true target words).IsSome
         || match words with
@@ -1174,6 +1203,8 @@ let rec writesInto (isNamed: string -> bool) (isThere: string -> bool) (cwd: str
            | w :: args ->
                match cmdName w with
                | "cp" | "mv" | "rsync" | "ditto" | "ln" | "install" as c -> beside (args |> List.filter (isOption >> not)) || (c = "ditto" && List.tryLast args |> Option.exists there)
+               | "curl" | "wget" as c when wide -> outputs c args |> List.exists there
+               | "mkdir" when wide -> false // git does not see an empty folder
                | "mkdir" | "touch" | "curl" | "wget" -> anyOf args
                | "dd" -> args |> List.exists (fun a -> a.StartsWith "of=" && there (a.Substring 3))
                | "unzip" ->
@@ -1190,7 +1221,7 @@ let rec writesInto (isNamed: string -> bool) (isThere: string -> bool) (cwd: str
                         there "." || args |> List.pairwise |> List.exists (fun (a, b) -> a = "-C" && there b)
                     | _ -> false)
                | "sh" | "bash" | "zsh" | "dash" | "ksh" ->
-                   args |> List.pairwise |> List.exists (fun (a, b) -> isOption a && not (a.StartsWith "--") && a.EndsWith 'c' && writesInto isNamed isThere (Some stands) b)
+                   args |> List.pairwise |> List.exists (fun (a, b) -> isOption a && not (a.StartsWith "--") && a.EndsWith 'c' && writesIntoWith wide isNamed isThere (Some stands) b)
                | name when Regex.IsMatch(name, @"\A(?:python[\d.]*|node|ruby|perl|osascript|bun)\z") ->
                    let isCode (a: string) = Regex.IsMatch(a, @"\A(?:-[cepE]|-[np]e|--eval|--print)\z")
                    let given =
@@ -1199,6 +1230,11 @@ let rec writesInto (isNamed: string -> bool) (isThere: string -> bool) (cwd: str
                        | [] -> false
                    given && writingRx.IsMatch command && namesPlace ()
                | _ -> false)
+
+let writesInto = writesIntoWith false
+
+/// `writesInto` for a whole workspace (spec 025 FR-003).
+let writesIntoWorkspace = writesIntoWith true
 
 /// Where `GateRecords` keeps the decisions of the human, in any project; for a text also the folder around it.
 let private decisionsRx = Regex(@"(?:^|/)(?:agentic|\.agents)/+gate-decisions(?:/|$)|(?:^|/)\.git/(?:.+/)?agentic/*$", RegexOptions.IgnoreCase ||| RegexOptions.CultureInvariant)

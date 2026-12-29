@@ -2248,7 +2248,36 @@ type private Twin =
 
 type private SessionState =
     { ConfirmedLane: string option
+      /// Spec 025 FR-014: the agent confirmed the lane by itself (`lane_decision_source`).
+      SelfStarted: bool
       Twin: Twin }
+
+/// `lane_decision_source` of a lane that no human named.
+let agentSelfStart = "agent_self_start"
+
+/// Spec 025 FR-014: only a lane with `self_start` may be confirmed by the agent. A lane the registry does not know is refused elsewhere.
+let selfStartRefusal (lanes: Lanes.Lane list) (lane: string) : string option =
+    match lanes |> List.tryFind (fun l -> l.Lane = lane) with
+    | Some l when not l.SelfStart ->
+        Some $"lane '{lane}' is not one an agent may confirm by itself (state.json lane_decision_source={agentSelfStart}, and reins lanes shows no self_start: true for it). Set lane_status=pending_human_decision, remove flow and lane_decision_source, show the human the lane proposal and wait for the lane id they name. When reins lanes shows no self_start at all, the install is older: the human runs reins update"
+    | _ -> None
+
+/// More files than a lane that the agent opened by itself is for (spec 025 FR-015).
+let selfStartFiles = 3
+
+/// What the gate says when a lane that the agent opened by itself changed more than it is for. `unread`: why the changes of a card are not known.
+let selfStartWarning (files: string list) (unread: string list) : string option =
+    let counted =
+        files
+        |> List.map HandoffRules.normalizePath
+        |> List.distinct
+        |> List.filter (fun p -> not (p.StartsWith("_code_agent/", StringComparison.Ordinal) || p.StartsWith("specs/", StringComparison.Ordinal) || MarkRules.isTest p))
+        |> List.sort
+    let opened = $"WARN the agent opened this lane by itself, which is for a change of at most {selfStartFiles} files"
+    if counted.Length > selfStartFiles then
+        Some $"{opened}. It changed {counted.Length} outside of tests, _code_agent/ and specs/: {RepoChecks.shown 5 (counted |> List.map HandoffRules.oneLine)}. Reject it when the work needs a larger lane."
+    elif not unread.IsEmpty then Some $"""{opened}. How many it changed is not known: {String.Join("; ", List.distinct unread)}."""
+    else None
 
 let private readSession (sdir: string) : SessionState =
     let state = tryParseObject (Path.Combine(sdir, "state.json"))
@@ -2258,6 +2287,7 @@ let private readSession (sdir: string) : SessionState =
             if jstr s "lane_status" = Some "confirmed" then jstr s "flow" |> Option.orElse (jstr s "lane") else None)
     let wf = state |> Option.bind (fun s -> jobj s "workflow")
     { ConfirmedLane = lane
+      SelfStarted = lane.IsSome && (state |> Option.bind (fun s -> jstr s "lane_decision_source")) = Some agentSelfStart
       Twin =
         { WorkflowId = wf |> Option.bind (fun w -> jstr w "id")
           RunId = wf |> Option.bind (fun w -> jstr w "run_id")
@@ -3071,6 +3101,14 @@ let ownerGateOfGateStep (workflow: YamlMappingNode option) (gateStepId: string) 
             |> List.takeWhile (fun m -> Lanes.tryScalar m "type" <> Some "gate")
             |> List.tryPick (fun m -> OwnerLane.ownerGateOf m)
             |> Option.map (fun g -> g, (Lanes.tryScalar gateStep "verdict_file") |> Option.exists (fun v -> v <> "prior_work"))
+
+/// Spec 025 FR-013: the first gate of a lane comes after its implement step, so the spec is judged there with the change.
+let judgesSpecLate (workflow: YamlMappingNode) (gateStepId: string) : bool =
+    let top = match Lanes.trySequence workflow "steps" with Some s -> [ for c in s.Children do match c with :? YamlMappingNode as m -> yield m | _ -> () ] | None -> []
+    let before = top |> List.takeWhile (fun m -> Lanes.tryScalar m "id" <> Some gateStepId)
+    before.Length < top.Length
+    && not (before |> List.exists (fun m -> Lanes.tryScalar m "type" = Some "gate"))
+    && before |> List.exists (fun m -> Lanes.tryScalar m "role" = Some "implement")
 
 /// Spec 021 FR-008: the step whose tasks a human gate judges: the nearest top-level step before the gate that hands over
 /// `parallel_tasks`, with no other gate between them. None for any other gate.
@@ -4184,6 +4222,11 @@ let private byFileText (ctx: Context) : string =
             |> String.concat "\n\n"
     | _ -> ""
 
+/// The warning over what the cards of this engine run changed, as `step done` recorded it.
+let private selfStartedText (sdir: string) (runId: string) : string option =
+    let runs = fst (Runs.listRuns sdir) |> List.filter (fun r -> r.EngineRunId = Some runId)
+    selfStartWarning (runs |> List.collect (fun r -> jstrList r.Extra "changed_files")) (runs |> List.choose (fun r -> jstr r.Extra "changed_files_unread"))
+
 /// A gate waits for a human: its run is opened with a long stale age so a slow human is not marked stale.
 let gateStaleAfterMin = 7 * 24 * 60
 
@@ -4225,6 +4268,15 @@ let private prepareGateCard (ctx: Context) (stepId: string) : Result<Prepared, s
             match repoOrderText ctx.Project ctx.SessionDir ctx.Manifest ctx.Workflow stepId with
             | "" -> g
             | text -> { g with Message = g.Message + "\n\n" + text }
+        let g =
+            match Dossier.featureDirOf ctx.Project with
+            | Ok dir when g.ShowFile.IsNone && ctx.Workflow |> Option.exists (fun wf -> judgesSpecLate wf stepId) && File.Exists(Path.Combine(dir, "spec.md")) ->
+                { g with ShowFile = Some(rel ctx.Project (Path.Combine(dir, "spec.md"))) }
+            | _ -> g
+        let g =
+            match (if (readSession ctx.SessionDir).SelfStarted then selfStartedText ctx.SessionDir ctx.Engine.RunId else None) with
+            | Some text -> { g with Message = g.Message + "\n\n" + text }
+            | None -> g
         let card = gateCard key stepId ctx.Engine.RunId ctx.Session ctx.WorkflowId g
         let issued = { Key = key; Agent = "human"; Model = None }
         let cardPath = Path.Combine(Runs.runDir ctx.SessionDir key, "card.json")
@@ -4804,6 +4856,11 @@ let private nextCore (work: IssueLifecycle.Work) (shareFolder: bool) (acceptDirt
     | Ok laneHost ->
     // FR-099: no card while a wrong-workspace notice is unanswered.
     match Workspace.pendingMessage project with
+    | Some msg -> refused msg
+    | None ->
+    // Spec 025 FR-014.
+    let ownLane = if session.SelfStarted then session.ConfirmedLane else None
+    match ownLane |> Option.bind (fun lane -> let _, lanes, _ = Lanes.loadForTarget project in selfStartRefusal lanes lane) with
     | Some msg -> refused msg
     | None ->
     // FR-020, before anything is written; `start` asks again when it holds the folder.
@@ -6009,7 +6066,8 @@ let private completeCore (way: string) (asked: string) (sign: Sign option) (work
             match Map.tryFind (Protected.key p) journal.Last with
             | Some(st, _) -> st = Protected.stateAt project p
             | None -> false
-        let changed = changed |> List.filter (fun p -> not (Protected.isVolatile p) && not (Protected.inRoots p) && not (byTool p))
+        let ofStep = List.filter (fun p -> not (Protected.isVolatile p) && not (Protected.inRoots p) && not (byTool p))
+        let changed = ofStep changed
         // Spec 011: what `br` and the renderer write while cards claim and close issues is nobody's change: `.beads/`, and
         // the feature's `tasks.md` when it was rendered at dispatch and still is. The secret scan and the path checks see it.
         let tracker = trackerOf project manifest
@@ -6058,9 +6116,10 @@ let private completeCore (way: string) (asked: string) (sign: Sign option) (work
         // U4: files a tool generates (manifest `orchestration.generated_files`) are never out of the declared set; a
         // path that holds one of this card's declared entries (a submodule, U7; a link, reported below) is the card's.
         let generated = generatedFiles manifest
+        let ofTool (p: string) = trackersOwn p || generated |> List.exists (fun g -> HandoffRules.declaredMatch g p)
         let changedForSet =
             changed
-            |> List.filter (fun p -> not (trackersOwn p || generated |> List.exists (fun g -> HandoffRules.declaredMatch g p)))
+            |> List.filter (ofTool >> not)
             |> List.filter (fun p -> not (declared |> List.exists (fun e -> holdsEntry p e)))
         // Spec 019: gitleaks over what the step changed and its own session files. A missing or failing scanner refuses
         // without counting an attempt (the agent cannot fix it); a finding is a refusal like any other (attempt + 1).
@@ -6173,7 +6232,7 @@ let private completeCore (way: string) (asked: string) (sign: Sign option) (work
         // A diagnose run changes no tracked source (FR-051); untracked files (its own notes) and the session folder are allowed.
         // T123: the same filtered set as the declared-files check (`changed`: host volatile files, files the tool itself wrote,
         // protected roots and a parallel sibling's paths are not this run's; files a tool generates and those of the tracker are not either).
-        let ownChanged = changed |> List.filter (fun p -> not (trackersOwn p || generated |> List.exists (fun g -> HandoffRules.declaredMatch g p)))
+        let ownChanged = changed |> List.filter (ofTool >> not)
         let diagnoseReasons =
             if isDiagnose && resultField = Some "done" && skipReason.IsNone then diagnoseReasonsOf ownChanged untracked
             else []
@@ -6263,10 +6322,22 @@ let private completeCore (way: string) (asked: string) (sign: Sign option) (work
             @ (match resultField with
                | Some r when r <> "done" && verdict.Reasons.IsEmpty -> [ $"result: {r}" ]
                | _ -> [])
+        // Spec 025 FR-015: what a lane that the agent opened by itself changed, for the card of its gate. Its cards declare no files, so
+        // `changed` is empty. After a `--retry` the baseline is new: what was recorded before it still counts.
+        let selfStarted =
+            if not session.SelfStarted then []
+            else
+                match judgedChanges stepDiff with
+                | Error why -> [ "changed_files_unread", (JsonValue.Create why :> JsonNode | null) ]
+                | Ok(files, _, _) ->
+                    let before = if isNull run.Extra["first_baseline"] then [] else jstrList run.Extra "changed_files"
+                    [ yield "changed_files", (strArray (before @ (ofStep files |> List.filter (ofTool >> not)) |> List.distinct) :> JsonNode | null)
+                      if run.Extra.ContainsKey "changed_files_unread" then yield "changed_files_unread", null ]
         let recordChecks (r: Runs.Run) =
             withExtra
                 r
-                [ yield "files_check", JsonValue.Create(HandoffRules.filesCheckName verdict.FilesCheck)
+                [ yield! selfStarted
+                  yield "files_check", JsonValue.Create(HandoffRules.filesCheckName verdict.FilesCheck)
                   match skipReason with
                   | Some why -> yield "files_check_reason", JsonValue.Create(why)
                   | None ->

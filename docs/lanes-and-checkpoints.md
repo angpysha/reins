@@ -45,7 +45,7 @@ What to watch:
 - **Adapt first** — `pipeline.manifest.json` must be `ready` before SDLC makes sense.
 
 The pipeline shines on **multi-step features** where you'd otherwise lose context across
-chats. For a one-file rename, say *"micro lane"* and skip the ceremony.
+chats. For a one-file rename the coordinator opens `micro` by itself; you approve once, the result.
 
 ---
 
@@ -99,10 +99,12 @@ pwsh .agents/skills/checkpoint/scripts/checkpoint.ps1 resume 20260610-offline-ca
 
 ---
 
-## Lanes — propose cheapest safe; human confirms
+## Lanes — propose cheapest safe; human confirms (`micro` opens by itself)
 
 Think of lanes as **how much SDLC you buy** for a piece of work. The coordinator **proposes**;
-you **dispose** with an explicit lane id. Agents never silently pick or tag `flow:`.
+you **dispose** with an explicit lane id. One exception: a lane with `self_start: true` in its `lane.yml`
+(`micro` only) the coordinator opens without asking, for a change with no API, data, infrastructure or
+auth in it and not more than three files expected. It tells you in one line and never does it silently.
 
 **Spec Kit flow YAML (not lanes):** `.specify/workflows/speckit/workflow.yml` defines the
 bundled Full SDD Cycle (`specify` → review gates → `plan` → `tasks` → `implement`). Your
@@ -112,7 +114,9 @@ not replace Spec Kit’s YAML, and we do not invent a parallel lane YAML.
 ```mermaid
 flowchart TD
   Start([New work]) --> Sess[Session bind]
-  Sess --> Prop[Lane proposal card]
+  Sess --> Small{Fits micro?}
+  Small -- yes --> Self[Coordinator opens micro, says so] --> MICRO
+  Small -- no --> Prop[Lane proposal card]
   Prop --> Wait{You name a lane?}
   Wait -- no --> Reask[Coordinator re-asks]
   Wait -- yes --> Confirm[state.json + br flow tag]
@@ -140,7 +144,7 @@ flowchart TD
 **Full lane Spec Kit chain:** aligns with `workflow.yml` plus pipeline extras:
 `constitution → specify → clarify → plan → checklist → tasks → analyze → implement → converge`
 
-### Propose + confirm (required)
+### Propose + confirm (required for every lane without `self_start`)
 
 1. Coordinator shows a **lane proposal card** (recommended + alternatives + rationale +
    relative cost + risks) — see
@@ -154,10 +158,10 @@ flowchart TD
 |----------------|-------|
 | `state.json` → `lane_status` | `confirmed` |
 | `state.json` → `flow` | your lane id |
-| `state.json` → `lane_decision_source` | `human_accepted_proposal` or `human_override` |
+| `state.json` → `lane_decision_source` | `human_accepted_proposal` or `human_override`; `agent_self_start` when the coordinator opened `micro` itself (`step next` refuses that for any other lane) |
 | beads (`br`) | tag `flow:{lane}` on the active issue |
 
-Until then, **no** `flow:` on the issue and specialists do not start.
+Until the lane is confirmed, **no** `flow:` on the issue and specialists do not start.
 
 ### Examples
 
@@ -428,12 +432,13 @@ Run SDLC for: per-user API rate limiting
 ### Micro lane — one-file fix
 
 ```text
-Run SDLC for: fix typo in README — micro lane
+Run SDLC for: fix typo in README
 ```
 
-1. Session created; if you already named `micro`, that is the confirm; otherwise proposal + wait.
-2. Skip phases 1–6.
-3. Developer: short code plan in session artifacts → fix → dev gate → you approve → PR.
+1. Session created; the coordinator opens `micro` by itself and says so in one line.
+2. A short spec, then the change; no gate between them.
+3. Developer: short code plan in session artifacts → fix → dev gate → you approve the spec and the change (the one gate) → PR.
+   The gate warns when more than three files changed outside of tests, `_code_agent/` and `specs/`.
 4. No Tester phase.
 
 ### Spike — explore before committing
