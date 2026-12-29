@@ -2,7 +2,7 @@
 # Hashes of every committed version of the catalog skills (tree hash), core agents (agent hash) and rules
 # (file hash), by name; definitions in src/Agentic.Tool/History.fs. update uses them to tell a copy an older
 # apply or sync made (removed or refreshed) from one the user edited (kept or moved, with a WARN).
-# Commits read: 62.
+# A hash is only ever added: the commits of a released version may be gone.
 version: 1
 skills:
   agent-reconcile:
@@ -263,6 +263,7 @@ skills:
     - fd918e57376efc895e815287ec946cced78408acf38b02645b60de09bba2dd5f
   sdlc-orchestrator:
     - 0370f4b79d44dd9fbf9ae715b81f6ea401d9af2a73f0f1bfe575f99853a51d9d
+    - 04f0c156fffcdb7c76fbad92ca2efe65da84277ccabfd08f989f1ea3060f2ce3
     - 1cfd9946a84371cb13a105e0f8f205f6685bbc5baa8f2774f089a5388db25d2c
     - 6acf16ff1648e4ce657875361dc089615ce1e059226b0b4e7602cc5b498d015a
     - 7e264a4f32496f8730c22a81bea37315566209aa2ab67a87f06d1b5dffb1f4e5
@@ -367,6 +368,7 @@ agents:
     - db62089f4615c638130af45ec119af249b32bdfe356de658a5693b2a3e35acf1
     - dbe1cd428d16498b9e37cdc199670960e5eb43c9d250c1246533b73c33d4a8f9
     - e173fa7035790cdf09ceb10a8e7a657395f59de3f1c35db7ed3277db33c457d8
+    - e2f494b1d5ca9f06e5b528af2dbf554a2cc602065b660382ec621a331e8f96a3
     - e974bee9251f0746c8c1e868b9650ee096245087bed3b3497df39b09c39d3605
     - f2a071094c29bb98125cc45482a899a40783aecf0f9ccc017375f2e9fd4941f1
   developer:

@@ -3,7 +3,8 @@
 # catalog skills, core agents and rules, read from the git history of this checkout (read-only git:
 # `git log`, `git ls-tree`, `git cat-file`). The tool reads the file to tell a copy an older apply/sync made
 # (removed or refreshed on update) from one the user edited (kept or moved). Run it before a release, after
-# committing catalog changes; the output is deterministic (sorted, LF, no timestamps).
+# committing catalog changes; the output is deterministic (sorted, LF, no timestamps). Hashes the file holds
+# already are kept, also when their commits are gone (a squashed branch).
 #
 # Hash definitions: see the header of src/Agentic.Tool/History.fs (the two must agree byte for byte).
 #   -HashDir <folder>  print the tree hash of a folder instead (cross-check with the F# side).
@@ -88,6 +89,17 @@ function Add-Hash($map, [string]$name, [string]$hash) {
     [void]$map[$name].Add($hash)
 }
 
+# What the file holds already stays: a squashed branch has no commits of the versions that were released from it.
+if (Test-Path -LiteralPath $Out) {
+    $sections = @{ skills = $skills; agents = $agents; rules = $rules }
+    $map = $null; $name = $null
+    foreach ($line in [IO.File]::ReadAllLines($Out)) {
+        if ($line -cmatch '^(skills|agents|rules):$') { $map = $sections[$Matches[1]]; $name = $null }
+        elseif ($map -and $line -cmatch '^  (\S.*):$') { $name = $Matches[1] }
+        elseif ($name -and $line -cmatch '^    - ([0-9a-f]{64})$') { Add-Hash $map $name $Matches[1] }
+    }
+}
+
 foreach ($c in $commits) {
     $listing = Invoke-GitText (@('ls-tree', '-r', '-z', $c, '--') + $paths)
     $trees = @{}   # skill key -> list of @(rel, hash)
@@ -132,7 +144,7 @@ $sb = [Text.StringBuilder]::new()
 [void]$sb.Append("# Hashes of every committed version of the catalog skills (tree hash), core agents (agent hash) and rules`n")
 [void]$sb.Append("# (file hash), by name; definitions in src/Agentic.Tool/History.fs. update uses them to tell a copy an older`n")
 [void]$sb.Append("# apply or sync made (removed or refreshed) from one the user edited (kept or moved, with a WARN).`n")
-[void]$sb.Append("# Commits read: $($commits.Count).`n")
+[void]$sb.Append("# A hash is only ever added: the commits of a released version may be gone.`n")
 [void]$sb.Append("version: 1`n")
 foreach ($section in @(@('skills', $skills), @('agents', $agents), @('rules', $rules))) {
     $name, $map = $section
