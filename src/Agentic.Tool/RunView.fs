@@ -40,14 +40,7 @@ let private intOf (o: JsonObject) (name: string) : int option =
         | _ -> None
     | _ -> None
 
-let private tryParseObject (path: string) : JsonObject option =
-    try
-        if File.Exists path then
-            match JsonNode.Parse(File.ReadAllText path) with
-            | :? JsonObject as o -> Some o
-            | _ -> None
-        else None
-    with _ -> None
+let private tryParseObject = Settings.tryParseObject
 
 let private parseTime (s: string) : DateTime option =
     match DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal ||| DateTimeStyles.AssumeUniversal) with
@@ -138,17 +131,52 @@ let private isPending (s: RunState) =
 
 let private plainName = Text.RegularExpressions.Regex("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
 
-/// The snapshot of one session directory. Never throws: a problem is recorded in `problems`.
-let session (project: string) (name: string) (now: DateTime) : JsonObject =
+/// One session as it was read once: the snapshot, and what it was made from (the dashboard needs times and reasons
+/// the snapshot does not print).
+type SessionView =
+    { Json: JsonObject
+      Runs: Runs.Run list
+      Lock: RunGuard.RunLock option
+      /// The gates that wait for the human. The review gate waits for the agent while a fix is being made (spec 022).
+      OpenGates: RunGuard.OpenGate list
+      /// The definition the run was started with.
+      Workflow: YamlDotNet.RepresentationModel.YamlMappingNode option
+      Events: JournalEvent list
+      /// Spec 023: the sessions of the cards that are out, by key.
+      CardSessions: (string * StepSessions.Shown) list }
+
+/// The stale time of a project, for what waits on a session.
+let staleAfter (project: string) : int = Steps.staleAfterOf (tryParseObject (Path.Combine(project, ".agents", "registry.json")))
+
+let private sessionJson (s: StepSessions.Shown) : JsonObject =
+    let o = JsonObject()
+    o["host"] <- text s.Host
+    o["state"] <- text (StepSessions.stateName s.State)
+    o["since"] <- optText (s.Since |> Option.map Runs.utcStamp)
+    o["why"] <- optText (match s.State with StepSessions.Ended(why, _) | StepSessions.DidNotStart(why, _) | StepSessions.Unknown why -> Some why | _ -> None)
+    o["title"] <- text s.Title
+    for name, how in [ "open", s.Open; "stop", s.Stop ] do
+        o[name] <- optText (how |> Option.map (fun h -> h.Text))
+        o[name + "_command"] <- optText (how |> Option.bind (fun h -> h.Command))
+    o
+
+/// Reads one session directory. Never throws: a problem is recorded in `problems`.
+let read (project: string) (name: string) (now: DateTime) : SessionView =
     let sdir = Runs.sessionDir project name
     let o = JsonObject()
     let problems = JsonArray()
+    let mutable view = { Json = o; Runs = []; Lock = None; OpenGates = []; Workflow = None; Events = []; CardSessions = [] }
     o["session"] <- text name
     try
-        let state = tryParseObject (Path.Combine(sdir, "state.json"))
+        let statePath = Path.Combine(sdir, "state.json")
+        let state = tryParseObject statePath
+        if state.IsNone && File.Exists statePath then problems.Add(text "state.json cannot be read as a JSON object")
         let wf = state |> Option.bind (fun s -> match s["workflow"] with :? JsonObject as w -> Some w | _ -> None)
         // A run id that is not a plain name is never used as a path (state.json is a project file).
         let runId = wf |> Option.bind (fun w -> strOf w "run_id") |> Option.filter (fun id -> plainName.IsMatch id)
+        // a value of another kind would let the gates of the run vanish without a word
+        if state |> Option.exists (fun s -> not (isNull s["workflow"])) && wf.IsNone || runId.IsNone && wf |> Option.exists (fun w -> match w["run_id"] with null -> false | id -> string id <> "") then
+            problems.Add(text "state.json does not name its engine run in a way that can be read")
         let workflowId = wf |> Option.bind (fun w -> strOf w "id")
         let engineDir = runId |> Option.map (fun id -> Path.Combine(project, ".specify", "workflows", "runs", id))
         let engine = engineDir |> Option.bind (fun d -> tryParseObject (Path.Combine(d, "state.json")))
@@ -163,7 +191,9 @@ let session (project: string) (name: string) (now: DateTime) : JsonObject =
             | None -> None, "none"
             | Some id ->
                 match RunGuard.read project name id with
-                | Ok(Some l) -> Some l, l.Status
+                | Ok(Some l) ->
+                    RunGuard.openGatesNotRead project name l |> Option.iter (text >> problems.Add)
+                    Some l, l.Status
                 | Ok None -> None, "none"
                 | Error e ->
                     problems.Add(text e)
@@ -177,7 +207,18 @@ let session (project: string) (name: string) (now: DateTime) : JsonObject =
         let events, malformed = Journal.readAll (Runs.eventsPath sdir)
         if not malformed.IsEmpty then problems.Add(text $"events.jsonl: {malformed.Length} malformed line(s) skipped")
         let answers = match lock, runId with Some _, Some id -> RunGuard.readAnswers project name id | _ -> []
-        let openGates = lock |> Option.map RunGuard.openGatesOf |> Option.defaultValue []
+        let openGates =
+            let reviewGate = if not (ReviewParts.fixesOut project name runs).IsEmpty then workflowDef |> Option.bind Steps.reviewGateId else None
+            lock |> Option.map RunGuard.openGatesOf |> Option.defaultValue [] |> List.filter (fun g -> Some g.Gate <> reviewGate)
+        let cardSessions =
+            // no card runs in a session in most projects
+            if runs |> List.exists (fun r -> r.State = Dispatched && StepSessions.isSession r) then
+                let quiet = staleAfter project
+                runs |> List.choose (fun r -> StepSessions.shown project name quiet r now |> Option.map (fun s -> r.Key, s))
+            else []
+        let olderOf (r: Runs.Run) = if StepSessions.isSession r || (Attempts.ofRun r).Length > 1 then StepSessions.stillWorking project name 30 r now else []
+        view <- { view with Runs = runs; Lock = lock; OpenGates = openGates; Workflow = workflowDef; Events = events; CardSessions = cardSessions }
+        let overtaken = ReviewParts.overtaken project name
         let refusalsOf (r: Runs.Run) =
             max r.Refusals (events |> List.filter (fun e -> e.Type = "handoff_rejected" && strOf e.Payload "key" = Some r.Key) |> List.length)
         let status =
@@ -186,9 +227,9 @@ let session (project: string) (name: string) (now: DateTime) : JsonObject =
                 (state |> Option.bind (fun s -> strOf s "status") = Some "closed")
                 (lock |> Option.map (fun l -> l.Status))
                 engineStatus
-                (runs |> List.exists (fun r -> effective r = Failed))
+                (runs |> List.exists (fun r -> effective r = Failed && not (overtaken r)))
                 openGates.Length
-                (runs |> List.filter (fun r -> isPending (effective r)) |> List.length)
+                (runs |> List.filter (fun r -> isPending (effective r) && not (overtaken r)) |> List.length)
                 (engine.IsSome)
         o["status"] <- text status
         o["session_status"] <- optText (state |> Option.bind (fun s -> strOf s "status"))
@@ -211,7 +252,7 @@ let session (project: string) (name: string) (now: DateTime) : JsonObject =
         let current = JsonArray()
         for r in runs do
             let s = effective r
-            if isPending s then
+            if isPending s && not (overtaken r) then
                 let x = JsonObject()
                 x["kind"] <- text "agent"
                 x["key"] <- text r.Key
@@ -255,6 +296,12 @@ let session (project: string) (name: string) (now: DateTime) : JsonObject =
             x["result"] <- optText r.Result
             x["gate_outcome"] <- optText r.GateOutcome
             x["error"] <- optText r.Error
+            // how the last attempt runs, or ran (spec 023); a gate and a run from before have none
+            x["way"] <- optText (Attempts.ofRun r |> List.tryLast |> Option.filter (fun a -> a.Mark.IsSome) |> Option.map (fun a -> a.Way))
+            x["session"] <- (cardSessions |> List.tryFind (fun (key, _) -> key = r.Key) |> Option.map (snd >> sessionJson) |> Option.toObj)
+            let older = JsonArray()
+            for s in olderOf r do older.Add(sessionJson s)
+            x["older_sessions"] <- older
             steps.Add(x)
         o["steps"] <- steps
         // Gates: the locked plan (or, without a lock, the gates of the run copy), each with its state.
@@ -295,7 +342,10 @@ let session (project: string) (name: string) (now: DateTime) : JsonObject =
         | null -> o["status"] <- text "none"
         | _ -> ()
     o["problems"] <- problems
-    o
+    view
+
+/// The snapshot of one session directory. Never throws: a problem is recorded in `problems`.
+let session (project: string) (name: string) (now: DateTime) : JsonObject = (read project name now).Json
 
 /// Session folders of a project (not dot-named), by name.
 let sessionNames (project: string) : string list =

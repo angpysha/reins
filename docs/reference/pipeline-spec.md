@@ -50,7 +50,7 @@ Manifest: `spec_kit.enabled`, `spec_kit.integration`, `spec_kit.dir` (`.specify`
 | 2 Business grilling | `/speckit.clarify` | updates `spec.md` |
 | 4 Requirements | `/speckit.specify` (finalize) | `spec.md` (+ REQ supplement) |
 | 5 Design | `/speckit.plan` + `/speckit.checklist` | `plan.md` (+ SDD/TDD/ADR/contracts) |
-| 6 Planning | `/speckit.tasks` → `/speckit.analyze` → `/speckit.taskstoissues` | `tasks.md` (+ IMPLEMENTATION-PLAN) |
+| 6 Planning | `/speckit.tasks` → `/speckit.analyze` | `br` issues + rendered `tasks.md`; without tracker `beads`: `tasks.md` (+ IMPLEMENTATION-PLAN) |
 | 7 Implementation | `/speckit.implement` (one task) | code |
 | 8 Testing | `/speckit.analyze` | TEST report |
 | 8→9 Convergence | `/speckit.converge` (loop to implement) | appended tasks until converged |
@@ -69,7 +69,7 @@ spec directory name.
 | Layer | Path | When |
 |-------|------|------|
 | Constitution | `.specify/memory/constitution.md` | Long-lived; seeded at adapt |
-| Spec Kit (canonical) | `specs/NNN-slug/{spec,plan,tasks}.md` | Per feature (directory); git branch may differ |
+| Spec Kit (canonical; `tasks.md` only without tracker `beads`) | `specs/NNN-slug/{spec,plan,tasks}.md` | Per feature (directory); git branch may differ |
 | Session (working) | `_code_agent/{session}/artifacts/sdlc/…` | Phases 1–8 |
 | Published (final) | `docs/sdlc/…` | After Phase 9 (`publish-sdlc.ps1`) |
 
@@ -98,8 +98,8 @@ flowchart TB
 | 3  | **PO / Value check** *(optional)* | coordinator + human | — | Answered Q&A | Go / No-go + priority confirmation | Human says "proceed". **Skippable** |
 | 4  | **Requirements** | `ba-analyst` | `/speckit.specify` | Phases 1–3 | `spec.md` (canonical) + `REQ-NNNN-*.md` supplement + mermaid | `/speckit.analyze` → `validate-requirements.ps1` PASS + human approve |
 | 5  | **Design** | `architect` | `/speckit.plan` + `/speckit.checklist` | `spec.md` | `plan.md` (canonical) + SDD/TDD/ADR supplements + mermaid | `/speckit.checklist` → `validate-design.ps1` PASS + human approve |
-| 6  | **Planning** | `team-lead` (+ `devops`) | `/speckit.tasks` → `/speckit.analyze` → `/speckit.taskstoissues` | `plan.md` | `tasks.md` (canonical) + `br` issues + IMPLEMENTATION-PLAN supplement | `/speckit.analyze` → `validate-tasks.ps1` PASS + human approve |
-| 7  | **Implementation** | `developer` | `/speckit.implement` | `tasks.md` / one task (**DoR**); code plan in session before 7.4 | Code (7.1–7.9); one dev per task | `run-dev-gate.ps1` PASS per task → **TL code-review gate** |
+| 6  | **Planning** | `team-lead` (+ `devops`) | `/speckit.tasks` → `/speckit.analyze` | `plan.md` | `br` issues (canonical) + rendered `tasks.md` + IMPLEMENTATION-PLAN supplement | `/speckit.analyze` → `validate-tasks.ps1` PASS + human approve |
+| 7  | **Implementation** | `developer` | `/speckit.implement` | one task: a `br` issue, or a `tasks.md` line without `beads` (**DoR**); code plan in session before 7.4 | Code (7.1–7.9); one dev per task | `run-dev-gate.ps1` PASS per task → **TL code-review gate** |
 | 8  | **Testing** | `tester` | `/speckit.analyze` | Code + `spec.md` ACs | Adversarial tests + `TEST-NNNN-*.md` | `run-test-gate.ps1` PASS |
 | 8→9 | **Convergence** | coordinator | `/speckit.converge` | Implementation + artifacts | Appended tasks until converged; loop to `/speckit.implement` | Converge reports feature complete |
 | 8.5 | **Security review** *(conditional)* | `security-reviewer` | — | Code + diff + `spec.md` security ACs | Findings / sign-off | Auth/token/storage touched; else skip |
@@ -108,9 +108,12 @@ flowchart TB
 
 ### Notes
 
-- **Spec Kit is the SDD backbone.** `spec.md` / `plan.md` / `tasks.md` under `specs/NNN-slug/`
-  are canonical; REQ/SDD/TDD/TEST supplements live in the session folder and link to them.
-  `/speckit.analyze` runs before each gate as a machine pre-check.
+- **Spec Kit is the SDD backbone.** `spec.md` / `plan.md` under `specs/NNN-slug/` are canonical;
+  REQ/SDD/TDD/TEST supplements live in the session folder and link to them.
+- **The task list depends on `tracker.type`.** `beads`: the `br` issues are canonical and `tasks.md` is
+  rendered from them, never edited; `/speckit.taskstoissues` is not run. Another tracker or `none`:
+  `tasks.md` is canonical, and with `github` `/speckit.taskstoissues` makes the issues from it.
+- `/speckit.analyze` runs before each gate as a machine pre-check.
 - **Phases 1–3** are the new discovery front end. Today they are implicit inside the BA
   phase; making them explicit gives a clean place to gather input parameters and grill
   before any document is written.
@@ -149,9 +152,10 @@ flowchart TB
 - **Traceability matrix.** Every acceptance criterion maps to a task and to at least one
   test. The matrix lives in the plan / TEST report and is what the test gate (Phase 8)
   checks against — no orphan criteria, no orphan tests.
-- **Planning & issue tracking use beads_rust (`br`) locally — never `bd`.** The Team Lead creates,
-  updates, and closes tasks with `br` (triage via `bv --robot-*`); state exports to
-  `.beads/issues.jsonl` for git handoff. Phase 6 planning, the per-task loop, and closeout
+- **Planning & issue tracking use beads_rust (`br`) locally — never `bd`.** The Team Lead creates
+  and updates tasks with `br` (triage via `bv --robot-*`); `reins` claims the issue of an implement card, closes it
+  when it accepts the handoff and renders `tasks.md` (without a card the agent does); closeout closes the epic and
+  exports the state to `.beads/issues.jsonl` for git handoff. Phase 6 planning, the per-task loop, and closeout
   all run through `br` — hard lock: `rules/beads.mdc`. This is **separate from**
   the checkpoint memory in `_code_agent/`: `br` tracks *issues/work items*; checkpoints
   track *pipeline step progress* (`agent-checkpoints.mdc`). The two are complementary —
@@ -214,7 +218,8 @@ Lead makes the eligibility call when creating the task and records `flow: short`
 
 ### Lane selection guidance (five lanes)
 
-The coordinator picks the **cheapest lane that is still safe** at intake. See
+The coordinator proposes the **cheapest lane that is still safe** at intake and the human names it; `micro`
+it opens by itself. See
 [pipeline-flows.md](pipeline-flows.md) for the full operational guide.
 
 **Every lane** begins with coordinator **micro-intake**: lane tag on the tracker issue
@@ -358,7 +363,7 @@ directly; it returns its result to the coordinator, which decides the next hop.
 | State & traceability | Maintains the phase checklist, the traceability matrix, and `skipped: {reason}` logs |
 | Local memory | Writes step checkpoints to `_code_agent/{session_code}/` so a run can resume in a new chat — see [agent-checkpoints.mdc](agent-checkpoints.mdc) |
 | **Context scoping** | Starts each agent with **only the context it needs** — not the whole pipeline history — to keep context small and focused |
-| Closeout & PR | `br close`, `br sync --flush-only`, epic summary, and open the Azure DevOps PR (`az repos pr create`) after human approval |
+| Closeout & PR | `br close` of the epic, `br sync --flush-only`, epic summary, and open the Azure DevOps PR (`az repos pr create`) after human approval |
 
 ### Context scoping (start each agent with only what it needs)
 
@@ -437,7 +442,7 @@ sequenceDiagram
   DOC-->>C: docs updated
   C->>H: Phase 9 (final review)
   H-->>C: approve
-  C->>C: Phase 10 (br close + sync, az repos pr create)
+  C->>C: Phase 10 (br close of the epic + sync, az repos pr create)
   C-->>H: PR URL + epic summary
 ```
 
@@ -723,7 +728,7 @@ the diff. Mechanical enforcement of the "never commit secrets" rule.
 | Code plan session artifact | **Yes** — developer 7.1–7.3 writes mermaid code plan to `_code_agent/{session}/artifacts/tasks/{id}/` |
 | One dev per task + parallel tracks | **Yes** — Phase 6 parallel tracks with disjoint file ownership; coordinator dispatches separately |
 | Grilling vs critique map | **Yes** — documented in pipeline-flows.md |
-| Spec Kit SDD backbone | **Yes** — `/speckit.*` per phase; `spec.md`/`plan.md`/`tasks.md` canonical; `skills/spec-kit/SKILL.md` |
+| Spec Kit SDD backbone | **Yes** — `/speckit.*` per phase; `spec.md`/`plan.md` canonical, task list in `br` or `tasks.md` by tracker; `skills/spec-kit/SKILL.md` |
 
 ### Resolved before implementation
 

@@ -275,7 +275,7 @@ let private writeJson (path: string) (o: JsonObject) =
     match Path.GetDirectoryName(path) with
     | null -> ()
     | d -> PathSafety.SafeDir.CreateDirectory(d) |> ignore
-    PathSafety.SafeFile.WriteAllText(path, o.ToJsonString(PipelineHome.jsonOptions).Replace("\r\n", "\n") + "\n")
+    PathSafety.SafeFile.Replace(path, o.ToJsonString(PipelineHome.jsonOptions).Replace("\r\n", "\n") + "\n")
 
 let private git (project: string) (args: string list) : string option =
     match Tools.resolveExecutable "git" with
@@ -394,6 +394,13 @@ let facts (project: string) (card: Card) : Facts =
         match manifestText project [ "tracker"; "type" ] with
         | Some "beads" -> Some(manifestText project [ "tracker"; "prefix" ] |> Option.filter (fun s -> s <> "") |> Option.defaultValue "bd")
         | _ -> None
+    // a path in a linked repo is one of this workspace, also by the real folder
+    let linked = lazy (Repos.linked project)
+    let canon (path: string) =
+        let real = canonicalPath path
+        match Repos.throughLink linked.Value real with
+        | Some rel -> Path.Combine(card.Root, rel)
+        | None -> real
     { Root = card.Root
       RepoName = card.Name
       RepoSlug = card.Remote
@@ -402,7 +409,7 @@ let facts (project: string) (card: Card) : Facts =
       TrackerHas = trackerHas project
       SessionExists = fun id -> Directory.Exists(Path.Combine(project, "_code_agent", id))
       RepoRootOf = repoRootOf
-      Canon = canonicalPath
+      Canon = canon
       Home = Some(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)) |> Option.filter (fun s -> s <> "")
       CaseInsensitive = caseInsensitiveFs ()
       Confirmed = confirmedTokens project }
@@ -453,11 +460,26 @@ let pendingMessage (project: string) : string option =
             + "they clear it with: reins workspace confirm --reason TEXT"
         )
 
+/// Spec 021 FR-018: the hits without those that name a listed repo of the workspace by its remote (`owner/name`, also
+/// inside a URL). An absolute path inside a listed repo is never a hit: it lies below the root, and `check` flags only
+/// paths outside it. The remotes are read only when there is a repo hit to compare.
+let withoutListedRepos (project: string) (hits: Hit list) : Hit list =
+    if not (hits |> List.exists (fun h -> h.Kind = "repo")) then hits
+    else
+        let slugs =
+            (Repos.read project).Repos
+            |> List.filter (fun r -> (Repos.pathProblem r.Path).IsNone)
+            |> List.map (Repos.folderOf project)
+            |> List.filter Repos.isGitRepository
+            |> List.choose (remoteUrl >> Option.bind repoSlug)
+        let listed (h: Hit) = h.Kind = "repo" && slugs |> List.exists (fun s -> String.Equals(s, h.Token, StringComparison.OrdinalIgnoreCase))
+        hits |> List.filter (fun h -> not (listed h))
+
 /// The UserPromptSubmit text: the card, then the notice on a hit (written to the pending file) or a
 /// reminder while one is still pending.
 let promptSubmit (project: string) (prompt: string) (mayRaise: bool) (now: DateTime) : string =
     let card = buildCard project
-    let hits = if mayRaise then check (facts project card) prompt else []
+    let hits = if mayRaise then check (facts project card) prompt |> withoutListedRepos project else []
     if not hits.IsEmpty then writeNotice project now hits
     let tail =
         if not hits.IsEmpty then [ noticeText card.Name card.Root hits ]

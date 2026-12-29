@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "id": "gd-20261226T090000000Z-1c378186",
+  "record": "review_answer",
+  "gate": "review-impl",
+  "gate_kind": "review",
+  "lane": "pipeline-micro",
+  "run_key": "",
+  "engine_run": "r1",
+  "session": "s1",
+  "feature": "",
+  "task": "",
+  "saw": [
+    {
+      "ref": "_code_agent/s1/review/round-1/package.md",
+      "sha256": "347a9417f4477f409399906785bdc869b2beeaeff9b65f7cf631281d75e1781c"
+    },
+    {
+      "ref": "_code_agent/s1/review/round-1/diff.patch",
+      "sha256": "d5baf94544e12f1e8eb36c649a5cd0868c1020a72ff22ceabbcb643180d9876b"
+    }
+  ],
+  "recommendations": [],
+  "answer": "changes_requested",
+  "reason": "",
+  "reason_redacted": false,
+  "source": "ssh_key",
+  "attestation": "human-attested",
+  "at": "2026-12-26T09:00:00Z",
+  "supersedes": "",
+  "review": {
+    "round": 1,
+    "review_id": "rev-97f48396",
+    "approved": 2,
+    "kept": 0,
+    "changes": 1,
+    "parts": [
+      {
+        "number": 1,
+        "path": "db/down.sql",
+        "repo": "",
+        "state": "approved",
+        "approved_in": 1
+      },
+      {
+        "number": 2,
+        "path": "src/a.txt",
+        "repo": "",
+        "state": "changes"
+      },
+      {
+        "number": 3,
+        "path": "src/auth/login.cs",
+        "repo": "",
+        "state": "approved",
+        "approved_in": 1,
+        "rest": true
+      }
+    ],
+    "comments": [
+      {
+        "id": "C1",
+        "kind": "change",
+        "path": "src/a.txt",
+        "repo": "",
+        "lines": "1",
+        "text": "say three"
+      },
+      {
+        "id": "R1",
+        "kind": "remark",
+        "path": "",
+        "repo": "",
+        "text": "fine"
+      }
+    ]
+  },
+  "proof": {
+    "way": "ssh_key",
+    "name": "mine",
+    "verify_with": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINrcKR5fy2i/mK0lmU0A8nJpdOWdMmHlQttFceQUtd6Q",
+    "text": "reins answer, version 1\nnumber:    c0885e15833dd91038db93d9bf6e59a446101d5b6b8ce5883ba2f3bee0026aa9\nfor:       round 1 of the review rev-97f48396, for the gate review-impl\nworkspace: shop (184b72370cb3fe2a)\nsession:   s1\nrun:       r1\nanswer:\n  verdict: changes_requested\n  approved 1 db/down.sql\n  changes 2 src/a.txt\n  approved 3 (rest ok) src/auth/login.cs\n  C1 change src/a.txt:1: say three\n  R1 remark all (the whole change): fine\nshown (sha256, file):\n  347a9417f4477f409399906785bdc869b2beeaeff9b65f7cf631281d75e1781c  _code_agent/s1/review/round-1/package.md\n  d5baf94544e12f1e8eb36c649a5cd0868c1020a72ff22ceabbcb643180d9876b  _code_agent/s1/review/round-1/diff.patch\n",
+    "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg2twpHl/LaL+YrSWZTQDycml05Z\n0yYeVC20Vx5BS13pAAAAAMcmVpbnMtYW5zd2VyAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQF/i1KRaz2Dy+c7N7aKCyVhw/gJ79FLkFOH1z0bSFUztzFMv9Nc94c\nj6VrnrkpctfVG6WewQ7aGLJ9UsU/ogJwo=\n-----END SSH SIGNATURE-----\n"
+  }
+}

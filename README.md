@@ -9,8 +9,8 @@ It is stack-agnostic: project specifics live in a single `pipeline.manifest.json
 stack behaviour is layered in via **packs** (dotnet, flutter, node, ios-native, postgres-ef, helm-k8s, …).
 
 **Spec-Driven by default:** the pipeline runs on **[GitHub Spec Kit](https://github.github.com/spec-kit/)**.
-Every phase drives the matching `/speckit.*` command and the `spec.md` → `plan.md` →
-`tasks.md` artifacts are the canonical source of truth. See [core/skills/spec-kit](core/skills/spec-kit/SKILL.md).
+Every phase drives the matching `/speckit.*` command. `spec.md` and `plan.md` are the source of truth; the task
+list is `br` with tracker `beads` (the default; `tasks.md` is rendered from it) and `tasks.md` otherwise. See [core/skills/spec-kit](core/skills/spec-kit/SKILL.md).
 
 > Extracted and generalized from the DartPubRepo SDLC pipeline.
 
@@ -18,7 +18,7 @@ Every phase drives the matching `/speckit.*` command and the `spec.md` → `plan
 
 ```
 ai-dev-pipeline/
-├── bin/agentic-tool.ps1             # installer CLI (pwsh wrapper)
+├── bin/reins.ps1             # installer CLI (pwsh wrapper)
 ├── core/                            # universal pipeline (synced into a repo's .agents/)
 │   ├── SKILL.md                     # legacy pointer → skills/pipeline-adapt
 │   ├── agents/                      # 9 genericized agent personas
@@ -44,8 +44,8 @@ Requires **PowerShell Core** (`pwsh`) and **.NET 10 SDK**.
 
 ### 1. Build & install the tool (this repo — developers)
 
-Version: the root `VERSION` file (catalog, e.g. `0.11.1`) is the single source; local packages
-are `<VERSION>-local` (e.g. `0.11.1-local`), beta packages `<VERSION>-beta.N`.
+Version: the root `VERSION` file (catalog, e.g. `0.12.0`) is the single source; local packages
+are `<VERSION>-local` (e.g. `0.12.0-local`), beta packages `<VERSION>-beta.N`.
 
 **Beta packages:** prerelease builds are published to GitHub Packages (needs a GitHub token with
 `read:packages`, even though the repository is public). See
@@ -58,7 +58,7 @@ pre-commit hook; see [docs/install.md](docs/install.md#maintainers-after-cloning
 # From ai-dev-pipeline repo root
 pwsh ./scripts/build.ps1              # build + pack → ./artifacts/Reins.*.nupkg
 pwsh ./scripts/install-local.ps1      # uninstall old global tool, install from ./artifacts
-reins version                  # expect catalog VERSION (e.g. 0.11.1)
+reins version                  # expect catalog VERSION, then the package (e.g. 0.12.0 (package 0.12.0-local))
 ```
 
 Or combined:
@@ -126,7 +126,7 @@ After pulling a new `ai-dev-pipeline` (or bumping `VERSION` / fsproj):
 ```powershell
 cd /path/to/ai-dev-pipeline
 pwsh ./scripts/install-local.ps1   # rebuilds, packs, reinstalls global reins
-reins version               # should match VERSION (e.g. 0.11.1)
+reins version               # the first number should match VERSION (e.g. 0.12.0)
 ```
 
 ### Switching from Agentic.Tool
@@ -192,10 +192,12 @@ reins recommend --list
 reins recommend --packs dotnet-minimal,postgres-ef --features dotnet-minimal:native-aot --hosts cursor,claude --confidence high
 reins update
 
-# health check, re-link IDE folders, multi-repo hub
+# health check, re-link IDE folders
 reins verify
 reins sync --host claude
-reins dashboard --smoke
+
+# all workspaces on one page: what waits for you, repos, sessions; answer with a passkey
+reins dashboard --serve
 
 # Spec Kit packages, session resume
 reins speckit-packages install --id spec-branch
@@ -213,7 +215,7 @@ Full reference (generated from the CLI help): [docs/reference/cli.md](docs/refer
 | Build + pack NuGet | `pwsh ./scripts/build.ps1` |
 | Install global tool | `pwsh ./scripts/install-local.ps1` |
 | Build + pack + install | `pwsh ./scripts/build-tool.ps1 -Pack -Install` |
-| Run tool from source (no install) | `pwsh ./bin/agentic-tool.ps1 install --target .` |
+| Run tool from source (no install) | `pwsh ./bin/reins.ps1 install --target .` |
 | Initial install in a repo | `reins install --host cursor,claude` |
 | Adapt (in IDE) | `/pipeline-adapt mode=init` |
 | Write recommendation (strict) | `reins recommend --packs … ` |
@@ -225,7 +227,7 @@ Full reference (generated from the CLI help): [docs/reference/cli.md](docs/refer
 | Cut a beta package | bump `VERSION`, then `git tag vX.Y.Z-beta.N` and push the tag ([details](docs/install.md#maintainers-cutting-a-beta-package)) |
 
 Package version comes from the root `VERSION` file (`<VERSION>-local` for local builds; the
-release workflow uses the tag, e.g. `v0.11.1-beta.1` → `0.11.1-beta.1`).
+release workflow uses the tag, e.g. `v0.12.0-beta.1` → `0.12.0-beta.1`).
 Output: `artifacts/Reins.{version}.nupkg`.
 
 ---
@@ -233,7 +235,7 @@ Output: `artifacts/Reins.{version}.nupkg`.
 ## Quick start without global install
 
 ```bash
-pwsh /path/to/ai-dev-pipeline/bin/agentic-tool.ps1 install --target . --host cursor,claude
+pwsh /path/to/ai-dev-pipeline/bin/reins.ps1 install --target . --host cursor,claude
 /pipeline-adapt mode=init
 Run SDLC for: your feature
 ```
@@ -247,7 +249,7 @@ Run SDLC for: your feature
 | 3 | PO / value check *(optional)* | coordinator + human | — |
 | 4 | Requirements | ba-analyst | `/speckit.specify` |
 | 5 | Design (SDD/TDD/ADR + mermaid) | architect | `/speckit.plan` + `/speckit.checklist` |
-| 6 | Planning (tasks, plan, infra) | team-lead (+ devops) | `/speckit.tasks` → `/speckit.analyze` → `/speckit.taskstoissues` |
+| 6 | Planning (tasks, plan, infra) | team-lead (+ devops) | `/speckit.tasks` → `/speckit.analyze` |
 | 7 | Implementation (steps 7.1–7.9) | developer | `/speckit.implement` |
 | 8 | Testing (adversarial + report) | tester | `/speckit.analyze`, `/speckit.converge` |
 | 8.5 | Security review *(conditional)* | security-reviewer | — |
@@ -258,7 +260,8 @@ The **constitution** (`/speckit.constitution`, seeded from `PROJECT.md`) is crea
 `/pipeline-adapt` and enforced across all phases.
 
 **Lanes:** Spike (explore), Micro (one-file), Short, Fast (bugs), Full (features). The
-coordinator picks the cheapest safe lane and warns if you force a heavier one.
+coordinator proposes the cheapest safe lane, you name it, and it warns if you force a heavier one. Only Micro
+it opens by itself, for a small change; you approve once, the finished change.
 
 ### How a lane runs
 
@@ -272,7 +275,7 @@ reins step done   →  checks the handoff (outputs, files, size)  →  next step
 | Lane | Steps |
 |------|-------|
 | spike | specify-ready → specify → review-spec |
-| micro | … implement → review-impl → verify → closeout |
+| micro | specify-ready → specify → implement → review-impl → verify → closeout |
 | short, fast, full | implement fans out over the planner's `parallel_tasks` (3 at a time; overlapping files run one after the other) → `test` → converge loop (review, fix, re-review, max 3) → escalation gate only if findings remain |
 | full only | security check (only when the plan says it touches security) with its gate, `docs` |
 
@@ -327,7 +330,7 @@ Where files live: your source is `.agents/custom/skills/<skill>/` and the bindin
 
 ## Key ideas
 
-- **Spec-Driven (Spec Kit):** every phase drives a `/speckit.*` command; `spec.md`/`plan.md`/`tasks.md` are canonical, SDLC docs supplement them.
+- **Spec-Driven (Spec Kit):** every phase drives a `/speckit.*` command; `spec.md`/`plan.md` and the task list (`br`, or `tasks.md` without beads) are canonical, SDLC docs supplement them.
 - **Hub-and-spoke:** specialist agents talk only to the coordinator → small, scoped context.
 - **Manifest-driven:** no hardcoded stack — `pipeline.manifest.json` holds build/test/gate/PR/tracker.
 - **Packs:** stack behaviour as overlays you can mix (e.g. dotnet + postgres-ef + helm-k8s).

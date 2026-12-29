@@ -6,9 +6,9 @@ applies_to: [infra]
 
 # Spec Kit (SDD backbone)
 
-Infra work traces to the Spec Kit **`plan.md`** / **`tasks.md`**. See the `spec-kit` skill (path in your module index).
+Infra work traces to the Spec Kit **`plan.md`** and the task list (`br` issues with tracker `beads`, else `tasks.md`). See the `spec-kit` skill (path in your module index).
 
-- Infra tasks come from `tasks.md`; implement via `/speckit.implement` (plan-diff →
+- Infra tasks come from that task list; implement via `/speckit.implement` (plan-diff →
   apply-with-approval → verify still applies on top).
 - The **spec-kit `specify` init step is part of `reins install --host cursor`
   bring-up** — when scripting environment setup / CI bootstrap, ensure `specify` (uv/uvx) is

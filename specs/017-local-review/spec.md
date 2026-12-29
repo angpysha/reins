@@ -31,7 +31,7 @@ sequenceDiagram
 ## Requirements
 
 - **FR-001**: A local, PR-style review between an agent and a human, with no remote git host. It is a separate tool and a separate session from the orchestrator and the implementer.
-- **FR-002**: `reins review open <session>` (proposed) builds the review package: base..head diff, task, evidence block (014 FR-052), map slice, test results. `review findings` and `review verdict` (proposed) read and write review state.
+- **FR-002**: `reins review open <session>` (proposed) builds the review package: base..head diff, task, evidence block (014 FR-052), map slice, test results. With a repo table it holds one diff per changed repo, and `approved` is refused when a file changed after the package was built, or when a given head left later work out (021 FR-014). Without a table that is not noticed (known gap). `review findings` and `review verdict` (proposed) read and write review state.
 - **FR-003**: The reviewer agent sees only the package, not the implementer's reasoning.
 - **FR-004**: A finding is structured: `file:line`, severity (`blocker` \| `major` \| `minor` \| `question`), claim, evidence, suggested change. A finding without location and evidence is rejected on write. A per-review cap limits `minor` findings.
 - **FR-005**: The human triages each finding: `accept` \| `reject` (reason required) \| `discuss` (a thread, like PR comments). Triage runs locally in the session UI (007) or the CLI.

@@ -81,6 +81,9 @@ pwsh $DG refresh
 pwsh $DG analyze MyLib.Core MyLib.Http
 ```
 
+In a workspace that lists several repos the script needs the one to work on: `-Folder <folder of the repo>` (or the
+variable `REINS_REPO_FOLDER`); it does not guess.
+
 ## Interactive workflow (recommended)
 
 1. Developer or human edits `<Version>` in `.csproj` file(s).

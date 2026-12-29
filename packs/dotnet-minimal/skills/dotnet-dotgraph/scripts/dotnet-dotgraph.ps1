@@ -7,6 +7,7 @@ param(
     [switch]$Interactive,
     [switch]$DryRun,
     [string]$DotgraphVersion = '',
+    [string]$Folder = '',   # the repo to work in (else REINS_REPO_FOLDER), in a workspace that lists several
 
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$Rest
@@ -27,6 +28,40 @@ function Find-RepoRoot {
         $dir = Split-Path $dir -Parent
     }
     return (Resolve-Path (Join-Path $PSScriptRoot '../../../../')).Path
+}
+
+# The repo to work in (spec 021; the same text in every pack script that looks for a project): -Folder, else the variable
+# REINS_REPO_FOLDER, else ''. A workspace that lists its repositories needs one of them: the first project found there may
+# belong to another repo. A path that starts with a dot counts from the current folder, any other from the workspace.
+function Resolve-RepoFolder {
+    param([string]$Folder)
+    $workspace = $PSScriptRoot
+    while ($workspace -and -not (Test-Path -LiteralPath (Join-Path $workspace 'pipeline.manifest.json'))) {
+        $workspace = Split-Path $workspace -Parent
+    }
+    $chosen = $Folder
+    if (-not $chosen) { $chosen = $env:REINS_REPO_FOLDER }
+    if ($chosen) {
+        $base = (Get-Location).ProviderPath
+        if ($workspace -and -not $chosen.StartsWith('.')) { $base = $workspace }
+        $full = [IO.Path]::GetFullPath([IO.Path]::Combine($base, $chosen))
+        if (-not (Test-Path -LiteralPath $full -PathType Container)) {
+            Write-Host "FAIL: the folder of the repo does not exist: $full"
+            exit 1
+        }
+        return $full
+    }
+    $repos = $null
+    if ($workspace) {
+        try { $repos = (Get-Content -LiteralPath (Join-Path $workspace 'pipeline.manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json).workspace.repos }
+        catch { $repos = $null }
+    }
+    if ($repos) {
+        $paths = (@($repos) | ForEach-Object { $_.path }) -join ', '
+        Write-Host "FAIL: this workspace lists several repositories, and this script does not guess which one is meant. Name its folder: -Folder <path> (or set REINS_REPO_FOLDER). Listed: $paths"
+        exit 1
+    }
+    return ''
 }
 
 function Find-DotgraphWorkingRoot {
@@ -126,7 +161,13 @@ function Build-CommandArgs {
 }
 
 $RepoRoot = Find-RepoRoot
-$WorkRoot = Find-DotgraphWorkingRoot $RepoRoot
+$SearchRoot = $RepoRoot
+# Installing the tool needs no repo.
+if ($Folder -or $Command -ne 'ensure-tool') {
+    $RepoFolder = Resolve-RepoFolder $Folder
+    if ($RepoFolder) { $SearchRoot = $RepoFolder }
+}
+$WorkRoot = Find-DotgraphWorkingRoot $SearchRoot
 Set-Location $WorkRoot
 
 $manifestCfg = Get-DotgraphManifestConfig $RepoRoot

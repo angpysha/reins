@@ -1,0 +1,11 @@
+{
+  "verdict": "approved",
+  "source": "ssh_key",
+  "review_id": "rev-a3d0c620",
+  "round": 1,
+  "arv_review": null,
+  "arv_round": null,
+  "head": "4aeb93a65ddce011b43b30cf9cdd0d46f1a6af33",
+  "at": "2026-12-26T09:00:00Z",
+  "engine_run": "r1"
+}

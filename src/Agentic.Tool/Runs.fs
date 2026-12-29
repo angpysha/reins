@@ -106,7 +106,7 @@ let projectRootFrom (start: string) : string option =
     try up (DirectoryInfo(start)) with _ -> None
 
 /// Verbs that take `--target` and otherwise default to the current directory.
-let private targetVerbs = set [ "update"; "apply"; "sync"; "verify"; "recommend"; "dashboard"; "lanes"; "tools"; "runs"; "step"; "workspace" ]
+let private targetVerbs = set [ "update"; "apply"; "sync"; "verify"; "recommend"; "dashboard"; "lanes"; "tools"; "runs"; "step"; "workspace"; "repos"; "usage"; "worktree"; "lane-only" ]
 
 /// Without `--target`, append the project root found above `cwd` as the target (never changes the working
 /// directory). No manifest, another verb, or already at the root: the arguments are returned unchanged.
@@ -130,6 +130,12 @@ let runPath (session: string) (key: string) : string = Path.Combine(runDir sessi
 let handoffPath (session: string) (key: string) : string = Path.Combine(runDir session key, "handoff.json")
 let eventsPath (session: string) : string = Path.Combine(session, "events.jsonl")
 let lockPath (session: string) : string = Path.Combine(session, ".lock")
+
+/// Held while the usage of a session is collected (spec 020), so that no `step` command waits for it.
+let usageLockName = ".usage.lock"
+
+/// Far longer than any collection: the longest one measured, over 163 chats, took seconds.
+let usageLockMaxAge = TimeSpan.FromMinutes 10.0
 
 let utcStamp (d: DateTime) : string =
     d.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)
@@ -497,25 +503,27 @@ let observeStale (now: DateTime) (handoffPresent: bool) (run: Run) : Run * Journ
 let private lf (s: string) = s.Replace("\r\n", "\n")
 
 /// Write `run.json` (via a temp file, then a move) with "\n" line ends.
-let writeRun (session: string) (run: Run) : unit =
-    let path = runPath session run.Key
-    PathSafety.SafeDir.CreateDirectory(runDir session run.Key) |> ignore
+let writeRunAt (path: string) (run: Run) : unit =
+    PathSafety.SafeDir.CreateDirectory(string (Path.GetDirectoryName path)) |> ignore
     let tmp = path + ".tmp"
     let json = (toJson run).ToJsonString(PipelineHome.jsonOptions)
     PathSafety.SafeFile.WriteAllText(tmp, lf json + "\n")
     PathSafety.SafeFile.Move(tmp, path, true)
 
-let tryReadRun (session: string) (key: string) : Result<Run, string> option =
-    let path = runPath session key
+let writeRun (session: string) (run: Run) : unit = writeRunAt (runPath session run.Key) run
+
+let tryReadRunAt (path: string) : Result<Run, string> option =
     if not (File.Exists(path)) then
         None
     else
         try
-            match JsonNode.Parse(File.ReadAllText(path)) with
+            match JsonNode.Parse(Registry.readShared path) with
             | :? JsonObject as o -> Some(ofJson o |> Result.mapError (fun e -> $"{path}: {e}"))
             | _ -> Some(Error $"{path}: not a json object")
         with ex ->
             Some(Error $"{path}: {ex.Message}")
+
+let tryReadRun (session: string) (key: string) : Result<Run, string> option = tryReadRunAt (runPath session key)
 
 let readRun (session: string) (key: string) : Result<Run, string> =
     match tryReadRun session key with
@@ -547,6 +555,29 @@ let listRuns (session: string) : Run list * string list =
             | None -> ()
         (runs |> Seq.sortWith (fun a b -> match String.CompareOrdinal(a.OpenedAt, b.OpenedAt) with 0 -> String.CompareOrdinal(a.Key, b.Key) | c -> c) |> Seq.toList),
         (problems |> Seq.toList)
+
+/// The keys of the runs whose record cannot be read.
+let unreadRuns (session: string) : string list =
+    let dir = Path.Combine(session, "runs")
+    if not (Directory.Exists dir) then []
+    else
+        [ for d in Directory.GetDirectories dir do string (Path.GetFileName d) ]
+        |> List.filter (fun key -> match tryReadRun session key with Some(Error _) -> true | _ -> false)
+        |> List.sortWith (fun a b -> String.CompareOrdinal(a, b))
+
+/// What the record says of the files that were handed over is a list of texts. `Artifacts` leaves out what is none.
+let isArtifactsRead (session: string) (run: Run) : bool =
+    try
+        match JsonNode.Parse(Registry.readShared (runPath session run.Key)) with
+        | :? JsonObject as o when o.ContainsKey "artifacts" -> (match o["artifacts"] with :? JsonArray as a -> a.Count = run.Artifacts.Length | _ -> false)
+        | o -> o :? JsonObject
+    with _ -> false
+
+/// The agent cards that are out in any session of a project: session and key.
+let cardsOut (project: string) : (string * string) list =
+    [ for dir in (try Directory.GetDirectories(Path.Combine(project, "_code_agent")) |> Array.sort with _ -> [||]) do
+          for r in (try fst (listRuns dir) with _ -> []) do
+              if (r.State = Dispatched || r.State = Stale) && r.Isolation <> "human" then (string (Path.GetFileName dir), r.Key) ]
 
 /// Open a run: writes `run.json` in state `opened` and emits `run_opened`. An existing record is an error
 /// (re-issuing a card reuses the record, FR-029).
@@ -662,12 +693,10 @@ let private releaseLock (path: string) (token: string) : unit =
     with _ ->
         ()
 
-/// Run `f` while holding `_code_agent/<s>/.lock`. Waits up to `waitMs` for a lock held by another writer,
-/// then returns Error (the caller exits 2). The lock is released on every exit path (normal return and
-/// exception). `now` is the clock used for the stale rule; the wait itself uses a real stopwatch.
-let withSessionLock (session: string) (now: unit -> DateTime) (waitMs: int) (f: unit -> 'a) : Result<'a, string> =
+/// `withSessionLock` with the lock file `path`. `maxAge`: a lock older than this is stale although its process is alive (it
+/// hangs, or the number belongs to another process by now).
+let withLockAt (path: string) (maxAge: TimeSpan option) (session: string) (now: unit -> DateTime) (waitMs: int) (f: unit -> 'a) : Result<'a, string> =
     PathSafety.SafeDir.CreateDirectory(session) |> ignore
-    let path = lockPath session
     let me = { Pid = Some Environment.ProcessId; At = now (); Token = Guid.NewGuid().ToString("N") }
     let sw = Stopwatch.StartNew()
     let mutable acquired = false
@@ -678,7 +707,7 @@ let withSessionLock (session: string) (now: unit -> DateTime) (waitMs: int) (f: 
             acquired <- true
         else
             match readLock path with
-            | Some info when isLockStale info pidAlive (now ()) ->
+            | Some info when isLockStale info pidAlive (now ()) || maxAge |> Option.exists (fun m -> (now () - info.At).Duration() > m) ->
                 // Remove only the lock we judged stale, not one a faster waiter just created.
                 match readLock path with
                 | Some again when again.Token = info.Token -> (try PathSafety.SafeFile.Delete(path) with _ -> ())
@@ -698,7 +727,16 @@ let withSessionLock (session: string) (now: unit -> DateTime) (waitMs: int) (f: 
                 let pid = match h.Pid with Some p -> string p | None -> "unknown"
                 $"held by pid {pid} since {utcStamp h.At}"
             | None -> "held by another writer"
-        Error $"session is locked ({lockPath session}): {who}. Waited {waitMs / 1000}s. Retry; if no reins process is running, delete the lock file."
+        Error $"session is locked ({path}): {who}. Waited {waitMs / 1000}s. Retry; if no reins process is running, delete the lock file."
+
+/// Somebody holds this lock now, and is not a process that ended.
+let isHeld (path: string) : bool = match readLock path with Some info -> not (isLockStale info pidAlive DateTime.UtcNow) | None -> false
+
+/// Run `f` while holding `_code_agent/<s>/.lock`. Waits up to `waitMs` for a lock held by another writer,
+/// then returns Error (the caller exits 2). The lock is released on every exit path (normal return and
+/// exception). `now` is the clock used for the stale rule; the wait itself uses a real stopwatch.
+let withSessionLock (session: string) (now: unit -> DateTime) (waitMs: int) (f: unit -> 'a) : Result<'a, string> =
+    withLockAt (lockPath session) None session now waitMs f
 
 // ---------------------------------------------------------------------------
 // Tracker mirror (FR-031, run-tracking.md "Tracker mirror"): beads only in B; never fails the caller
@@ -736,10 +774,132 @@ let trackerFor (manifestTrackerType: string option) (tools: Tools.ToolReq list) 
 
 let trackerTimeoutMs = 10_000
 
-/// Check the tracker for a run with a task id: at `run_opened` (`result` None: the task must exist) and
-/// at close or fail (`result` Some: its status must match). Writes `run.tracker` (in `Extra`) and returns
-/// the `tracker_mirror` event. Skipped (no call) for `none`, other tracker types (D), or no task id.
-let mirrorTracker (tracker: Tracker) (project: string) (now: DateTime) (result: string option) (run: Run) : Run * JournalEvent list =
+/// All the time `checkTaskIds` may take, whatever the number of ids.
+let taskIdsTimeoutMs = 30_000
+
+/// The JSON value that starts at `start`, and how many bytes it takes. Throws when there is none.
+let private jsonAt (bytes: byte[]) (start: int) : JsonNode option * int =
+    let mutable reader = System.Text.Json.Utf8JsonReader(ReadOnlySpan(bytes, start, bytes.Length - start))
+    let node = JsonNode.Parse(&reader) |> Option.ofObj
+    node, int reader.BytesConsumed
+
+/// The JSON values in the output of a CLI, one after the other; text between them is left out (stderr is joined to stdout,
+/// and `br` prints a second object with the error there).
+let jsonValues (output: string) : JsonNode list =
+    let bytes = Text.Encoding.UTF8.GetBytes output
+    let rec from (start: int) (found: JsonNode list) =
+        match Array.FindIndex(bytes, start, (fun b -> b = byte '[' || b = byte '{')) with
+        | -1 -> List.rev found
+        | i ->
+            let parsed =
+                try
+                    match jsonAt bytes i with
+                    | Some node, used -> Some(node, used)
+                    | None, _ -> None
+                with _ -> None
+            match parsed with
+            | Some(node, used) -> from (i + used) (node :: found)
+            | None -> from (i + 1) found
+    from 0 []
+
+/// The form of a `br` id. An id comes from a plan or a card, and `br` would read one that starts with `-` as an option.
+let isIssueId (id: string) : bool = Text.RegularExpressions.Regex.IsMatch(id, @"\A[A-Za-z0-9][A-Za-z0-9._-]*\z")
+
+/// Spec 011: the ids a tasks step reports, against `br`. The first list holds the reasons to refuse; the second value says
+/// why the check could not be made (the ids are then not judged). Another tracker than `beads`: no call, no reason.
+/// One `br show` asks for all ids and answers in their order. One unknown id makes it answer nothing but that id
+/// (br 0.2.10), so the call is made again without it, until `taskIdsTimeoutMs` is over. `br show` also finds an issue by a
+/// part of its id, but a card and `tasks.md` need the whole one. A closed issue is accepted, a deleted one or an epic is not.
+let checkTaskIds (tracker: Tracker) (project: string) (ids: string list) : string list * string option =
+    let ids = List.distinct ids
+    if tracker.Type <> "beads" || ids.IsEmpty then
+        [], None
+    else
+        match tracker.Exe |> Option.bind Tools.resolveExecutable with
+        | None ->
+            let name = defaultArg tracker.Exe "(none in tools.yml)"
+            [], Some $"tracker CLI {name} not found"
+        | Some exe ->
+            let clock = Diagnostics.Stopwatch.StartNew()
+            let text (n: JsonNode | null) (name: string) =
+                match n with
+                | :? JsonObject as o ->
+                    match o[name] with
+                    | :? JsonValue as v when v.GetValueKind() = System.Text.Json.JsonValueKind.String -> v.GetValue<string>()
+                    | _ -> ""
+                | _ -> ""
+            let judge (id: string) (issue: JsonNode | null) =
+                match text issue "id" with
+                | whole when whole <> id -> Some $"unknown_task_id: {id} is not a whole id; the issue is {whole}: write that in outputs.parallel_tasks"
+                | _ when text issue "status" = "tombstone" ->
+                    Some $"deleted_task_id: the issue {id} was deleted in `br`: leave it out of outputs.parallel_tasks, or create a new issue, and render tasks.md again"
+                | _ when text issue "issue_type" = "epic" ->
+                    Some $"epic_task_id: {id} is an epic, not a task: write the ids of its tasks in outputs.parallel_tasks"
+                | _ -> None
+            // The engine hands out a few cards of a batch at a time, in the order of the plan: a task that waits for one
+            // further down could hold all of them.
+            let outOfOrder (id: string) (issue: JsonNode | null) =
+                let later = ids |> List.skipWhile ((<>) id) |> Set.ofList
+                match issue with
+                | :? JsonObject as o ->
+                    match o["dependencies"] with
+                    | :? JsonArray as deps ->
+                        deps
+                        |> Seq.tryFind (fun d ->
+                            List.contains (text d "dependency_type") [ "blocks"; "conditional-blocks"; "waits-for" ]
+                            && not (List.contains (text d "status") [ "closed"; "tombstone" ])
+                            && text d "id" <> id && later.Contains(text d "id"))
+                        |> Option.map (fun d ->
+                            let blocker = text d "id"
+                            $"task_order: {id} waits for {blocker} in `br`, but {blocker} comes later in outputs.parallel_tasks: list a task after the ones it waits for")
+                    | _ -> None
+                | _ -> None
+            let notFound (id: string) =
+                $"unknown_task_id: `br show {id}` finds no issue. The id of a task is the id `br create` printed, not a T001 label: create the issue if there is none, render tasks.md again, and write its id in outputs.parallel_tasks"
+            let rec ask (left: string list) (missing: string list) : string list * string option =
+                let missingReasons () = ids |> List.filter (fun i -> List.contains i missing) |> List.map notFound
+                let remaining = taskIdsTimeoutMs - int clock.ElapsedMilliseconds
+                if left.IsEmpty then missingReasons (), None
+                elif remaining <= 0 then missingReasons (), Some $"the tracker did not answer for all ids in {taskIdsTimeoutMs / 1000} s"
+                else
+                    let r = Tools.runArgv exe ([ "show" ] @ left @ [ "--json" ]) project (min trackerTimeoutMs remaining)
+                    match r.ExitCode, List.tryHead (jsonValues r.Output) with
+                    | Some 0, Some(:? JsonArray as issues) when issues.Count = left.Length && issues |> Seq.forall (fun i -> text i "id" <> "") ->
+                        let bad = List.zip left (List.ofSeq issues) |> List.choose (fun (id, issue) -> judge id issue |> Option.orElse (outOfOrder id issue) |> Option.map (fun why -> id, why))
+                        let byId = Map.ofList bad
+                        (ids |> List.choose (fun i -> if List.contains i missing then Some(notFound i) else byId.TryFind i)), None
+                    | Some 0, _ -> missingReasons (), Some(if r.Cut then $"`br show`: {Tools.cutWords}" else "`br show` did not print one issue for each id")
+                    | Some code, answer ->
+                        let searched =
+                            match answer with
+                            | Some(:? JsonObject as o) ->
+                                match o["error"] with
+                                | :? JsonObject as e when text e "code" = "ISSUE_NOT_FOUND" -> Some(text e["context"] "searched_id")
+                                | _ -> None
+                            | _ -> None
+                        match searched with
+                        | Some id when List.contains id left -> ask (List.filter ((<>) id) left) (id :: missing)
+                        | _ -> missingReasons (), Some $"`br show` exited {code}"
+                    | None, _ -> missingReasons (), Some(if r.TimedOut then "the tracker call timed out" else defaultArg r.StartError "the tracker call failed")
+            // An id that `br` could read as an option is not asked for.
+            let wellFormed, malformed = ids |> List.partition isIssueId
+            ask wellFormed malformed
+
+/// Write what the tracker said about the issue of a run into `run.tracker` (in `Extra`), and the `tracker_mirror` event.
+let recordMirror (tracker: Tracker) (now: DateTime) (taskId: string) (ok: bool) (status: string option) (detail: string) (run: Run) : Run * JournalEvent list =
+    let t = JsonObject()
+    t["type"] <- JsonValue.Create(tracker.Type)
+    t["id"] <- JsonValue.Create(taskId)
+    t["mirrored"] <- JsonValue.Create(ok)
+    t["detail"] <- JsonValue.Create(detail)
+    let extra = run.Extra.DeepClone().AsObject()
+    extra["tracker"] <- t
+    let r = { run with Extra = extra }
+    r,
+    [ event now r "tracker_mirror" [ "key", text r.Key; "tracker", text tracker.Type; "task_id", text taskId; "status", (match status with Some s -> text s | None -> null); "ok", JsonValue.Create(ok) ] ]
+
+/// `mirrorTracker` with the time the call may take.
+let mirrorTrackerWithin (timeoutMs: int) (tracker: Tracker) (project: string) (now: DateTime) (result: string option) (run: Run) : Run * JournalEvent list =
     match tracker.Type, run.TaskId with
     | "beads", Some taskId ->
         let status, detail =
@@ -748,11 +908,13 @@ let mirrorTracker (tracker: Tracker) (project: string) (now: DateTime) (result: 
                 | None ->
                     let name = defaultArg tracker.Exe "(none in tools.yml)"
                     None, $"tracker CLI {name} not found"
+                | Some _ when not (isIssueId taskId) -> None, "it has not the form of a br id"
+                | Some _ when timeoutMs <= 0 -> None, "the tracker was not asked: the calls before took too long"
                 | Some exe ->
-                    let r = Tools.runArgv exe [ "show"; taskId; "--json" ] project trackerTimeoutMs
+                    let r = Tools.runArgv exe [ "show"; taskId; "--json" ] project timeoutMs
                     match r.ExitCode, parseTrackerStatus r.Output with
                     | Some 0, Some s -> Some s, $"status {s}"
-                    | Some 0, None -> None, "no status in the tracker output"
+                    | Some 0, None -> None, (if r.Cut then Tools.cutWords else "no status in the tracker output")
                     | Some code, _ -> None, $"show {taskId} exited {code}"
                     | None, _ -> None, (if r.TimedOut then "tracker call timed out" else defaultArg r.StartError "tracker call failed")
             with ex ->
@@ -762,27 +924,45 @@ let mirrorTracker (tracker: Tracker) (project: string) (now: DateTime) (result: 
             | Some s, Some res -> trackerStatusMatches res s
             | Some _, None -> true
             | None, _ -> false
-        let t = JsonObject()
-        t["type"] <- JsonValue.Create(tracker.Type)
-        t["id"] <- JsonValue.Create(taskId)
-        t["mirrored"] <- JsonValue.Create(ok)
         let fullDetail =
             match result with
             | Some res when not ok && status.IsSome ->
                 let expected = if res = "done" then "closed" else "not closed"
                 $"{detail}, expected {expected} for result {res}"
             | _ -> detail
-        t["detail"] <- JsonValue.Create(fullDetail)
-        let extra = run.Extra.DeepClone().AsObject()
-        extra["tracker"] <- t
-        let r = { run with Extra = extra }
-        r,
-        [ event now r "tracker_mirror" [ "key", text r.Key; "tracker", text tracker.Type; "task_id", text taskId; "status", (match status with Some s -> text s | None -> null); "ok", JsonValue.Create(ok) ] ]
+        recordMirror tracker now taskId ok status fullDetail run
     | _ -> run, []
+
+/// Check the tracker for a run with a task id: at `run_opened` (`result` None: the task must exist) and
+/// at close or fail (`result` Some: its status must match). Writes `run.tracker` (in `Extra`) and returns
+/// the `tracker_mirror` event. Skipped (no call) for `none`, other tracker types (D), or no task id.
+let mirrorTracker (tracker: Tracker) (project: string) (now: DateTime) (result: string option) (run: Run) : Run * JournalEvent list =
+    mirrorTrackerWithin trackerTimeoutMs tracker project now result run
+
+/// What the last tracker check of a run found wrong, for the human (spec 011 T039): the task id and the reason. None when
+/// it was in order or not made.
+let mirrorProblem (run: Run) : (string * string) option =
+    match run.Extra["tracker"] with
+    | :? JsonObject as t ->
+        let field (k: string) = match t[k] with :? JsonValue as v -> string v | _ -> ""
+        match t["mirrored"] with
+        | :? JsonValue as v when v.GetValueKind() = System.Text.Json.JsonValueKind.False -> Some(field "id", field "detail")
+        | _ -> None
+    | _ -> None
+
+let mirrorWarning (run: Run) : string option =
+    mirrorProblem run
+    |> Option.map (fun (id, detail) -> $"WARN the tracker does not match the run '{run.Key}': task {id}: {detail}. Tell the human; look at it with: br show {id}")
 
 // ---------------------------------------------------------------------------
 // Tracking board: `reins runs <session> [--json]`
 // ---------------------------------------------------------------------------
+
+/// The repo `step next` put in the run record of a routed card (spec 021 FR-006).
+let repoOfRun (r: Run) : string option =
+    match r.Extra["repo"] with
+    | :? JsonValue as v -> (match v.TryGetValue<string>() with | true, id -> Option.ofObj id | _ -> None)
+    | _ -> None
 
 type BoardRow =
     { Key: string
@@ -791,7 +971,9 @@ type BoardRow =
       Agent: string
       State: string
       Attempt: int
-      Age: string }
+      Age: string
+      /// Spec 021 FR-006: the repo the card is routed to; None in a workspace without repos and for a card of the workspace itself.
+      Repo: string option }
 
 type Board =
     { Session: string
@@ -940,7 +1122,8 @@ and boardWith (order: Map<string, int list>) (session: string) (name: string) (n
                   Agent = r.Agent
                   State = stateName r.State
                   Attempt = r.Attempt
-                  Age = ageOf now r })
+                  Age = ageOf now r
+                  Repo = repoOfRun r })
         { Session = name
           EngineRunId = engineId
           EngineStatus = status
@@ -982,6 +1165,7 @@ let renderJson (b: Board) : string =
         x["state"] <- JsonValue.Create(r.State)
         x["attempt"] <- JsonValue.Create(r.Attempt)
         x["age"] <- JsonValue.Create(r.Age)
+        r.Repo |> Option.iter (fun id -> x["repo"] <- JsonValue.Create id)
         rows.Add(x)
     o["runs"] <- rows
     lf (o.ToJsonString(PipelineHome.jsonOptions)) + "\n"
@@ -990,10 +1174,11 @@ let private usage = "usage: reins runs <session> [--target DIR] [--json]"
 
 /// `reins runs <session> [--target DIR] [--json]`. Exit 2: unknown session, bad arguments, or the
 /// session lock is held by another writer for more than 5 s.
-let rec runCli (args: string list) : int = runCliWith (fun _ -> Map.empty) args
+let rec runCli (args: string list) : int = runCliWith (fun _ -> Map.empty) (fun _ _ -> []) args
 
-/// `runCli` with the step order of a session directory (Steps.runOrder, which compiles after this module; E10).
-and runCliWith (orderOf: string -> Map<string, int list>) (args: string list) : int =
+/// `runCli` with the step order of a session directory (Steps.runOrder, which compiles after this module; E10) and the WARN
+/// lines of a project and session (Usage.limitWarnings, spec 020 FR-036), which go to stderr as the others do.
+and runCliWith (orderOf: string -> Map<string, int list>) (warningsOf: string -> string -> string list) (args: string list) : int =
     let mutable target = Directory.GetCurrentDirectory()
     let mutable asJson = false
     let mutable session: string option = None
@@ -1029,6 +1214,7 @@ and runCliWith (orderOf: string -> Map<string, int list>) (args: string list) : 
                 | Ok(b, problems) ->
                     Console.Out.Write(if asJson then renderJson b else renderToon b)
                     for p in problems do eprintfn "WARN unreadable run record: %s" p
+                    for w in warningsOf target name do eprintfn "%s" w
                     0
         with ex ->
             eprintfn "ERROR %s" ex.Message

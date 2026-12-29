@@ -324,12 +324,16 @@ let private offerMemoryImport (target: string) =
 
 let private registerWorkspace (target: string) (source: string) =
     try
-        Registry.register target source None |> ignore
-        ok $"registered workspace in {Registry.registryPath ()}"
+        match Repos.workspaceOfCopy target with
+        | Some workspace -> ok $"not registered: this folder is a session copy of the workspace {workspace}"
+        | None ->
+            Registry.register target source None |> ignore
+            ok $"registered workspace in {Registry.registryPath ()}"
     with ex ->
         warn $"workspace registry: {ex.Message}"
 
 let private cmdInstall (options: CommonOptions) (pipelineHome: string) =
+    Settings.stopWhenUnreadable "install" options.Target [ "pipeline.manifest.json"; SpecKitBackup.stateFile ]
     safeStart options.Target
     let coreDir = Path.Combine(pipelineHome, "core")
     if not (Directory.Exists(coreDir)) then
@@ -348,9 +352,10 @@ let private cmdInstall (options: CommonOptions) (pipelineHome: string) =
         cmdSync options pipelineHome |> ignore
         runCodeSearchSetup options pipelineHome hosts
         let integration = SpecKitReady.integrationFromManifest options.Target (List.head (hosts @ [ "cursor" ]))
-        if SpecKitReady.tryInit options.Target integration <> 0 then
-            warn "Spec Kit init incomplete — see messages above (cli_missing / init failure)"
-        SpecKitReady.ensureIntegrations options.Target hosts
+        SpecKitBackup.guarded options.Target (SpecKitReady.specifyRunner options.Target) (fun _ ->
+            if SpecKitReady.tryInit options.Target integration <> 0 then
+                warn "Spec Kit init incomplete — see messages above (cli_missing / init failure)"
+            SpecKitPackages.syncProject options.Target pipelineHome hosts)
         for r in Settings.enforce options.Target backup do
             warn $"restored user setting changed during install: {r}"
         cmdSync options pipelineHome |> ignore // re-link after Spec Kit wrote its host files
@@ -366,6 +371,7 @@ let private cmdUpdate (options: CommonOptions) (pipelineHome: string) =
     if not (isInstalled options.Target) then
         fail "no pipeline install found here — run 'reins install' first"
     else
+        Apply.stopWhenUnreadable "update" options.Target
         safeStart options.Target
         // E3: the home the install was made from, read before minimalScaffold re-homes `.agents/pipeline.home`; its
         // sources count as tool-made when legacy copies are classified.
@@ -392,12 +398,12 @@ let private cmdUpdate (options: CommonOptions) (pipelineHome: string) =
         else
             let hadRecommendation = File.Exists(recommendation)
             let freshSpecKit = SpecKitReady.probe options.Target = SpecKitReady.NotInitialized
-            if freshSpecKit then
-                SpecKitReady.tryInit options.Target (List.head (hosts @ [ "cursor" ])) |> ignore
-            SpecKitReady.ensureIntegrations options.Target hosts
-            // apply already syncs packages.yml, but only with a recommendation and an existing .specify/.
+            // apply already does the sync, but only with a recommendation and an existing .specify/.
             if freshSpecKit || not hadRecommendation then
-                SpecKitPackages.installFromListBestEffort options.Target pipelineHome
+                SpecKitBackup.guarded options.Target (SpecKitReady.specifyRunner options.Target) (fun _ ->
+                    if freshSpecKit then
+                        SpecKitReady.tryInit options.Target (List.head (hosts @ [ "cursor" ])) |> ignore
+                    SpecKitPackages.syncProject options.Target pipelineHome hosts)
             runCodeSearchSetup options pipelineHome hosts
             let restored = Settings.enforce options.Target backup
             match restored with
@@ -405,6 +411,9 @@ let private cmdUpdate (options: CommonOptions) (pipelineHome: string) =
             | items ->
                 warn $"restored {items.Length} user setting(s) the refresh had changed:"
                 for r in items do log r
+                // `apply` chose the Spec Kit presets with the values it had written; the user's tracker decides.
+                if items |> List.exists (fun r -> r.Contains("tracker", StringComparison.Ordinal)) then
+                    SpecKitPackages.installFromListBestEffort options.Target pipelineHome
             // Explicit CLI intent is applied after the restore.
             let explicit =
                 [ if options.Host.IsSome then
@@ -418,6 +427,7 @@ let private cmdUpdate (options: CommonOptions) (pipelineHome: string) =
             if not explicit.IsEmpty then setManifestValues options.Target explicit
             let syncExit = cmdSync options pipelineHome
             registerWorkspace options.Target "update"
+            for line in ChatPlugin.keep () do log line
             if syncExit <> 0 then syncExit
             else
                 let code = cmdVerify options pipelineHome None
@@ -425,6 +435,11 @@ let private cmdUpdate (options: CommonOptions) (pipelineHome: string) =
                 code
 
 let private cmdApply (options: CommonOptions) (pipelineHome: string) =
+    Apply.stopWhenUnreadable "apply" options.Target
+    // half of a workspace would come from another version
+    match targetHome options.Target with
+    | Removed _ -> raise (InvalidOperationException $"apply changed nothing: {(homeNote options.Target).Value}")
+    | _ -> ()
     safeStart options.Target
     let home = resolveTargetHome options.Target
     let overlayFlags: OverlayPreserve.OverlayCliFlags =
@@ -569,6 +584,13 @@ let private mainWith (argv: string array) : int =
     (try PathSafety.setRoot projectRoot with _ -> ())
     try
         let pipelineHome = resolvePipelineHome ()
+        let notes =
+            match List.ofArray argv with
+            | ("install" | "update" | "apply") :: _ -> []
+            // verify has a line of its own for that
+            | "step" :: "next" :: _ | "tools" :: _ -> [ homeNote; toolsNote ]
+            | _ -> [ homeNote ]
+        for note in notes do (try note projectRoot with _ -> None) |> Option.iter (fun n -> eprintfn "WARN %s" n)
 
         match argv |> Array.toList with
         | [] ->
@@ -622,7 +644,18 @@ let private mainWith (argv: string array) : int =
             cmdVerify options pipelineHome session
         | "dashboard" :: rest ->
             let opts = Dashboard.parseArgs (Directory.GetCurrentDirectory()) rest
-            Dashboard.run opts pipelineHome
+            if opts.Open then OpenDashboard.run opts pipelineHome else Dashboard.run AnswerWindow.forDashboard opts pipelineHome
+        // Spec 022: what waits for the human in every workspace.
+        | "queue" :: rest ->
+            Queue.run pipelineHome (Directory.GetCurrentDirectory()) rest
+        | "panel" :: rest ->
+            Panel.run pipelineHome (Directory.GetCurrentDirectory()) rest
+        // Spec 022 FR-022: the keys that sign the human's answers.
+        | "key" :: rest ->
+            KeyCli.run pipelineHome (Directory.GetCurrentDirectory()) rest
+        // Spec 022 FR-030, FR-033: how fast the human answers.
+        | "pace" :: "back" :: rest -> WayBack.run rest
+        | "pace" :: rest -> Pace.run rest
         | "speckit-packages" :: rest ->
             SpecKitPackages.run pipelineHome rest
         | "lanes" :: rest when List.contains "--doc" rest ->
@@ -644,11 +677,28 @@ let private mainWith (argv: string array) : int =
             // Report.fs compiles after Runs.fs, so the flag is routed here rather than inside Runs.runCli.
             Report.runCli (rest |> List.filter (fun a -> a <> "--report"))
         | "runs" :: rest ->
-            Runs.runCliWith Steps.runOrder rest
+            Runs.runCliWith Steps.runOrder Usage.limitWarnings rest
         | "step" :: rest ->
             Steps.runCli rest
+        // Spec 020 stage 2: what the agents of a session spent.
+        | "usage" :: rest ->
+            UsageView.runCli (Directory.GetCurrentDirectory()) DateTime.UtcNow Console.Out Console.Error rest
         | "workspace" :: rest ->
             Workspace.runCli rest
+        // Spec 021 step 1: the repo table of a workspace that holds several git repositories.
+        | "repos" :: rest ->
+            let hooks: Repos.HookTools =
+                { Install = Secrets.installRepoHook
+                  CannotScan = Secrets.cannotScanRepo
+                  CardsOut = Runs.cardsOut
+                  Status = fun folder -> let status, text = Secrets.preCommitStatus folder in status = "pass", text }
+            Repos.runCliWith (Some hooks) (Directory.GetCurrentDirectory()) Console.Out Console.Error rest
+        // Spec 021 step 5: one copy of the workspace per session, made of git worktrees.
+        | "worktree" :: rest ->
+            Worktree.runCli (Directory.GetCurrentDirectory()) Console.Out Console.Error rest
+        // Spec 025: on, off, bypass and end are human-only; the pre-bash hook blocks them in every project.
+        | "lane-only" :: rest ->
+            LaneOnly.runCli (Directory.GetCurrentDirectory()) DateTime.UtcNow Console.Out Console.Error rest
         | "skills" :: rest ->
             // Like the other target verbs: without --target use the project above the current directory.
             let rest =
@@ -717,6 +767,8 @@ let private mainWith (argv: string array) : int =
         | "gates" :: rest ->
             GateRecords.runCli (Directory.GetCurrentDirectory()) Console.Out Console.Error rest
         // Spec 008 setup agent (FR-009..017): detect, record a human decision, summary. Runs no install or update.
+        | "setup" :: (("prereq" | "packs" | "doctor") as verb) :: rest ->
+            SetupDoctor.runCli pipelineHome (Directory.GetCurrentDirectory()) Console.Out Console.Error verb rest
         | "setup" :: rest ->
             Setup.runCli pipelineHome (Directory.GetCurrentDirectory()) DateTime.UtcNow Console.Out Console.Error rest
         // Spec 016 FR-019 (Q-P11): the human's answer to the prior-work gate; the pre-bash hook blocks it from an agent's Bash.
@@ -753,14 +805,10 @@ let private mainWith (argv: string array) : int =
         | "toon" :: "encode" :: rest ->
             ToonEncode.runEncode rest
         | "version" :: _ ->
-            let versionFile = Path.Combine(pipelineHome, "VERSION")
-            if File.Exists(versionFile) then
-                printfn "%s" (File.ReadAllText(versionFile).Trim())
-            else
-                printfn "unknown"
+            printfn "%s (package %s)" (Dashboard.versionOf pipelineHome) (packageVersion ())
             0
         | command :: _ ->
-            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | runs | step | hook | workspace | skills | secrets | owner | review | gates | setup | prior-work | map | semantic | memory | recall | toon | version)"
+            fail $"unknown command: {command} (try: install | update | recommend | apply | sync | verify | dashboard | speckit-packages | lanes | tools | checkpoint | queue | panel | pace | runs | step | usage | hook | key | workspace | repos | worktree | lane-only | skills | secrets | owner | review | gates | setup | prior-work | map | semantic | memory | recall | toon | version)"
     with
     | PathSafety.UnsafePath msg -> fail msg
     | :? ArgumentException as ex -> fail ex.Message
@@ -770,6 +818,7 @@ let private mainWith (argv: string array) : int =
 
 [<EntryPoint>]
 let main argv =
+    Tools.startNothingFromHere ()
     // AGENTIC_TOOL_TIMING=1: the whole command's time since process start, on stderr (off by default). Not for the
     // hooks, whose stderr is the host's block message.
     let isHook = argv.Length > 0 && argv[0] = "hook"

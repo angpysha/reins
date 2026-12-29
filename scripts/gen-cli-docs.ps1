@@ -8,8 +8,12 @@ $env:AI_PIPELINE_HOME = $root
 $proj = Join-Path $root 'src/Agentic.Tool/Agentic.Tool.fsproj'
 dotnet build $proj -v q | Out-Null
 function Invoke-Tool { param([string[]]$ToolArgs) dotnet run --no-build --project $proj -- @ToolArgs }
+# Outside of code Markdown takes the signs of `*.key, id_rsa*` for emphasis and `<session>` for HTML, and shows neither.
+function Format-Words { param([string]$Text)
+    [regex]::Replace($Text, '(`[^`]*`)|(?<=^|\s)([("]*)([^\s`]*(?:\*|<[a-z])[^\s`]*?)([.,;:)"]*)(?=\s|$)', { param($m) if ($m.Groups[1].Success) { $m.Value } else { "$($m.Groups[2])``$($m.Groups[3])``$($m.Groups[4])" } })
+}
 
-$commands = @('install', 'update', 'recommend', 'apply', 'sync', 'verify', 'dashboard', 'speckit-packages', 'lanes', 'tools', 'checkpoint', 'runs', 'step', 'hook', 'workspace', 'secrets', 'skills', 'owner', 'review', 'gates', 'setup', 'prior-work', 'map', 'semantic', 'memory', 'recall', 'toon', 'version')
+$commands = @('install', 'update', 'recommend', 'apply', 'sync', 'verify', 'dashboard', 'speckit-packages', 'lanes', 'tools', 'checkpoint', 'queue', 'panel', 'pace', 'key', 'runs', 'step', 'usage', 'hook', 'workspace', 'repos', 'worktree', 'lane-only', 'secrets', 'skills', 'owner', 'review', 'gates', 'setup', 'prior-work', 'map', 'semantic', 'memory', 'recall', 'toon', 'version')
 $sb = [Text.StringBuilder]::new()
 [void]$sb.AppendLine('# reins command reference')
 [void]$sb.AppendLine()
@@ -23,7 +27,7 @@ $sb = [Text.StringBuilder]::new()
 $help = @{}
 foreach ($c in $commands) {
     $help[$c] = @(Invoke-Tool @('help', $c))
-    $summary = ($help[$c][0] -split ' — ', 2)[1]
+    $summary = Format-Words ($help[$c][0] -split ' — ', 2)[1]
     [void]$sb.AppendLine("| [``$c``](#$c) | $summary |")
 }
 [void]$sb.AppendLine()
@@ -39,7 +43,7 @@ foreach ($c in $commands) {
     $lines = $help[$c]
     [void]$sb.AppendLine("## $c")
     [void]$sb.AppendLine()
-    [void]$sb.AppendLine((($lines[0] -split ' — ', 2)[1]))
+    [void]$sb.AppendLine((Format-Words ($lines[0] -split ' — ', 2)[1]))
     [void]$sb.AppendLine()
     $section = ''
     $title = ''
@@ -56,7 +60,7 @@ foreach ($c in $commands) {
                 if ($section -eq 'usage') { [void]$sb.AppendLine($line.Substring([Math]::Min(2, $line.Length))) }
                 elseif ($section -eq 'options') {
                     $parts = $t -split '\s{2,}', 2
-                    [void]$sb.AppendLine("| ``$($parts[0])`` | $($parts[1] -replace '\|', '\|') |")
+                    [void]$sb.AppendLine("| ``$($parts[0] -replace '\|', '\|')`` | $((Format-Words $parts[1]) -replace '\|', '\|') |")
                 }
                 elseif ($section -eq 'examples') {
                     if ($t.StartsWith('# ')) { $title = $t.Substring(2) }

@@ -194,16 +194,17 @@ let changedSince (root: string) (commit: string) : string list option =
         let psi = ProcessStartInfo("git", RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false)
         for a in [ "-C"; root; "diff"; "--name-only"; "--no-renames"; "--relative"; commit; "--" ] do
             psi.ArgumentList.Add a
+        GitEnv.cleanGit psi
         psi.Environment["GIT_OPTIONAL_LOCKS"] <- "0"
         psi.Environment["GIT_TERMINAL_PROMPT"] <- "0"
         use p = Process.Start psi
-        let out = p.StandardOutput.ReadToEndAsync()
-        p.StandardError.ReadToEndAsync() |> ignore
+        let out = Piped.text p.StandardOutput
+        Piped.text p.StandardError |> ignore
         if not (p.WaitForExit 10000) then
             (try p.Kill() with _ -> ())
             None
         elif p.ExitCode <> 0 then None
-        else Some(out.Result.Split([| '\n'; '\r' |], StringSplitOptions.RemoveEmptyEntries) |> Array.toList)
+        else Piped.within 30_000 out |> Option.map (fun s -> s.Split([| '\n'; '\r' |], StringSplitOptions.RemoveEmptyEntries) |> Array.toList)
     with _ -> None
 
 /// The cited files of an entry that changed since its commit. Empty when the entry has no commit, cites nothing, or there is no git.
@@ -223,3 +224,34 @@ let checkFiles (root: string) (cache: Collections.Generic.Dictionary<string, str
             match changed with
             | None -> []
             | Some files -> cited |> List.filter (fun c -> List.contains c files)
+
+/// The end of a line of `checkRepoFiles` about a file that could not be checked.
+let notChecked = "not checked"
+
+/// What a file holds now, in 16 characters; "none" when it is not there. None when it cannot be read.
+let private contentMark (path: string) : string option =
+    try
+        if File.Exists path then
+            use s = File.OpenRead path
+            Some((Convert.ToHexString(SHA256.HashData s)).Substring(0, 16).ToLowerInvariant())
+        else Some "none"
+    with _ -> None
+
+let private citedInRepos (root: string) (body: string) : string list =
+    match Repos.listed root with
+    | [] -> []
+    | listed -> citedFiles body |> List.filter (fun f -> (Repos.repoOf root listed f).IsSome)
+
+/// Spec 021 (FR-015): the field `repo_files` of an entry, `<mark>:<path>` with blanks between them, for each cited file that
+/// lies in a listed repo. A cited path holds neither (see `pathRx`). "" when there is none, and without a repo table.
+let repoFileMarks (root: string) (body: string) : string =
+    String.Join(" ", citedInRepos root body |> List.choose (fun f -> contentMark (Path.Combine(root, f)) |> Option.map (fun m -> $"{m}:{f}")))
+
+/// The cited files of listed repos that hold something else than when the entry was written, by their `repo_files`. Git is not
+/// asked: it does not know the files that nobody committed yet. A file without a mark is named as not checked.
+let checkRepoFiles (root: string) (marks: string) (body: string) : string list =
+    let marks = marks.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+    [ for file in citedInRepos root body do
+          match marks |> Array.tryFind (fun m -> m.EndsWith(":" + file, StringComparison.Ordinal)), contentMark (Path.Combine(root, file)) with
+          | Some was, Some now -> if was <> $"{now}:{file}" then file
+          | _ -> $"{file} {notChecked}" ]

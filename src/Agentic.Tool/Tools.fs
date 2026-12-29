@@ -162,7 +162,29 @@ type RunResult =
     { ExitCode: int option
       Output: string
       TimedOut: bool
+      /// It ended, and what it wrote could not be read to the end: a child of it still holds the pipe. `Output` lacks it.
+      Cut: bool
       StartError: string option }
+
+/// What is said of `Cut` where the output decides something.
+let cutWords = "what it wrote could not be read to the end, since a program it started still runs"
+
+let private isGit (exe: string) : bool = (string (Path.GetFileNameWithoutExtension exe)).Equals("git", StringComparison.OrdinalIgnoreCase)
+
+let private notFromHere = "NoDefaultCurrentDirectoryInExePath"
+
+/// Windows looks for a program given by its bare name in the current folder first, where a repository may have put a git.exe of its
+/// own; this variable ends that (its value is not looked at, so it says whose it is). Every program `reins` starts inherits it, but
+/// for the engine: the `shell` steps of a lane are commands of the user, and one may name a script that lies in the project.
+let startNothingFromHere () =
+    if isNull (Environment.GetEnvironmentVariable notFromHere) then Environment.SetEnvironmentVariable(notFromHere, "reins")
+
+let private forCommandsOfTheUser (psi: ProcessStartInfo) =
+    match psi.Environment.TryGetValue notFromHere with
+    | true, "reins" -> psi.Environment.Remove notFromHere |> ignore
+    | _ -> ()
+
+let private isEngine (exe: string) : bool = (string (Path.GetFileNameWithoutExtension exe)).Equals("specify", StringComparison.OrdinalIgnoreCase)
 
 /// Start `exe` with an argument list in `cwd`; stdin closed; killed (whole tree) after `timeoutMs`.
 let runArgv (exe: string) (args: string list) (cwd: string) (timeoutMs: int) : RunResult =
@@ -176,29 +198,32 @@ let runArgv (exe: string) (args: string list) (cwd: string) (timeoutMs: int) : R
         psi.RedirectStandardError <- true
         if Directory.Exists(cwd) then psi.WorkingDirectory <- cwd
         psi.Environment["NO_COLOR"] <- "1"
+        if isGit exe then GitEnv.cleanGit psi
+        if isEngine exe then forCommandsOfTheUser psi
         match Process.Start(psi) with
-        | null -> { ExitCode = None; Output = ""; TimedOut = false; StartError = Some "process did not start" }
+        | null -> { ExitCode = None; Output = ""; TimedOut = false; Cut = false; StartError = Some "process did not start" }
         | proc ->
             use p = proc
             (try p.StandardInput.Close() with _ -> ())
-            let out = p.StandardOutput.ReadToEndAsync()
-            let err = p.StandardError.ReadToEndAsync()
+            let out = Piped.text p.StandardOutput
+            let err = Piped.text p.StandardError
             let exited = p.WaitForExit(timeoutMs)
             if not exited then
                 (try p.Kill(true) with _ -> ())
-            // A child that keeps the pipes open must not hang us either.
+            // A child that keeps the pipes open must not hang us either; the caller is told that the output is not whole.
             Threading.Tasks.Task.WaitAll([| out :> Threading.Tasks.Task; err |], 2000) |> ignore
             let text (t: Threading.Tasks.Task<string>) = if t.IsCompletedSuccessfully then t.Result else ""
             { ExitCode = (if exited then Some p.ExitCode else None)
               Output = text out + "\n" + text err
               TimedOut = not exited
+              Cut = exited && not out.IsCompletedSuccessfully
               StartError = None }
     with ex ->
-        { ExitCode = None; Output = ""; TimedOut = false; StartError = Some ex.Message }
+        { ExitCode = None; Output = ""; TimedOut = false; Cut = false; StartError = Some ex.Message }
 
 /// Q7: stdout alone, decoded as UTF-8 on every OS (for NUL-separated `git -z` output: no stderr mixed in, no code
 /// page). (exit code, stdout); None exit code when the process did not start or timed out.
-let private runArgvStdoutWith (strict: bool) (exe: string) (args: string list) (cwd: string) (timeoutMs: int) : int option * string =
+let private runArgvStdoutWith (clean: bool) (strict: bool) (exe: string) (args: string list) (cwd: string) (timeoutMs: int) : int option * string =
     try
         let psi = ProcessStartInfo(exe)
         for a in args do psi.ArgumentList.Add(a)
@@ -209,13 +234,14 @@ let private runArgvStdoutWith (strict: bool) (exe: string) (args: string list) (
         psi.RedirectStandardError <- true
         psi.StandardOutputEncoding <- Text.UTF8Encoding(false)
         if Directory.Exists(cwd) then psi.WorkingDirectory <- cwd
+        if clean && isGit exe then GitEnv.cleanGit psi
         match Process.Start(psi) with
         | null -> None, ""
         | proc ->
             use p = proc
             (try p.StandardInput.Close() with _ -> ())
-            let out = p.StandardOutput.ReadToEndAsync()
-            let err = p.StandardError.ReadToEndAsync()
+            let out = Piped.text p.StandardOutput
+            let err = Piped.text p.StandardError
             let exited = p.WaitForExit(timeoutMs)
             if not exited then (try p.Kill(true) with _ -> ())
             if strict && exited then
@@ -234,12 +260,16 @@ let private runArgvStdoutWith (strict: bool) (exe: string) (args: string list) (
 /// Run a short-lived CLI (git) and read its stdout in full: a run whose output was not read to the end is a
 /// failure (`None`), never an exit code with partial output.
 let runArgvStdout (exe: string) (args: string list) (cwd: string) (timeoutMs: int) : int option * string =
-    runArgvStdoutWith true exe args cwd timeoutMs
+    runArgvStdoutWith true true exe args cwd timeoutMs
+
+/// git for a hook of git itself, and for what is installed as one: with the repository and the settings the hook was given.
+let runArgvInHook (exe: string) (args: string list) (cwd: string) (timeoutMs: int) : int option * string =
+    runArgvStdoutWith false true exe args cwd timeoutMs
 
 /// For a CLI that may leave a child holding its pipes (a daemon it starts): waits at most 2 s for the pipes after
 /// exit and returns the exit code with whatever output was read.
 let runArgvStdoutLenient (exe: string) (args: string list) (cwd: string) (timeoutMs: int) : int option * string =
-    runArgvStdoutWith false exe args cwd timeoutMs
+    runArgvStdoutWith true false exe args cwd timeoutMs
 
 // ---------------------------------------------------------------------------
 // tools.yml loading
@@ -451,6 +481,15 @@ let private manifestValue (target: string) (dotted: string) : string option =
             | _ -> Some(v.ToJsonString())
         | _ -> None
 
+/// Whether an `applies_if` condition "<manifest.path>=<value>" holds for a project; no condition always holds.
+let conditionHolds (target: string) (condition: (string * string) option) : bool =
+    match condition with
+    | None -> true
+    | Some(path, value) ->
+        match manifestValue target path with
+        | Some v -> v.Equals(value, StringComparison.OrdinalIgnoreCase)
+        | None -> false
+
 /// `range` like ">=0.15.1", ">=1.0, <2", "0.16.4"; every comparator must hold.
 let versionSatisfies (version: string) (range: string) : Result<bool, string> =
     match SpecKitReady.parseVersion version with
@@ -646,6 +685,41 @@ let gitleaksScanProbe () : Result<string, string> =
         finally
             Registry.deleteUserStateTree root
 
+/// The interpreter Spec Kit's scripts take, with its leading arguments: `python3`, then `python`, then `py -3`, the first
+/// that runs as Python 3 (`_python3_command` of `common.sh`, `Get-Python3Command` of `common.ps1`, specify 0.16.4).
+/// `common.ps1` takes a `python3` on PATH without starting it, so on Windows, where that script is used, this does too.
+let specKitPython (find: string -> string option) (cwd: string) : (string * string list) option =
+    [ "python3", []; "python", []; "py", [ "-3" ] ]
+    |> List.tryPick (fun (name, lead) ->
+        find name
+        |> Option.filter (fun exe ->
+            (isWindows () && name = "python3")
+            || (runArgv exe (lead @ [ "-c"; "import sys; raise SystemExit(sys.version_info.major != 3)" ]) cwd probeTimeoutMs).ExitCode = Some 0)
+        |> Option.map (fun exe -> exe, lead))
+
+/// Builtin probe `python_yaml` (spec 011): once a project has a Spec Kit preset, Spec Kit's scripts read its `preset.yml`
+/// with PyYAML, and `setup-tasks.sh`, `setup-plan.sh` and their PowerShell twins stop without it. Error: what is wrong,
+/// and the command for the interpreter that was found. A Python marked as managed (Homebrew, Debian; PEP 668) refuses a
+/// plain `pip install`; `--user --break-system-packages` installs into the user's own folder and leaves its packages alone.
+let pythonYamlProbe (find: string -> string option) (target: string) : Result<string, string * string option> =
+    let presets = Path.Combine(target, ".specify", "presets")
+    if not (Directory.Exists presets && Directory.GetDirectories presets |> Array.exists (fun d -> File.Exists(Path.Combine(d, "preset.yml")))) then
+        Result.Ok "ok (no Spec Kit preset, not needed)"
+    else
+        match specKitPython find target with
+        | None -> Error("no Python 3 on PATH (python3, python or py -3); Spec Kit's scripts need one with PyYAML", None)
+        | Some(exe, lead) ->
+            let script =
+                "import os, sysconfig\ntry:\n import yaml\n print('yaml')\nexcept ImportError:\n print('managed' if os.path.exists(os.path.join(sysconfig.get_path('stdlib'), 'EXTERNALLY-MANAGED')) else 'plain')"
+            let code, out = runArgvStdout exe (lead @ [ "-c"; script ]) target probeTimeoutMs
+            let command flags = String.Join(" ", [ (if exe.Contains ' ' then "\"" + exe + "\"" else exe) ] @ lead @ [ "-m"; "pip"; "install" ] @ flags @ [ "pyyaml" ])
+            let missing = $"{exe} has no PyYAML; Spec Kit's scripts stop without it when a preset is installed"
+            match code, out.Trim() with
+            | Some 0, "yaml" -> Result.Ok $"ok ({exe} imports yaml)"
+            | Some 0, "managed" -> Error(missing, Some(command [ "--user"; "--break-system-packages" ]))
+            | Some 0, "plain" -> Error(missing, Some(command []))
+            | _ -> Error($"{exe} did not run", None)
+
 /// Check one tool. None when it does not apply to this target (applies_if false, or no probe for the host).
 /// `supported`: tools.yml `supported_platforms`. On a host OS outside it (e.g. macos-x64, linux-arm64)
 /// the per-tool platform lists say nothing about that OS, so the platform verdict is skipped there and
@@ -653,13 +727,7 @@ let gitleaksScanProbe () : Result<string, string> =
 /// `mode`: the probe-result cache (see "Probe-result cache"). The checks of a tool with no version range start the
 /// version call and the probe together (the probe runs either way then; the outcome is the same as one after the other).
 let checkToolWith (mode: CacheMode) (target: string) (os: string) (supported: string list) (ctx: Context) (t: ToolReq) : ToolResult option =
-    let applies =
-        match t.AppliesIf with
-        | None -> true
-        | Some(path, value) ->
-            match manifestValue target path with
-            | Some v -> v.Equals(value, StringComparison.OrdinalIgnoreCase)
-            | None -> false
+    let applies = conditionHolds target t.AppliesIf
     let probe =
         match t.Probe with
         | Some p -> Some p
@@ -696,11 +764,18 @@ let checkToolWith (mode: CacheMode) (target: string) (os: string) (supported: st
                     match resolveExecutable (List.head argv) with
                     | Some path -> Some(path, List.tail argv)
                     | None -> None
+                // A probe that knows a better command than tools.yml (which interpreter, which flags) puts it here.
+                let mutable probeFix: string option = None
                 // Health probe: a real trivial call, not only "binary exists".
                 let runProbe () : Result<string, string> =
                     match probe with
                     | Some(Builtin "always_ok") -> Result.Ok "ok (builtin)"
                     | Some(Builtin "gitleaks_scan") -> gitleaksScanProbe ()
+                    | Some(Builtin "python_yaml") ->
+                        pythonYamlProbe resolveExecutable target
+                        |> Result.mapError (fun (problem, command) ->
+                            probeFix <- command
+                            problem)
                     | Some(Builtin other) -> Error $"unknown builtin probe '{other}'"
                     | Some(Argv(argv, expect)) ->
                         match resolve argv with
@@ -755,7 +830,8 @@ let checkToolWith (mode: CacheMode) (target: string) (os: string) (supported: st
                         match probeOutcome with
                         | Result.Ok text -> mk Ok version (Some text) None
                         | Error e ->
-                            mk ProbeFailed version (Some "failed") (Some e)
+                            let failed = mk ProbeFailed version (Some "failed") (Some e)
+                            { failed with Fix = probeFix |> Option.orElse failed.Fix }
                 // The cache only fronts checks that start an executable whose file can be stamped.
                 let exes =
                     [ match t.Version with
@@ -862,7 +938,7 @@ let toJson (r: Report) : JsonObject =
         root["errors"] <- errs
     root
 
-let private statusIgnoreEntry = ".agents/tools.status.json"
+let statusIgnoreEntry = ".agents/tools.status.json"
 
 /// The status file is machine- and time-specific, so it must not be committed.
 /// Only an existing .gitignore is amended: a check never creates one.

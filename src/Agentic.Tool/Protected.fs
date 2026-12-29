@@ -7,6 +7,14 @@ module Agentic.Tool.Protected
 //
 // - The protected set is one list (`roots`), minus the host/tool volatile files (`volatileEntries`), minus the engine run
 //   folders the run locks guard, with the session rules of `_code_agent/` (`isProtected`).
+// - The hooks, config and info of the git directories of every listed repo (spec 021) and of the submodules of the root and
+//   of those repos join the set, and the files a config includes (`repoRoots`). A print names the ones it covered, so a
+//   repo listed later is no change and one taken out of the table is still compared.
+// - The repositories of a session copy (FR-021) are linked worktrees: the `.git` file, what is protected of the worktree's
+//   own git directory, and the hooks, config and info of the repository in the workspace, which git reads for every
+//   worktree. What the tool writes there it journals for the workspace, so a copy reads that journal too (`journalFor`).
+// - A git config is compared by its settings without `branch.*`, which `git push -u`, `git switch --track` and
+//   `git branch -d` write; `info/refs`, a list git writes for itself, is not compared.
 // - The fingerprint is relative path + kind + size + mtime, plus SHA-256 for files up to `hashLimit`; links are never
 //   followed (their target is recorded as text).
 // - The tool writes protected files too (cards, run records, events of a sibling's `step next`/`step done`, `update`
@@ -31,7 +39,23 @@ open Agentic.Tool.RunState
 // ---------------------------------------------------------------------------
 
 /// Files under `_code_agent/<session>/` that only the tool writes (anywhere in the session folder).
-let toolOwnedSessionFiles = [ "card.json"; "run.json"; "brief.md"; "map-slice.md"; "events.jsonl"; "budget.json"; "overrides.json"; "report.md" ]
+let toolOwnedSessionFiles = [ "card.json"; "run.json"; "brief.md"; "map-slice.md"; "events.jsonl"; "budget.json"; "overrides.json"; "report.md"; "usage.json" ]
+
+/// The folder of a review round, `_code_agent/<session>/review/round-<n>/`: the package, what it showed, the findings and the
+/// verdict. Agents store findings with `reins review findings add`; no file in it is theirs to write.
+let isReviewRound (rel: string) : bool =
+    match (HandoffRules.pathKey rel).Split '/' with
+    | [||] | [| _ |] | [| _; _ |] | [| _; _; _ |] -> false
+    | k -> k[0] = "_code_agent" && k[2] = "review" && k[3].StartsWith("round-", StringComparison.Ordinal)
+
+/// What the human answered in the folder of a session: below `review/owner/` the reasons (`owner approve-reason`), the decisions on the
+/// owner's requests and the accepted unknowns (the assessments beside them come from the handoffs of agents), and `prior-work/answer.json`.
+let isHumanAnswer (rel: string) : bool =
+    match (HandoffRules.pathKey rel).Split '/' |> List.ofArray with
+    | "_code_agent" :: _ :: "review" :: "owner" :: "reasons" :: _ :: _ -> true
+    | [ "_code_agent"; _; "prior-work"; name ] -> name.StartsWith("answer.json", StringComparison.Ordinal)
+    | [ "_code_agent"; _; "review"; "owner"; name ] -> [ "requests.json"; "accepted-unknown.json" ] |> List.exists (fun f -> name.StartsWith(f, StringComparison.Ordinal))
+    | _ -> false
 
 /// Host folders and the kinds of host projection files under each.
 let hostDirs = [ ".claude"; ".cursor"; ".windsurf"; ".gemini"; ".opencode" ]
@@ -39,30 +63,30 @@ let hostKinds = [ "settings.json"; "hooks.json"; "mcp.json"; "agents/"; "skills/
 
 /// The protected roots (project-relative, `/`, lower case; a trailing `/` is a folder).
 let roots : string list =
-    [ ".git/hooks/"; ".git/config"; ".git/info/"
+    [ ".git/hooks/"; ".git/config"; ".git/config.worktree"; ".git/info/"; ".git/commondir"
       ".specify/workflows/"; ".specify/memory/"; ".specify/templates/"; ".specify/scripts/"; ".specify/extensions/"; ".specify/integrations/"
       ".agents/" ]
     @ [ for h in hostDirs do
             for k in hostKinds do
                 yield h + "/" + k ]
-    @ [ ".github/hooks/"; ".github/skills/"; ".github/agents/"; "pipeline.manifest.json"; ".mcp.json"; "_code_agent/" ]
+    @ [ ".github/copilot/"; ".github/hooks/"; ".github/skills/"; ".github/agents/"; ".github/extensions/"; "pipeline.manifest.json"; ".mcp.json"; "_code_agent/" ]
     // Spec 019: the gitleaks allowlist files are the human's (an agent step that changes them is refused).
     @ [ ".gitleaks.toml"; ".gitleaksignore" ]
+    // Only its hooks and their switch (`Settings.hooksOfLocal`).
+    @ [ Settings.localSettings ]
 
 /// Version of `roots`, stored in every print (`roots_v`). A print taken by an older build (no `roots_v`, version 1) did
 /// not walk the roots added since, so their entries are left out of its comparison: an existing `.gitleaksignore` is
 /// not "added" for a card dispatched before the upgrade.
-let rootsVersion = 2
+let rootsVersion = 7
 
 /// Roots added after a given roots version.
-let rootsAddedAfter (v: int) : string list = if v < 2 then [ ".gitleaks.toml"; ".gitleaksignore" ] else []
+let rootsAddedAfter (v: int) : string list =
+    (if v < 2 then [ ".gitleaks.toml"; ".gitleaksignore" ] else []) @ (if v < 3 then [ ".git/config.worktree"; ".git/commondir" ] else [])
+    @ (if v < 5 then [ ".github/copilot/"; Settings.localSettings ] else []) @ (if v < 6 then [ ".github/extensions/" ] else [])
 
-/// Host and tool files that change in normal use while a card is out; never protected (U5). The tool status files
-/// among them are therefore writable by an agent (core/enforcement.yml says so).
-let volatileEntries =
-    [ ".claude/settings.local.json"; ".claude/projects/"; ".claude/todos/"; ".claude/shell-snapshots/"; ".claude/worktrees/"
-      ".claude/statsig/"; ".agents/tools.status.json"; ".agents/.backup/"; ".agents/workspace.notice.json"
-      ".agents/workspace.confirmed.json"; ".agents/vendored.status.json" ]
+/// Host and tool files that change in normal use while a card is out; never protected (U5).
+let volatileEntries = HandoffRules.volatileEntries
 
 let private under (entry: string) (key: string) =
     if entry.EndsWith("/") then key.StartsWith(entry, StringComparison.Ordinal) || key = entry.TrimEnd('/')
@@ -70,10 +94,37 @@ let private under (entry: string) (key: string) =
 
 let key (rel: string) : string = HandoffRules.pathKey rel
 
+/// The git hooks, config or info of a nested repository (spec 021), whether or not it is listed. Such a path is never in
+/// `roots`; which ones a card is checked for is in its print.
+let private inNestedGit (rel: string) : bool =
+    let k = key rel
+    k.Contains("/.git/hooks/") || k.Contains("/.git/info/") || k.EndsWith("/.git/config", StringComparison.Ordinal) || k.EndsWith("/.git", StringComparison.Ordinal)
+
+/// The list of refs git writes for itself in the `info/` of a git directory (`git gc`): nothing reads it for a decision.
+let private isGitOwn (k: string) : bool = k.EndsWith("/info/refs", StringComparison.Ordinal)
+
+/// Hooks, config or info of a git directory: no commit holds them, so `git checkout` does not bring them back.
+let isGitArea (rel: string) : bool =
+    let k = key rel
+    k = ".git" || k.StartsWith(".git/", StringComparison.Ordinal) || k.StartsWith("../", StringComparison.Ordinal) || inNestedGit rel
+    || k.Contains("/.git/", StringComparison.Ordinal)
+
+/// How a protected change is undone.
+let undoHint (paths: string list) : string =
+    (if paths |> List.exists (fun p -> key p = Settings.localSettings) then $"in {Settings.localSettings} only hooks and disableAllHooks count, and only a hand undoes them; else " else "")
+    +
+    match paths |> List.partition isGitArea with
+    | _ :: _, [] -> "by hand: git checkout does not bring back the hooks, config or info of a repository"
+    | _ :: _, _ -> "git checkout, or delete what was added; by hand in the hooks, config or info of a repository"
+    | [], _ -> "git checkout, or delete what was added"
+
 /// The path lies in a protected root (before any exemption).
 let inRoots (rel: string) : bool = let k = key rel in roots |> List.exists (fun r -> under r k)
 
-let isVolatile (rel: string) : bool = let k = key rel in volatileEntries |> List.exists (fun r -> under r k)
+let isVolatile (rel: string) : bool = HandoffRules.isVolatile rel
+
+/// Volatile, and nothing of it is protected.
+let private isSkipped (k: string) : bool = k <> Settings.localSettings && volatileEntries |> List.exists (fun r -> under r k)
 
 /// Who is at work while a card is out: the card's own session, the other sessions with an agent card out (their agents'
 /// files are theirs), and the engine run ids a run lock (or the legacy list) guards.
@@ -95,10 +146,34 @@ let engineRunOf (k: string) : string option =
 let private isToolOwnedName (name: string) =
     List.contains name toolOwnedSessionFiles || (name.EndsWith(".tmp") && List.contains (name.Substring(0, name.Length - 4)) toolOwnedSessionFiles)
 
-/// P1 (pure): is a changed path protected for a card of session `ctx.Own`? `rel` is project-relative.
-let isProtected (ctx: Context) (rel: string) : bool =
+/// The files a usage collection writes into the folder of a session (spec 020): `usage.json`, and next to it for a moment
+/// its `.tmp` and its lock. They count in no comparison made after the fact. The collection runs outside the session lock,
+/// so it can end between the look of another `step done` into the journal and the one into the folder, and a process that
+/// ends between the rename and its journal line leaves the same behind: a good handoff would be refused. No decision
+/// depends on what is in them. An agent still may not write `usage.json` (`toolOwnedSessionFiles`, the write hook).
+let private isCollected (k: string) : bool =
+    k.StartsWith("_code_agent/", StringComparison.Ordinal)
+    && (match k.Split '/' with
+        | [| _; _; name |] -> name = "usage.json" || name = "usage.json.tmp" || name = Runs.usageLockName
+        | _ -> false)
+
+/// The names of a request for a diagram and of the file with the diagram; the first group is its number.
+let diagramRequest = Text.RegularExpressions.Regex(@"\A([1-9][0-9]{0,5})\.json\z")
+let diagramFile = Text.RegularExpressions.Regex(@"\A([1-9][0-9]{0,5})-[a-z0-9]+(?:-[a-z0-9]+)*\.md\z")
+
+/// A diagram that was asked for, or what was written down about it (spec 022 FR-035): no card, no gate and no answer depends on it, and
+/// it is drawn while a card of any session can be out. Only these names in this spelling, right in the folder.
+let isDiagram (rel: string) : bool =
+    match (HandoffRules.normalizePath rel).Split '/' with
+    | [| "_code_agent"; _; "diagrams"; name |] -> diagramRequest.IsMatch name || diagramFile.IsMatch name
+    | _ -> false
+
+/// P1 (pure): is a changed path protected for a card of session `ctx.Own`? `rel` is project-relative. `plain`: it is a file and no link.
+/// What a write that was cut off left goes free where the file it was to become does.
+let rec isProtectedAs (plain: bool) (ctx: Context) (rel: string) : bool =
     let k = key rel
-    if not (roots |> List.exists (fun r -> under r k)) || volatileEntries |> List.exists (fun r -> under r k) then false
+    if PathSafety.becomes rel |> Option.exists (isProtectedAs plain ctx >> not) then false
+    elif not (roots |> List.exists (fun r -> under r k)) || isSkipped k || k = ".git/info/refs" || isCollected k || (plain && isDiagram rel) then false
     else
         match engineRunOf k with
         | Some id -> not (ctx.Guarded.Contains(id.ToLowerInvariant()))
@@ -113,34 +188,104 @@ let isProtected (ctx: Context) (rel: string) : bool =
                     let name = inner.Substring(inner.LastIndexOf('/') + 1)
                     if inner = ".lock" then false
                     elif session = ctx.Own.ToLowerInvariant() || ctx.AtWork.Contains session then
-                        isToolOwnedName name || inner.StartsWith("runs.archive/", StringComparison.Ordinal)
+                        isToolOwnedName name || inner.StartsWith("runs.archive/", StringComparison.Ordinal) || isReviewRound k || isHumanAnswer k
                     else true
             else true
+
+let isProtected (ctx: Context) (rel: string) : bool = isProtectedAs true ctx rel
 
 // ---------------------------------------------------------------------------
 // Fingerprint
 // ---------------------------------------------------------------------------
 
-/// Files up to this size are hashed; larger ones are compared by size and mtime only.
+/// Files up to this size are hashed; larger ones are compared by size and mtime only (those of a git directory are always
+/// hashed).
 let hashLimit = 256L * 1024L
 
 type Entry =
     { Path: string
-      /// `f` file, `l` link.
+      /// `f` file, `l` link, `r` a root of a listed repo the print covered (spec 021; no file).
       Kind: string
       Size: int64
       MTime: int64
+      /// SHA-256 of the content. A git config has a second one after `|`: of its settings without `branch.*`.
       Hash: string option
+      /// The target of a link. For a file in a hooks folder whether it is executable: `x` or `-` (never on Windows).
       Link: string option }
 
-let private sha (path: string) : string option =
-    try
-        use s = File.OpenRead path
-        Some(Convert.ToHexString(SHA256.HashData(s)).ToLowerInvariant())
-    with _ -> None
+let private sha (path: string) : string option = Secrets.fileSha path
+
+/// The SHA-256 of the content alone.
+let private contentHash (e: Entry) : string option = e.Hash |> Option.map (fun h -> (h.Split '|')[0])
+
+/// The SHA-256 of the settings of a git config.
+let private settingsHash (e: Entry) : string option =
+    e.Hash |> Option.bind (fun h -> match h.Split '|' with [| _; settings |] -> Some settings | _ -> None)
+
+/// The settings of the git config files read in this process, by the content of the file: (name, value) in their order;
+/// None for a file git cannot parse.
+let private configCache = Collections.Concurrent.ConcurrentDictionary<string, (string * string) list option>()
+
+let private configSettings (path: string) : (string * string) list option =
+    match sha path with
+    | None -> None
+    | Some content ->
+        configCache.GetOrAdd(content, fun _ ->
+            let folder = Path.GetDirectoryName path |> Option.ofObj |> Option.defaultValue "."
+            match Repos.runGit folder [ "config"; "--file"; path; "--no-includes"; "--list"; "-z" ] 15_000 with
+            | Error _ -> None
+            | Ok text ->
+                text.Split '\000'
+                |> Array.filter (fun s -> s <> "")
+                |> Array.map (fun s -> match s.IndexOf '\n' with -1 -> s, "" | i -> s.Substring(0, i), s.Substring(i + 1))
+                |> List.ofArray
+                |> Some)
+
+/// `git worktree add` with `worktree.useRelativePaths` writes the extension `relativeWorktrees` into the config, and
+/// raises the format version for it: only how git writes the paths of worktrees, so a config counts the same without it.
+let private withoutRelativeWorktrees (settings: (string * string) list) : (string * string) list =
+    let isRelative (name: string) = name.Equals("extensions.relativeworktrees", StringComparison.OrdinalIgnoreCase)
+    if not (settings |> List.exists (fst >> isRelative)) then settings
+    else
+        let rest = settings |> List.filter (fst >> isRelative >> not)
+        if rest |> List.exists (fun (n, _) -> n.StartsWith("extensions.", StringComparison.OrdinalIgnoreCase)) then rest
+        else rest |> List.map (fun (n, v) -> if n.Equals("core.repositoryformatversion", StringComparison.OrdinalIgnoreCase) && v = "1" then n, "0" else n, v)
+
+let private settingsSha (path: string) : string option =
+    configSettings path
+    |> Option.map (fun settings ->
+        let kept = withoutRelativeWorktrees settings |> List.filter (fun (name, _) -> not (name.StartsWith("branch.", StringComparison.OrdinalIgnoreCase)))
+        let text = String.Join('\000', kept |> List.map (fun (name, value) -> name + "\n" + value))
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes text)).ToLowerInvariant())
+
+/// The files a git config includes (`include.path`, `includeIf.<condition>.path`), those of the included files too.
+let private includedBy (config: string) : string list =
+    let home = Environment.GetFolderPath Environment.SpecialFolder.UserProfile
+    let seen = HashSet<string>(StringComparer.Ordinal)
+    let rec follow (file: string) =
+        for (name, value) in configSettings file |> Option.defaultValue [] do
+            let n = name.ToLowerInvariant()
+            if (n = "include.path" || n.StartsWith("includeif.", StringComparison.Ordinal) && n.EndsWith(".path", StringComparison.Ordinal)) && value <> "" && seen.Count < 20 then
+                let path = if value.StartsWith "~/" then Path.Combine(home, value.Substring 2) else value
+                try
+                    let dir = Path.GetDirectoryName file |> Option.ofObj |> Option.defaultValue "."
+                    let named (from: string) = Path.GetFullPath(Path.Combine(from, path))
+                    // git goes up (`../`) from the real folder: in a linked repo that is another place than the one the text names
+                    let full, there = named dir, named (PathSafety.realPath dir)
+                    let full = if PathSafety.realPath full = PathSafety.realPath there then full else there
+                    if seen.Add full then follow full
+                with _ -> ()
+    follow config
+    List.ofSeq seen
 
 let private relOf (project: string) (full: string) =
     Path.GetRelativePath(project, full).Replace('\\', '/').Normalize(NormalizationForm.FormC)
+
+/// `project`, for a linked worktree without links in its path: what it shares with its repository lies outside it
+/// (`../../<workspace>/.git/hooks/`), and such a path must read the same however the folder was named.
+let private homeOf (project: string) : string =
+    if Repos.gitFolder project <> Repos.LinkedWorktreeFolder then project
+    else (try PathSafety.onDiskCase (PathSafety.realPath project) with _ -> project)
 
 /// Walk the protected roots of `project` (links never entered), skipping volatile entries, session lock files and the
 /// guarded engine run folders. At most `maxEntries` entries.
@@ -150,41 +295,155 @@ let rec walk (project: string) (guarded: Set<string>) : Entry list = walkRoots p
 
 /// `walk` over other roots (project-relative, `/`, a trailing `/` is a folder).
 and walkRoots (project: string) (guarded: Set<string>) (roots: string list) : Entry list =
+    let ofGit, others = roots |> List.partition (fun r -> r.StartsWith(".git/", StringComparison.Ordinal))
+    walkIn true project guarded ofGit @ walkIn false project guarded others |> List.distinctBy (fun e -> e.Path)
+
+/// `git`: the roots lie in git directories (or are files their configs include).
+and private walkIn (git: bool) (project: string) (guarded: Set<string>) (roots: string list) : Entry list =
+    let project = if git then homeOf project else project
     let acc = ResizeArray<Entry>()
     let skip (rel: string) =
         let k = key rel
-        volatileEntries |> List.exists (fun r -> under r k)
+        isSkipped k
         || k.EndsWith("/.lock") && k.StartsWith("_code_agent/", StringComparison.Ordinal)
         || (match engineRunOf k with Some id when id <> "" -> guarded.Contains(id.ToLowerInvariant()) | _ -> false)
-    let add (full: string) =
+        || git && isGitOwn k
+    let add (root: string) (full: string) =
         let rel = relOf project full
-        if acc.Count < maxEntries && not (skip rel) then
+        if key rel = Settings.localSettings then
+            match Settings.hooksOfLocal full with
+            | Some text -> acc.Add { Path = rel; Kind = "f"; Size = 0L; MTime = 0L; Hash = Some(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes text)).ToLowerInvariant()); Link = None }
+            | None -> ()
+        elif acc.Count < maxEntries && not (skip rel) then
             if PathSafety.isLink full then
                 acc.Add { Path = rel; Kind = "l"; Size = 0L; MTime = 0L; Hash = None; Link = Some(defaultArg (PathSafety.linkTarget full) "?") }
             elif File.Exists full then
                 let fi = FileInfo(full)
-                let h = if fi.Length <= hashLimit then sha full else None
-                acc.Add { Path = rel; Kind = "f"; Size = fi.Length; MTime = fi.LastWriteTimeUtc.Ticks; Hash = h; Link = None }
-    let rec walkDir (dir: string) =
+                let content = if git || fi.Length <= hashLimit then sha full else None
+                // one file of a git directory that is no `.git` file: a config
+                let isConfig = git && not (root.EndsWith '/') && root <> ".git" && not (root.EndsWith("/.git", StringComparison.Ordinal)) && not (root.EndsWith("/commondir", StringComparison.Ordinal))
+                let h =
+                    match content, (if isConfig then settingsSha full else None) with
+                    | Some c, Some settings -> Some $"{c}|{settings}"
+                    | c, _ -> c
+                let mode =
+                    if git && root.EndsWith("/hooks/", StringComparison.Ordinal) && not (OperatingSystem.IsWindows()) then
+                        (try Some(if File.GetUnixFileMode full &&& UnixFileMode.UserExecute <> UnixFileMode.None then "x" else "-") with _ -> None)
+                    else None
+                acc.Add { Path = rel; Kind = "f"; Size = fi.Length; MTime = fi.LastWriteTimeUtc.Ticks; Hash = h; Link = mode }
+    let rec walkDir (root: string) (dir: string) =
         for e in (try Directory.GetFileSystemEntries dir |> Array.sort with _ -> [||]) do
             let rel = relOf project e
             if acc.Count < maxEntries && not (skip rel) then
-                if PathSafety.isLink e || File.Exists e then add e
-                elif Directory.Exists e then walkDir e
+                if PathSafety.isLink e || File.Exists e then add root e
+                elif Directory.Exists e then walkDir root e
     for r in roots do
         let full = Path.Combine(project, r.TrimEnd('/'))
         // Roots are spelled in lower case; on a case-sensitive disk only that spelling is a root.
-        if PathSafety.isLink full then add full
-        elif r.EndsWith("/") && Directory.Exists full then walkDir full
-        elif File.Exists full then add full
+        if PathSafety.isLink full then add r full
+        elif r.EndsWith("/") && Directory.Exists full then walkDir r full
+        elif File.Exists full then add r full
     acc |> Seq.distinctBy (fun e -> e.Path) |> Seq.toList
 
-/// Equal for the fingerprint: same kind; a link's target; a file's size and hash (both hashed) or mtime.
+/// What is protected of one git directory, relative to the project (`../` included): hooks, config, info, what the config
+/// includes, and a `commondir` file, which would make git read all of it elsewhere.
+let private gitRoots (project: string) (gitDir: string) : string list =
+    let rel (full: string) = Path.GetRelativePath(project, full).Replace('\\', '/')
+    let dir = rel gitDir
+    [ dir + "/hooks/"; dir + "/config"; dir + "/config.worktree"; dir + "/info/"; dir + "/commondir" ]
+    @ (includedBy (Path.Combine(gitDir, "config")) |> List.map rel)
+
+/// `gitRoots` of the repository at `folder`. For a linked worktree (a session copy) also the hooks, config and info of the
+/// repository it belongs to, and what that config includes: git obeys them in every worktree. Not that repository's
+/// `config.worktree`, which counts for its main folder only.
+let private rootsOfRepo (project: string) (folder: string) : string list =
+    match Repos.gitDirOf folder with
+    | None -> []
+    | Some own when Repos.gitFolder folder <> Repos.LinkedWorktreeFolder -> gitRoots project own
+    | Some own ->
+        let real (dir: string) = PathSafety.onDiskCase (PathSafety.realPath dir)
+        let home = homeOf project
+        let shared =
+            match Repos.sharedGitDir folder with
+            | Some common ->
+                let dir = real common
+                gitRoots home dir |> List.filter (fun r -> not (r.EndsWith("/config.worktree", StringComparison.Ordinal)))
+            | None -> []
+        gitRoots home (real own) @ shared
+
+let private isMainGitFolder (dir: string) = Directory.Exists dir && not (PathSafety.isLink dir)
+
+/// Spec 021 (FR-010): the protected roots of the listed repos (the git directory of a submodule or a separate one lies
+/// elsewhere; the `.git` file itself is one too) and of the submodules of those repos and of the root, and the files the
+/// configs include. The root's own hooks, config and info are in `roots`.
+let repoRoots (project: string) : string list =
+    let own = Path.Combine(project, ".git")
+    let listed =
+        [ for r in (try (Repos.read project).Repos with _ -> []) do
+              if (Repos.pathProblem r.Path).IsNone then
+                  let folder = Repos.folderOf project r
+                  r.Path + "/.git", folder, Repos.gitDirOf folder |> Option.defaultValue (Path.Combine(folder, ".git")) ]
+    let isCopy = Repos.gitFolder project = Repos.LinkedWorktreeFolder
+    let ofFolder (folder: string) (gitDir: string) = fun () -> match rootsOfRepo project folder with [] -> gitRoots project gitDir | some -> some
+    let ofModules (gitDir: string) = [ for d in Repos.moduleDirs gitDir -> fun () -> gitRoots project d ]
+    let reads =
+        [ for (_, folder, d) in listed do
+              ofFolder folder d
+              yield! ofModules d
+          if isMainGitFolder own then yield! ofModules own
+          elif isCopy then
+              match Repos.gitDirOf project with
+              | Some d ->
+                  ofFolder project d
+                  yield! ofModules d
+              | None -> () ]
+    // each config is read with git: a few at a time
+    let input = List.toArray reads
+    let found = Array.zeroCreate<string list> input.Length
+    Threading.Tasks.Parallel.For(0, input.Length, Threading.Tasks.ParallelOptions(MaxDegreeOfParallelism = 4), fun i -> found[i] <- (try input[i] () with _ -> []))
+    |> ignore
+    // `.git` itself: a file or a link has an entry, and none says that it was a folder, or absent
+    let ofRoot = ".git" :: (if isMainGitFolder own then includedBy (Path.Combine(own, "config")) |> List.map (fun f -> Path.GetRelativePath(project, f).Replace('\\', '/')) else [])
+    (listed |> List.map (fun (dot, _, _) -> dot)) @ List.concat found @ ofRoot |> List.distinct
+
+/// `violated` names something git obeys when it reads the repository at `path` ("" = the project itself): its config, a file
+/// the config includes, its info, or where its git directory is. (Not a hook: no read runs one.)
+let configTouched (project: string) (violated: string list) (path: string) : bool =
+    if violated.IsEmpty then false
+    else
+        let folder = Path.Combine(project, path)
+        let dot = if path = "" then ".git" else path + "/.git"
+        let ofDir =
+            rootsOfRepo project folder |> List.filter (fun r -> not (r.EndsWith("/hooks/", StringComparison.Ordinal)))
+        let keys = violated |> List.map key
+        dot :: ofDir |> List.exists (fun r -> keys |> List.exists (fun k -> under (key r) k || k = key r))
+
+/// The repo roots a list of entries was taken over.
+let private coveredRoots (entries: Entry list) : string list = entries |> List.filter (fun e -> e.Kind = "r") |> List.map (fun e -> e.Path)
+
+let private withoutMarks (entries: Entry list) : Entry list = entries |> List.filter (fun e -> e.Kind <> "r")
+
+let private walkRepoRoots (project: string) (roots: string list) : Entry list =
+    if roots.IsEmpty then []
+    else
+        (roots |> List.map (fun r -> { Path = r; Kind = "r"; Size = 0L; MTime = 0L; Hash = None; Link = None }))
+        @ walkIn true project Set.empty roots
+
+/// Two states of one file of which the one runs as a hook and the other does not (a print of an older build does not say).
+let private otherMode (a: Entry) (b: Entry) : bool =
+    a.Kind = "f" && b.Kind = "f" && (match a.Link, b.Link with Some x, Some y -> x <> y | _ -> false)
+
+/// Equal for the fingerprint: same kind; a link's target; a git config's settings; a file's size and hash (both hashed) or
+/// mtime.
 let sameEntry (a: Entry) (b: Entry) : bool =
     a.Kind = b.Kind
     && (match a.Kind with
         | "l" -> a.Link = b.Link
-        | _ -> a.Size = b.Size && (match a.Hash, b.Hash with Some x, Some y -> x = y | _ -> a.MTime = b.MTime))
+        | _ ->
+            not (otherMode a b)
+            && (match settingsHash a, settingsHash b with
+                | Some x, Some y -> x = y || contentHash a = contentHash b
+                | _ -> a.Size = b.Size && (match contentHash a, contentHash b with Some x, Some y -> x = y | _ -> a.MTime = b.MTime)))
 
 type Change = { Path: string; What: string }
 
@@ -300,7 +559,7 @@ let guardedRuns (project: string) : Set<string> =
                           // `<run>.json` only (not `.answers.json`, `.fp.json`, `chat.json`).
                           if n.IndexOf('.') = n.Length - 5 && n <> "chat.json" then yield n.Substring(0, n.Length - 5).ToLowerInvariant() ]
             else []
-        let legacy = RunGuard.readMarker project |> Option.map (fun m -> m.LegacyRuns) |> Option.defaultValue [] |> List.map (fun s -> s.ToLowerInvariant())
+        let legacy = (match RunGuard.readMarker project with Ok m -> m |> Option.map (fun m -> m.LegacyRuns) |> Option.defaultValue [] | Error _ -> RunGuard.engineRunIdsOnDisk project) |> List.map (fun s -> s.ToLowerInvariant())
         Set.ofList (locked @ legacy)
     with _ -> Set.empty
 
@@ -308,7 +567,7 @@ let guardedRuns (project: string) : Set<string> =
 let take (project: string) (own: string) (now: DateTime) : CardPrint =
     let sw = Stopwatch.StartNew()
     let guarded = guardedRuns project
-    let entries = walk project guarded
+    let entries = walk project guarded @ walkRepoRoots project (repoRoots project)
     sw.Stop()
     { TakenAt = now.ToUniversalTime().ToString("o")
       AtWork = sessionsAtWork project own |> Set.toList
@@ -316,6 +575,14 @@ let take (project: string) (own: string) (now: DateTime) : CardPrint =
       Entries = entries
       Ms = sw.ElapsedMilliseconds
       RootsV = rootsVersion }
+
+/// The entries now, to compare with `print`: the protected set, the listed repos, and the repos the print covered that are
+/// no longer listed. Second: without the latter, what a new print or baseline holds.
+let walkFor (project: string) (guarded: Set<string>) (print: CardPrint) : Entry list * Entry list =
+    let listed = repoRoots project
+    let gone = coveredRoots print.Entries |> List.filter (fun r -> not (List.contains r listed))
+    let current = walk project guarded @ walkRepoRoots project listed
+    current @ walkRepoRoots project gone, current
 
 // ---------------------------------------------------------------------------
 // Card prints in the per-user state: `<state>/runs/<project-id>/<session>/<engine-run-id>.fp.json` { key: print }
@@ -398,10 +665,16 @@ let countsBetweenSteps (rel: string) : bool =
         let name = k.Substring(k.LastIndexOf('/') + 1)
         isToolOwnedName name || k.Contains("/runs.archive/")
 
+/// Hooks, config and info of a repository are one for all its worktrees: who changed them may have worked in another folder.
+let private sharedNote (paths: string list) : string =
+    if paths |> List.exists isGitArea then
+        "; every copy of the workspace (reins worktree) shares these files of a repository, so the change may come from another copy: ask there before undoing it"
+    else ""
+
 /// The refusal of a card's first dispatch after an unexplained protected change between steps.
 let betweenStepsText (session: string) (changes: (string * string) list) : string =
     let shown = changes |> List.map (fun (p, what) -> $"{HandoffRules.oneLine p} ({what})")
-    $"""protected_area_touched: {String.Join(", ", shown)}: changed between steps (after the session's last accepted step or the human's last acceptance, and before this card's dispatch; no step accepted it, and a restart does not); no card is issued. No step may change a protected file: undo the change (git checkout, or delete what was added; a file the tool installs is restored when the human runs reins update in a terminal); if the human made it on purpose, the human runs in a terminal: reins step next {session} --accept-protected"""
+    $"""protected_area_touched: {String.Join(", ", shown)}: changed between steps (after the session's last accepted step or the human's last acceptance, and before this card's dispatch; no step accepted it, and a restart does not); no card is issued. No step may change a protected file: undo the change ({undoHint (List.map fst changes)}; a file the tool installs is restored when the human runs reins update in a terminal){sharedNote (List.map fst changes)}; if the human made it on purpose, the human runs in a terminal: reins step next {session} --accept-protected"""
 
 // ---------------------------------------------------------------------------
 // The journal of the tool's own writes
@@ -421,7 +694,7 @@ let printedState (e: Entry) : string =
     match e.Kind with
     | "l" -> "l:" + defaultArg e.Link "?"
     | _ ->
-        match e.Hash with
+        match contentHash e with
         | Some h -> "f:" + h
         | None -> "?"
 
@@ -462,6 +735,25 @@ let readJournal (project: string) : Journal =
         let p = journalPath project
         if File.Exists p then parseJournal (File.ReadAllText p) else emptyJournal
     with _ -> emptyJournal
+
+/// The journal the changes in `project` are judged by. In a session copy also what the tool wrote into the shared git
+/// directories (`reins repos add --hook`, `reins apply` in the workspace), named as the copy names it.
+let journalFor (project: string) : Journal =
+    let own = readJournal project
+    match Repos.mainOf project with
+    | None -> own
+    | Some main ->
+        try
+            let real = PathSafety.onDiskCase (PathSafety.realPath main)
+            let there = Path.GetRelativePath(homeOf project, real).Replace('\\', '/')
+            let named (k: string) = if isGitArea k && not (k.StartsWith("../", StringComparison.Ordinal)) then Some(key (there + "/" + k)) else None
+            let shared = readJournal real
+            { Last = (own.Last, shared.Last) ||> Map.fold (fun all k written -> match named k with Some n -> Map.add n written all | None -> all)
+              Tampers = own.Tampers @ (shared.Tampers |> List.choose (fun (k, at, found) -> named k |> Option.map (fun n -> n, at, found))) }
+        with _ -> own
+
+/// `stateOf` of a path relative to `project`, as a fingerprint of it names it.
+let stateAt (project: string) (rel: string) : string = stateOf (Path.GetFullPath(Path.Combine(homeOf project, rel)))
 
 let private line (fields: (string * string) list) =
     let o = JsonObject()
@@ -524,7 +816,7 @@ let observe (after: bool) (path: string) : unit =
                     let now = DateTime.UtcNow.ToString("o")
                     lock cacheLock (fun () ->
                         if not after then
-                            if inRoots rel && not (isVolatile rel) then
+                            if (inRoots rel || inNestedGit rel) && not (isVolatile rel) then
                                 let j = match cache.TryGetValue root with | true, j -> j | _ -> (let j = readJournal root in cache[root] <- j; j)
                                 let current = stateOf real
                                 let differs (jr: Journal) = match Map.tryFind k jr.Last with Some(st, _) -> st <> current | None -> false
@@ -614,7 +906,15 @@ let violations
         { Own = own
           AtWork = Set.union (Set.ofList print.AtWork) atWorkNow
           Guarded = Set.union (Set.ofList (print.Guarded |> List.map (fun s -> s.ToLowerInvariant()))) guardedNow }
-    let before = print.Entries |> List.map (fun e -> key e.Path, e) |> Map.ofList
+    // Spec 021: the repo roots this print covered; a repo it did not cover is not compared.
+    let repoRoots = coveredRoots print.Entries
+    let entriesBefore = withoutMarks print.Entries
+    // an older build did not journal every file of a review round, or the answers of the human, and did not guard them
+    let unguarded (p: string) =
+        (print.RootsV < 4 && isReviewRound p || print.RootsV < 7 && isHumanAnswer p) && (let s = (key p).Split('/')[1] in s = own.ToLowerInvariant() || ctx.AtWork.Contains s)
+    let plain (p: string) = [ entriesBefore; nowEntries ] |> List.forall (List.forall (fun e -> e.Path <> p || e.Kind = "f"))
+    let guardsPath (p: string) = not (unguarded p) && (isProtectedAs (not (isDiagram p) || plain p) ctx p || (let k = key p in not (isGitOwn k) && repoRoots |> List.exists (fun r -> under (key r) k)))
+    let before = entriesBefore |> List.map (fun e -> key e.Path, e) |> Map.ofList
     let tamperedInWindow (k: string) =
         journal.Tampers
         |> List.exists (fun (p, at, found) ->
@@ -623,29 +923,51 @@ let violations
                 | Some e -> printedState e <> found
                 | None -> found <> "-"))
     let newerRoots = rootsAddedAfter print.RootsV
+    let current = nowEntries |> List.map (fun e -> key e.Path, e) |> Map.ofList
+    // The tool never takes a hook's executable bit away, whatever the content is.
+    let switched (k: string) = match Map.tryFind k before, Map.tryFind k current with Some a, Some b -> otherMode a b && b.Link = Some "-" | _ -> false
     let changed =
-        [ for c in diff print.Entries nowEntries do
-              if isProtected ctx c.Path && not (newerRoots |> List.exists (fun r -> under r (key c.Path))) then
+        [ for c in diff entriesBefore (withoutMarks nowEntries) do
+              if guardsPath c.Path && not (newerRoots |> List.exists (fun r -> under r (key c.Path))) then
                   let k = key c.Path
+                  // a line from before the print explains nothing: what the tool wrote then is in the print
                   let byTool =
                       match Map.tryFind k journal.Last with
-                      | Some(st, _) -> st = stateNow c.Path
+                      | Some(st, at) -> at >= since && st = stateNow c.Path
                       | None -> false
-                  if tamperedInWindow k || not byTool then yield c.Path, c.What ]
+                  if switched k then yield c.Path, "made not executable, so git skips it,"
+                  elif tamperedInWindow k || not byTool then yield c.Path, c.What ]
     let reported = changed |> List.map (fst >> key) |> Set.ofList
+    // A repo that is gone, or lost its `.git`, is one line per area, not one per hook file.
+    let changed =
+        let left = withoutMarks nowEntries |> List.map (fun e -> key e.Path)
+        let gone = repoRoots |> List.filter (fun r -> r.EndsWith("/") && not (left |> List.exists (under (key r))))
+        changed
+        |> List.map (fun (p, what) ->
+            match gone |> List.tryFind (fun r -> under (key r) (key p)) with
+            | Some r -> r, "removed"
+            | None -> p, what)
+        |> List.distinct
     let rewritten =
         journal.Tampers
-        |> List.choose (fun (k, _, _) -> if not (reported.Contains k) && isProtected ctx k && tamperedInWindow k then Some k else None)
+        |> List.choose (fun (k, _, _) -> if not (reported.Contains k) && guardsPath k && tamperedInWindow k then Some k else None)
         |> List.distinct
         |> List.map (fun k -> k, "changed by something other than the tool, then rewritten by the tool")
     changed @ rewritten
 
 /// The refusal reason of one protected change. `siblings`: other cards of the batch that were out at the same time.
-let reasonText (path: string) (what: string) (siblings: string list) : string =
+/// `accept`: the command that takes the change over as the human's; named where nothing else helps.
+let reasonTextWith (accept: string option) (path: string) (what: string) (siblings: string list) : string =
     let shared =
         if siblings.IsEmpty then ""
         else $"""; cards {String.Join(", ", siblings)} were out at the same time and no card declares it, so each of them is refused until it is undone"""
-    $"protected_area_touched: {HandoffRules.oneLine path} ({what} after this card was dispatched; no step may change a protected file: undo the change (git checkout, or delete what was added; a file the tool installs is restored when the human runs reins update in a terminal){shared})"
+    match accept with
+    | Some command when isGitArea path ->
+        $"protected_area_touched: {HandoffRules.oneLine path} ({what} after this card was dispatched; no step may change the hooks, config or info of a repository, and git checkout does not bring them back: undo the change by hand; if the human made it, the human runs in a terminal: {command}{sharedNote [ path ]}{shared})"
+    | _ ->
+        $"protected_area_touched: {HandoffRules.oneLine path} ({what} after this card was dispatched; no step may change a protected file: undo the change (git checkout, or delete what was added; a file the tool installs is restored when the human runs reins update in a terminal){sharedNote [ path ]}{shared})"
+
+let reasonText (path: string) (what: string) (siblings: string list) : string = reasonTextWith None path what siblings
 
 /// The reason when a card has no print (dispatched by an older build): the card is issued again with one.
 let unverifiedText =
@@ -663,7 +985,7 @@ let betweenSteps
     (stateNow: string -> string)
     : (string * string) list =
     let atBaseline =
-        baseline.Entries |> List.map (fun e -> key e.Path, printedState e) |> Map.ofList
+        withoutMarks baseline.Entries |> List.map (fun e -> key e.Path, printedState e) |> Map.ofList
     violations own baseline nowEntries atWorkNow guardedNow journal stateNow
     |> List.filter (fun (p, _) -> countsBetweenSteps p)
     // A file the tool has written back to its baseline content (the human ran update after an agent's edit) is the
@@ -680,8 +1002,11 @@ let betweenStepsNow (project: string) (session: string) (now: DateTime) : ((stri
     | None -> None
     | Some b ->
         let print = take project session now
-        let journal = readJournal project
+        let journal = journalFor project
         let since = RunGuard.parseTime b.TakenAt |> Option.defaultValue DateTime.MinValue
         let atWork = Set.union (sessionsAtWork project session) (sessionsActiveSince journal session since)
         let guardedNow = print.Guarded |> Set.ofList
-        Some(betweenSteps session b print.Entries atWork guardedNow journal (fun p -> stateOf (Path.Combine(project, p))), print)
+        // Also the repos the baseline covered that are no longer listed.
+        let listed = coveredRoots print.Entries
+        let gone = coveredRoots b.Entries |> List.filter (fun r -> not (List.contains r listed))
+        Some(betweenSteps session b (print.Entries @ walkRepoRoots project gone) atWork guardedNow journal (stateAt project), print)

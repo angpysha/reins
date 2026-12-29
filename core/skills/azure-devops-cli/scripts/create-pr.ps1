@@ -13,6 +13,7 @@ param(
     [switch]$Squash,
     [switch]$DeleteSourceBranch,
     [switch]$Push,
+    [string]$Session = '',
     [switch]$Approved,
     [string]$OutputJson = ''
 )
@@ -50,6 +51,21 @@ if ($DescriptionFile) {
         throw "Description file not found: $DescriptionFile"
     }
     $body = Get-Content $DescriptionFile -Raw
+}
+
+# `reins` pushes the commits the human approved, and nothing else. Without -Session it takes the one that is at work here.
+# Exit 3: it has nothing to compare with.
+if ($Push) {
+    $SourceBranch = $SourceBranch -replace '^refs/heads/', ''
+    $tool = Get-AgenticToolInvoker
+    if ($tool) {
+        $toolArgs = @($tool.PrefixArgs) + @('review', 'push') + @($Session | Where-Object { $_ }) + @('--branch', $SourceBranch, '--target', $repoRoot)
+        & $tool.FileName @toolArgs | Out-Host
+        if ($LASTEXITCODE -eq 0) { $Push = $false }
+        elseif ($LASTEXITCODE -ne 3) { throw "reins review push refused (exit $LASTEXITCODE); no PR was opened" }
+    }
+    elseif ($Session) { throw 'reins not found, so the push cannot be compared with what the human approved' }
+    if ($Push) { Write-Warning 'nothing compares this push with what the human approved' }
 }
 
 if ($Push) {

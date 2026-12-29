@@ -3,8 +3,8 @@ schema_version: "1.0"
 preset:
   id: "implement-br-task"
   name: "Implement BR Task Sync"
-  version: "1.0.0"
-  description: "Append speckit.implement guidance to claim/close br issues and refresh tasks.md"
+  version: "1.2.0"
+  description: "Append to speckit.implement: with a reins card reins claims, closes and renders; without one the agent does"
   author: "ai-dev-pipeline"
   repository: "https://github.com/petrovskyitools/ai-dev-pipeline"
   license: "MIT"
@@ -13,17 +13,18 @@ requires:
   speckit_version: ">=0.8.5"
 
 provides:
+  # Spec Kit reads only `templates`; a command is an entry of type "command" here.
+  # An entry under `provides.commands` is ignored without a warning.
   templates:
     - type: "template"
       name: "tasks-template"
       file: "templates/tasks-addendum.md"
-      description: "Append implement↔br sync note into tasks template context"
+      description: "Say in the tasks template who changes br during implementation"
       strategy: "append"
-  commands:
     - type: "command"
       name: "speckit.implement"
       file: "commands/speckit.implement.append.md"
-      description: "Start/finish tasks in br then refresh tasks.md projection"
+      description: "Who claims and closes the br issue and renders tasks.md"
       strategy: "append"
 
 tags:

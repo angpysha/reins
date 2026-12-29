@@ -337,6 +337,36 @@ type private FakeGitleaks(report: string -> string, exitOf: string -> int option
 
 let private findingJson (file: string) (line: int) = $"""[{{"File":"{file}","StartLine":{line},"RuleID":"github-pat","Secret":"REDACTED","Match":"REDACTED","Fingerprint":"{file}:github-pat:{line}"}}]"""
 
+[<TestHelpers.NotOnWindowsFact(TestHelpers.unixOnly)>]
+let ``a scan whose error text cannot be read is not done, and never clean`` () =
+    // stands in for gitleaks: a program it started keeps the pipe of its errors open
+    if not (OperatingSystem.IsWindows()) then
+        withTemp (fun root ->
+            let project = Path.Combine(root, "p")
+            Directory.CreateDirectory project |> ignore
+            File.WriteAllText(Path.Combine(project, "a.txt"), "one\n")
+            let exe, child = Path.Combine(root, "gitleaks"), Path.Combine(root, "child")
+            let scan (report: string) (exit: int) (holds: string) =
+                let words = [ "#!/bin/sh"; "while [ \"$1\" != --report-path ]; do shift; done"; $"printf '%%s' '{report}' > \"$2\""; holds; $"exit {exit}" ]
+                File.WriteAllText(exe, String.Join("\n", words) + "\n")
+                TestHelpers.makeProgram exe
+                try Secrets.scanFiles Secrets.realRunner (Some exe) project [ "a.txt" ] (fun _ _ -> false)
+                finally
+                    if File.Exists child then
+                        (use p = Diagnostics.Process.GetProcessById(int (File.ReadAllText child)) in p.Kill())
+                        File.Delete child
+            Registry.withStateDirectory (Path.Combine(root, "state")) (fun () ->
+                let holds = $"sleep 600 >/dev/null & echo $! > '{child}'"
+                Assert.Equal(Secrets.Clean, scan "[]" 0 "")
+                // findings too: those of a scan that stopped half way may all be known already
+                for report, exit in [ "[]", 0; findingJson "a.txt" 1, 3 ] do
+                    match scan report exit holds with
+                    | Secrets.ScanFailed why -> Assert.Contains("about errors could not be read", why)
+                    | other -> failwith $"expected ScanFailed, got {other}"
+                match scan "[]" 0 "echo '[git] fatal: bad object' >&2" with
+                | Secrets.ScanFailed why -> Assert.Contains("exited 1", why)
+                | other -> failwith $"expected ScanFailed, got {other}"))
+
 [<Fact>]
 let ``scanFiles: clean, finding, missing, error`` () =
     withTemp (fun root ->

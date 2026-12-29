@@ -1,0 +1,40 @@
+{
+  "round": 1,
+  "answered": "the answer to round 1 was given file by file and is signed with mine",
+  "verdict_sha256": "f41f675b11b64e4f056fa55349437f61287186f2353972b84206676ab2a2d772",
+  "patch_sha256": "82d2d6af7b7e777a8a64c278122bed68a615e5a684f7548d9426dff461301854",
+  "problems": [],
+  "notes": [],
+  "files": [
+    {
+      "path": "db/down.sql",
+      "repo": "",
+      "state": "same",
+      "note": "",
+      "other": "",
+      "said": "",
+      "shown": false,
+      "whole": false
+    },
+    {
+      "path": "src/a.txt",
+      "repo": "",
+      "state": "changed",
+      "note": "",
+      "other": "",
+      "said": "You asked for a change here in round 1; the rest of this file is not approved yet",
+      "shown": true,
+      "whole": false
+    },
+    {
+      "path": "src/auth/login.cs",
+      "repo": "",
+      "state": "same",
+      "note": "",
+      "other": "",
+      "said": "This file was approved only by \u201Crest ok\u201D, in round 1",
+      "shown": false,
+      "whole": true
+    }
+  ]
+}

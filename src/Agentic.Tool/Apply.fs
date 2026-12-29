@@ -640,10 +640,31 @@ type LaneInstallPlan =
 let laneInstallPlan (catalogHasAgentStep: bool) (installedVariants: string list) : LaneInstallPlan =
     { InstallAgentStep = catalogHasAgentStep; RemoveVariants = installedVariants }
 
-/// Claude Code hook entries apply writes (T096): ours for every project whose hosts include claude, add-only next
-/// to the user's; none (ours removed) otherwise. The hooks stand down unless an agent-step session is in progress.
+/// The entries apply writes into `.claude/settings.json` (T096): ours for every project whose hosts include claude, or copilot,
+/// which reads that file too (spec 023 FR-017); add-only next to the user's; none (ours removed) otherwise. The hooks stand down unless an agent-step session is in progress.
 let hookSpecsFor (hosts: string list) (postToolMatcher: unit -> string) : (string * string option * string) list =
-    if List.contains "claude" hosts then Settings.ourHookSpecs (postToolMatcher ()) else []
+    if List.contains "claude" hosts || List.contains "copilot" hosts then Settings.ourHookSpecs (postToolMatcher ()) else []
+
+/// `hookSpecsFor`, and what only some projects need (spec 023): the state of the sessions of cards, and the language server
+/// tool of Copilot, which can change files.
+let hookSpecsOf (hosts: string list) (manifest: JsonObject option) (postToolMatcher: unit -> string) : (string * string option * string) list =
+    match hookSpecsFor hosts postToolMatcher with
+    | [] -> []
+    | specs ->
+        specs
+        @ (if List.contains "copilot" hosts then [ "PreToolUse", Some "lsp", "reins hook pre-edit" ] else [])
+        @ (if List.contains "claude" hosts && HostAdapters.usesSessions manifest then Settings.sessionHookSpecs else [])
+
+/// Writes them, or takes ours away. The lines to print, none when the file is as it should be.
+let installHooks (target: string) (hosts: string list) (manifest: JsonObject option) (postToolMatcher: unit -> string) : string list =
+    let specs = hookSpecsOf hosts manifest postToolMatcher
+    let wrote = Settings.applyClaudeHooks target specs
+    if not specs.IsEmpty && (Settings.hooksSwitchedOff hosts target).IsSome then
+        [ $"WARN the hooks of reins stand in .claude/settings.json, but disableAllHooks is true in {(Settings.hooksSwitchedOff hosts target).Value}, so none of them runs and nothing checks what an agent edits and runs" ]
+    elif not wrote then []
+    elif specs.IsEmpty then [ "OK removed reins hooks from .claude/settings.json (no claude or copilot host)" ]
+    elif List.contains "claude" hosts then [ "OK Claude Code hooks (reins hook ...) in .claude/settings.json" ]
+    else [ "OK hooks for Copilot (reins hook ...) in .claude/settings.json: the file has the name of Claude Code, and Copilot reads that file too, in a folder it trusts; without them nothing checks what it edits and runs" ]
 
 /// What apply does with pack lane overlays (pure; T098). `expected`: (pack overlay source, installed path) of the
 /// enabled packs' valid overlays for resolved lanes. `installed`: overlay files now in `.specify/workflows/overlays/`.
@@ -880,10 +901,6 @@ let postToolMatcher (tools: Tools.ToolReq list) : string =
     // Spec 019: the tools whose output can carry secret material (the post-tool hook warns on a built-in pattern hit).
     let secretSources = [ "Bash"; "Read"; "Grep"; "WebFetch" ] |> List.filter (fun n -> not (List.contains n names))
     "^(" + String.Join("|", names @ secretSources @ [ "mcp__.*" ]) + ")$"
-
-/// Best-effort Spec Kit package sync from packages.yml (merge-only). Warns; never hard-fails apply.
-let private installSpecKitPackagesFromList (target: string) (pipelineHome: string) =
-    SpecKitPackages.installFromListBestEffort target pipelineHome
 
 /// Write one user-edited pack overlay section of `agent` (found in `shown`, a project-relative path) to
 /// `.agents/instructions/migrated-<pack>-<agent>.md` and list that file in the instructions index (T080).
@@ -1143,16 +1160,12 @@ let extractAssets
 
 
     let overlayFailures = installLaneWorkflows target pipelineHome packNames
-    installSpecKitPackagesFromList target pipelineHome
 
     archiveAgents target enabledAgents decision artifacts
     updateManifestReady target pipelineHome recRoot recText hosts packNames enabledAgents
-    // Claude Code hooks (T048, T096): ours only, add-only, for every project with a claude host; a project whose
-    // hosts no longer include claude loses ours (the user's entries stay). Copilot hooks are not installed (unverified).
-    let specs = hookSpecsFor hosts (fun () -> postToolMatcher (Tools.load pipelineHome packNames target).Tools)
-    if Settings.applyClaudeHooks target specs then
-        if not specs.IsEmpty then printfn "OK Claude Code hooks (reins hook ...) in .claude/settings.json"
-        else printfn "OK removed reins hooks from .claude/settings.json (no claude host)"
+    // Hooks (T048, T096): ours only, add-only; a project whose hosts read the file no more loses ours (the user's entries stay).
+    for line in installHooks target hosts (Settings.tryParseObject (Path.Combine(target, "pipeline.manifest.json"))) (fun () -> postToolMatcher (Tools.load pipelineHome packNames target).Tools) do
+        printfn "%s" line
     writePackLock target pipelineHome packFeatures packNames
 
     match OverlayPreserve.runPostApplyRestore target decision artifacts stash with
@@ -1160,6 +1173,10 @@ let extractAssets
         eprintfn "%s" err
         raise (InvalidOperationException(err))
     | None -> ()
+
+    // Spec Kit, every host first, then the presets and their text in each host's commands. After the manifest is written
+    // (the tracker decides which presets apply) and after the restore above. Warns; never hard-fails apply.
+    SpecKitPackages.syncProject target pipelineHome hosts
 
     // Restored user agents come back from the stash as they were: strip their appended pack sections too.
     migrateInstalledOverlays target pipelineHome
@@ -1214,7 +1231,12 @@ let ensureIgnored (target: string) (wanted: string list) : string list =
                 let probe = if entry.EndsWith("/") then entry + "x" else entry
                 (Tools.runArgv git [ "check-ignore"; "-q"; "--no-index"; "--"; probe ] target 5000).ExitCode = Some 0
             | _ -> false
-        let add = missingIgnores text wanted |> List.filter (fun e -> not (ignoredByGit e))
+        // an exception (`!`) goes with its line, and never into a file that ignores the same by a line of its own
+        let isException (e: string) = e.StartsWith('!')
+        let missing = missingIgnores text wanted
+        let lines = missing |> List.filter (fun e -> not (isException e || ignoredByGit e))
+        let hasLine (e: string) = let line = e.Substring(1).TrimEnd '/' in List.contains line lines || (missingIgnores text [ line ]).IsEmpty
+        let add = missing |> List.filter (fun e -> List.contains e lines || (isException e && hasLine e))
         if add.IsEmpty then []
         else
             let prefix = if text.Length = 0 || text.EndsWith("\n") then "" else "\n"
@@ -1223,7 +1245,17 @@ let ensureIgnored (target: string) (wanted: string list) : string list =
     with ex -> [ $"WARN .gitignore not updated: {ex.Message}" ]
 
 /// U6 + spec 016 FR-034: what `apply` and `update` keep out of git.
-let ignoreEntries = [ ".specify/workflows/runs/"; ".claude/settings.local.json"; ".agents/memory/"; ".codesearch.db/" ]
+let ignoreEntries =
+    [ ".specify/workflows/runs/"; ".claude/settings.local.json"; ".agents/memory/"; ".codesearch.db/"
+      // what a write that was cut off leaves (`PathSafety.becomes`); it can hold the keys of `.mcp.json`
+      "*.json." + String('?', 32) + ".tmp"
+      // a folder with such a name is somebody's
+      "!*.json." + String('?', 32) + ".tmp/" ]
+
+/// `apply` and `update` read these and write them back: one that is there and cannot be read stops them before the first write.
+let stopWhenUnreadable (verb: string) (target: string) : unit =
+    Settings.stopWhenUnreadable verb target (Settings.jsonSettings @ [ SpecKitBackup.stateFile ])
+    RunGuard.markerFault target |> Option.iter (fun e -> raise (InvalidOperationException $"{verb} stopped before any change: {e}"))
 
 /// `runApply` for `update`: `previousHome` is the project's `pipeline.home` before update re-homed it (E3).
 let runApplyWith
@@ -1235,6 +1267,7 @@ let runApplyWith
     (overlayFlags: OverlayPreserve.OverlayCliFlags)
     (hostArg: string option)
     =
+    stopWhenUnreadable "apply" target
     let recommendationPath =
         match fromPath with
         | Some p -> p
@@ -1251,7 +1284,9 @@ let runApplyWith
 
     // P2 (X3): the legacy cut-off of this project, written once: runs on disk now stay resumable as legacy runs; any
     // run without a lock started later is refused.
-    RunGuard.ensureMarker target DateTime.UtcNow |> ignore
+    match RunGuard.ensureMarker target DateTime.UtcNow with
+    | Error e -> raise (InvalidOperationException e)
+    | Ok _ -> ()
     extractAssets target pipelineHome previousHome recommendationPath force overlayFlags hostArg
     // U6: engine run state and Claude Code's local settings are never committed (and `git clean -fd` keeps them).
     for line in ensureIgnored target ignoreEntries do printfn "%s" line
@@ -1266,7 +1301,9 @@ let runApplyWith
     printfn "OK applied recommendation from %s" recommendationPath
     // Auto-register workspace in machine-global hub registry
     try
-        Agentic.Tool.Registry.register target "apply" None |> ignore
+        // spec 021 (FR-028): a session copy is no workspace of its own, its sessions are shown under its workspace
+        // `update` does it itself, at its end
+        if previousHome.IsNone && (Repos.workspaceOfCopy target).IsNone then Agentic.Tool.Registry.register target "apply" None |> ignore
     with ex ->
         eprintfn "WARN registry register failed: %s" ex.Message
     0

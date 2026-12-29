@@ -348,7 +348,9 @@ function Invoke-AgenticTool {
         return $LASTEXITCODE
     }
 
-    $psWrapper = Join-Path $pipelineHome 'bin/agentic-tool.ps1'
+    # `bin/reins.ps1` since the rename; an older checkout still has `bin/agentic-tool.ps1`
+    $psWrapper = Join-Path $pipelineHome 'bin/reins.ps1'
+    if (-not (Test-Path $psWrapper)) { $psWrapper = Join-Path $pipelineHome 'bin/agentic-tool.ps1' }
     if (Test-Path $psWrapper) {
         $env:AI_PIPELINE_HOME = $pipelineHome
         & pwsh -NoProfile -File $psWrapper @ToolArgs | Out-Host

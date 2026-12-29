@@ -71,7 +71,7 @@ let private lockOf (gates: string list) (ledger: (string * string) list) : RunGu
     { ProjectRoot = "/p"; Session = "s1"; RunId = "r1"; WorkflowId = "pipeline-micro"; Status = "locked"; Reason = None; Hash = "h"
       Gates = gates; Conditions = []
       Ledger = ledger |> List.map (fun (g, v) -> { Gate = g; Verdict = v; At = "t"; Source = "step done" })
-      CreatedAt = "t"; Attest = RunGuard.attestNone; GateWords = []; OpenGates = [] }
+      CreatedAt = "t"; Attest = RunGuard.attestNone; GateWords = []; OpenGates = []; AllowlistOwner = None; OtherCode = None }
 
 // ---------------------------------------------------------------------------
 // D1: required gates and the ledger
@@ -111,7 +111,9 @@ let ``D1 a gate in an untaken if branch is not required; an if with no recorded 
 let ``D1 Q2 the three auto-approve shapes are caught at the next card and at completion`` () =
     // The engine passed review-impl without a gate card: (a) a reused verdict input, (b) a default "approve", (c) the
     // `spec` input. Whatever the source, the engine state shows review-impl completed and the ledger has no verdict.
-    let micro = yamlOf (sourceText "micro")
+    // the lane with two gates, as a run from before spec 025 has it
+    let src = TestHelpers.twoGateMicro
+    let micro = yamlOf src
     let engine =
         engineState "paused" [ "specify", "agent", "completed", None; "review-spec", "gate", "completed", None
                                "implement", "agent", "completed", None; "review-impl", "gate", "completed", None
@@ -129,7 +131,6 @@ let ``D1 Q2 the three auto-approve shapes are caught at the next card and at com
     Assert.Equal(None, Steps.gateLedgerProblem full micro engine (Some "closeout"))
     Assert.Equal(None, Steps.gateLedgerProblem full micro done' None)
     // and D3 refuses each shape statically (Q2 a, b, c)
-    let src = sourceText "micro"
     let i = src.IndexOf("  - id: review-impl")
     let reuse = src.Substring(0, i) + src.Substring(i).Replace("verdict_input: impl_verdict", "verdict_input: spec_verdict")
     let viaSpec = src.Substring(0, i) + src.Substring(i).Replace("verdict_input: impl_verdict", "verdict_input: spec")

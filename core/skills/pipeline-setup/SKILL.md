@@ -1,32 +1,42 @@
 ---
 name: pipeline-setup
 description: >-
-  Guided setup of this project with reins: detect, install or update, tools, old skills, chat history,
-  chat summary, indexes, semantic index, code style, verify. Asks before every step with side effects. Invoke as /pipeline-setup.
+  Guided setup of this project with reins: detect, prerequisites, install or update, stack packs, tools, old skills, chat history,
+  chat summary, indexes, semantic index, code style, verify; a doctor on a set-up project. Asks before every step with side effects. Invoke as /pipeline-setup.
 disable-model-invocation: true
 ---
 
 # /pipeline-setup
+You are the setup agent (spec 008): you drive the `reins` CLI one step at a time and talk to the human. You are not a lane and never run inside a lane session. Rules:
 
-You are the setup agent (spec 008). You drive the `reins` CLI one step at a time and talk to the human.
-You are not a lane and never run inside a lane session. Rules for every step:
-
-- Show the exact command first. Run it only after the human says yes. Read-only commands (`setup detect`, `tools check`, `verify`, `map status`) need no yes.
+- Show the exact command first. Run it only after the human says yes. Read-only commands (`setup detect|prereq|packs|doctor`, `repos detect`, `tools check`, `verify`, `map status`) need no yes.
 - After each human answer run `reins setup record --step <step> --answer <answer> [--reason "<why>"] [--recommended "<your one-line advice>"]`. It stores the decision for later learning (spec 018). Never put chat text or secrets in `--reason`.
 - Never edit a skill's own files. Never delete anything. Never write a secret or chat text into a file or the summary.
 - Read only inside the project. Never open `~/.claude`, `~/.github` or any other user-level folder.
 - Keep a list of each step's outcome: `ok`, `fail` (with the next command), `skip` or `not-available-yet`.
+
+## 0. Doctor or full setup
+Run `reins setup doctor --json` (read-only). Detail: `modules/prereq-packs-doctor.md`, "Doctor".
+- `needs_attention` is 0: say "every checked step is in order", run `reins verify`, print the summary (step 10), stop. Change nothing, ask nothing.
+- Otherwise list only the `attention` items with their `command`; run one the way its step below says (yes first, record, run). `human_only`: show it, run nothing. "Failed in the last setup run": restart there. No install yet: the full setup below.
 
 ## 1. Detect
 
 Run `reins setup detect --json`. Tell the human: hosts (Claude Code and GitHub Copilot are covered; others only get the CLI part), install present or not and its catalog version, whether a lane session is in progress, the proposed folders.
 Ask which of the proposed folders to scan (`.claude/skills`, `.github/skills`, `.agents/custom`, `.agents/custom/migrated`), record `--step folders`, then run `reins setup detect --json --folders <their list>`. A folder the tool refuses stays refused.
 
+## 1a. Prerequisites
+`reins setup prereq` (read-only; module, "Prerequisites"): for each missing tool show the install line of this OS. The human runs those lines, you do not. Record `--step prereq`. A missing required tool is `fail` with its line as next; install goes on when only `specify` is missing (Spec Kit degraded).
+
 ## 2. Install or update
 
 Use `install_step.command` from detect: `reins install --host <hosts>` for a new project, `reins update --preserve-user` for an existing one. `state: in_order` means nothing to do: skip and say so.
 If `lane_session.in_progress` is true, `install` and `update` are human-only: show the command, tell the human to run it in a terminal, run nothing, and mark the step `skip`.
 Otherwise ask, record `--step install` (or `update`) yes/no, run it on yes. A failing command is `fail` with that same command as next.
+Repos: once the install exists, run `reins repos detect` (read-only). No repository found, or all listed: say so in one line and go on. Otherwise show the proposal as it is, with what was skipped and why. A repository shown as a link lies outside the workspace: say where it leads, and that what another setup changes there while a card is out counts as the change of the card (`reins worktree add <session>` gives a session its own copy). Then ask which repositories belong to this workspace, the role of each in one line, which one needs which, and, where a repository differs from the workspace, its packs and its build, test and format commands (a card of that repository gets them; a command of the repository runs in its folder). The human decides; record `--step repos` yes/no. On yes show and run one `reins repos add <path> --id <id> --role "<role>" [--depends-on <ids>] [--packs <packs>] [--build "<command>"] [--test "<command>"] [--format "<command>"]` per chosen repository, a repository before those that depend on it, then show `reins repos list`. A WARN about a pack that is not installed names its fix; the human runs it. `reins` is never installed inside a listed repository.
+
+## 2a. Stack packs
+After install, before old skills (`skills add` needs an adapted project). `reins setup packs` (read-only; module, "Packs") shows each pack with its evidence. The human confirms; record `--step packs`. On yes run `/pipeline-adapt` (it writes the recommendation with `reins recommend`; never by hand).
 
 ## 3. Tools
 
@@ -65,7 +75,5 @@ Detail: the module, "Code style". In short: yes, `reins setup style` (facts and 
 ## 10. Verify and summary
 
 Run `reins verify`. Then print the summary:
-`reins setup summary --step detect=ok --step install=ok --step tools=skip --step old-skills=ok --step chat-import=ok --step chat-summary=ok --step memory-reindex=ok --step code-map=skip --step semantic=skip --step code-style=ok --step verify=ok`
-Use the real outcomes; `NAME=fail:<next command>` for each failure. Show its output to the human as is.
-
-Run again on a set-up project, every step reports in order and changes nothing.
+`reins setup summary --write --step detect=ok --step prereq=ok --step install=ok --step packs=ok --step tools=skip --step old-skills=ok --step chat-import=ok --step chat-summary=ok --step memory-reindex=ok --step code-map=skip --step semantic=skip --step code-style=ok --step verify=ok`
+Use the real outcomes; `NAME=fail:<next command>` for each failure. Show its output to the human as is. `--write` keeps it for the rerun (module, "Failure and rerun"). A failed step: stop after the summary; it names what was done, what failed and the retry command.

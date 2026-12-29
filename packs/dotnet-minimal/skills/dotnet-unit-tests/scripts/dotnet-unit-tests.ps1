@@ -3,7 +3,8 @@ param(
     [string]$Configuration = 'Release',
     [string]$Filter = '',
     [string]$ResultsDir = 'TestResults',
-    [switch]$NoCoverage
+    [switch]$NoCoverage,
+    [string]$Folder = ''   # the repo to test (else REINS_REPO_FOLDER), in a workspace that lists several
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,6 +22,51 @@ function Find-RepoRoot {
         $dir = Split-Path $dir -Parent
     }
     return (Resolve-Path (Join-Path $PSScriptRoot '../../../../')).Path
+}
+
+# The repo to work in (spec 021; the same text in every pack script that looks for a project): -Folder, else the variable
+# REINS_REPO_FOLDER, else ''. A workspace that lists its repositories needs one of them: the first project found there may
+# belong to another repo. A path that starts with a dot counts from the current folder, any other from the workspace.
+function Resolve-RepoFolder {
+    param([string]$Folder)
+    $workspace = $PSScriptRoot
+    while ($workspace -and -not (Test-Path -LiteralPath (Join-Path $workspace 'pipeline.manifest.json'))) {
+        $workspace = Split-Path $workspace -Parent
+    }
+    $chosen = $Folder
+    if (-not $chosen) { $chosen = $env:REINS_REPO_FOLDER }
+    if ($chosen) {
+        $base = (Get-Location).ProviderPath
+        if ($workspace -and -not $chosen.StartsWith('.')) { $base = $workspace }
+        $full = [IO.Path]::GetFullPath([IO.Path]::Combine($base, $chosen))
+        if (-not (Test-Path -LiteralPath $full -PathType Container)) {
+            Write-Host "FAIL: the folder of the repo does not exist: $full"
+            exit 1
+        }
+        return $full
+    }
+    $repos = $null
+    if ($workspace) {
+        try { $repos = (Get-Content -LiteralPath (Join-Path $workspace 'pipeline.manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json).workspace.repos }
+        catch { $repos = $null }
+    }
+    if ($repos) {
+        $paths = (@($repos) | ForEach-Object { $_.path }) -join ', '
+        Write-Host "FAIL: this workspace lists several repositories, and this script does not guess which one is meant. Name its folder: -Folder <path> (or set REINS_REPO_FOLDER). Listed: $paths"
+        exit 1
+    }
+    return ''
+}
+
+# The results of a named repo go below the results folder of the workspace, by the path of the repo: no file of the repo
+# changes, and two repos do not overwrite each other.
+function Get-RepoResultsDir {
+    param([string]$Base, [string]$Dir, [string]$Folder)
+    $root = $Base.TrimEnd('/', '\')
+    $name = Split-Path $Folder -Leaf
+    if ($Folder.TrimEnd('/', '\') -eq $root) { $name = '' }
+    elseif ($Folder.StartsWith($root + [IO.Path]::DirectorySeparatorChar)) { $name = $Folder.Substring($root.Length + 1) }
+    return [IO.Path]::Combine($Base, $Dir, $name)
 }
 
 function Get-ManifestTestConfig {
@@ -103,7 +149,10 @@ function Write-AzureDevOpsResults {
 }
 
 $RepoRoot = Find-RepoRoot
-Set-Location $RepoRoot
+$RepoFolder = Resolve-RepoFolder $Folder
+$SearchRoot = $RepoRoot
+if ($RepoFolder) { $SearchRoot = $RepoFolder }
+Set-Location $SearchRoot
 
 $testConfig = Get-ManifestTestConfig $RepoRoot
 if ($testConfig -and $testConfig.results -and $testConfig.results.directory) {
@@ -111,15 +160,17 @@ if ($testConfig -and $testConfig.results -and $testConfig.results.directory) {
 }
 
 $absResults = Join-Path $RepoRoot $ResultsDir
+if ($RepoFolder) { $absResults = Get-RepoResultsDir -Base $RepoRoot -Dir $ResultsDir -Folder $RepoFolder }
 $coverageDir = Join-Path $absResults 'coverage'
 $trxPath = Join-Path $absResults 'test-results.trx'
 $coberturaPath = Join-Path $coverageDir 'cobertura.xml'
 
 New-Item -ItemType Directory -Force -Path $coverageDir | Out-Null
+if ($RepoFolder) { $ResultsDir = Get-RelativePath $RepoRoot $absResults }
 
-$target = Get-TestTarget $RepoRoot
+$target = Get-TestTarget $SearchRoot
 if (-not $target) {
-    Write-Host 'FAIL: no solution or test project found' -ForegroundColor Red
+    Write-Host "FAIL: no solution or test project found in $SearchRoot" -ForegroundColor Red
     exit 1
 }
 
@@ -149,7 +200,7 @@ if (-not $NoCoverage) {
     $dotnetArgs += @('--collect', 'XPlat Code Coverage')
 }
 
-Write-Host "=== dotnet unit tests @ $RepoRoot ==="
+Write-Host "=== dotnet unit tests @ $SearchRoot ==="
 Write-Host ('+ dotnet ' + ($dotnetArgs -join ' '))
 
 & dotnet @dotnetArgs

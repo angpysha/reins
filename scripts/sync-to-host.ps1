@@ -99,7 +99,7 @@ function Invoke-HostSync {
         $dest = Join-Path (Join-Path $Target $layout.root) $sub
         $extra = @{}
         if ($sub -eq 'agents') { $extra.FilesOnly = $true }   # per-agent folders never reach a host
-        if ($layout.shared) {
+        if ($layout.ContainsKey('shared') -and $layout.shared) {
             # A folder other tools write to: never prune by catalog hash, never touch speckit-*; only the record's copies go.
             $extra.ExcludePrefix = @('speckit-')
             $extra.RecordFile = Join-Path $Src 'host-projection.json'

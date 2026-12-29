@@ -63,9 +63,10 @@ One JSON file per record, indented, `\n` line ends: `version`, `id` (`gd-<utc ti
 | FR | How | Status |
 |----|-----|--------|
 | FR-001 | records at all three human answers, on every lane (spike and micro included, Q5) | built; `step done` wiring not run through the spec-kit engine (partial) |
-| FR-002 | the owner reason for `approve` over `not met` was already required (017 Q-R9) and is read into the record; a general rule "reason required against any recommendation" (open `blocker`, `duplicate` prior work) | partial: only the 017 case |
+| FR-002 | `approve` against a recommendation needs the human's reason: over `not met` (017 Q-R9), over an open `blocker` or `major` finding at the final gate, over `duplicate` or `conflicts` prior work; one verb, `owner approve-reason`, now takes `prior-work` and the final gate's findings; the reason is read into the record | built (T012); refusal tested through `Steps.ownerGateRefusal`, not the spec-kit engine (partial) |
 | FR-003 | append-only files in the common directory; supersedes | built; location changed by Q7 |
-| FR-004 | `prior-work answer` and `owner approve-reason` already write 016 `decision` entries; a memory entry for any other answer that goes against a recommendation | partial: not built for the other gates |
+| FR-004 | `prior-work answer` and `owner approve-reason` write 016 `decision` entries; `approve-reason` now covers every answer against a recommendation | built (T013); the entry is written when the reason is given, not when the gate is answered (partial) |
+| FR-001 (abandoned) | a gate that never got a verdict (`step close` with the gate open, an aborted engine run) is a `gate_abandoned` record, never an approve or reject | built (T015); only what reins sees (partial) |
 | FR-005 | references and hashes; reason scanned and redacted | built (built-in patterns only) |
 
 Reading: `reins gates decisions [--gate ID|KIND] [--since DATE] [--json]` and the `## Gate decisions` section of `runs <session> --report`.
@@ -76,7 +77,7 @@ Needs a decision record to compare with, so it starts after stage 1 has real rec
 
 ## Stage 3 — Automation gate by gate (outline, not started)
 
-Pieces: human-only `gates automate` and `gates manual` (FR-012, FR-017), thresholds as catalog data (FR-013), the auto pass rule and its `auto` source records (FR-014), the never-auto list (FR-015), audit sample and overrule (FR-016). **Open**: Q1 (thresholds), Q2 (never-auto list), Q3 (audit share), Q9 (how an auto pass is attested and fits 017 FR-008, the human-only `prior-work answer` and the stop|extend|proceed form of "agent approve, human reject"). Nothing here starts before stage 2 has measured agreement.
+Pieces: human-only `gates automate` and `gates manual` (FR-012, FR-017), thresholds as catalog data (FR-013), the auto pass rule and its `auto` source records (FR-014), the never-auto list (FR-015), audit sample and overrule (FR-016). What does not count (FR-013) is not in the decision record, which may be committed, but in the per-user list of 022 (`Pace.read`): a line names its record by the id (`Record`), and `Pace.hasLooked` says whether it counts as a look. The review gate is never marked itself, so its evidence is that of the rounds it rests on. A record without a line is not known, and must not be taken for one without haste. **Open**: Q1 (thresholds), Q2 (never-auto list), Q3 (audit share), Q9 (how an auto pass is attested and fits 017 FR-008, the human-only `prior-work answer` and the stop|extend|proceed form of "agent approve, human reject"). Nothing here starts before stage 2 has measured agreement.
 
 ## Open questions
 

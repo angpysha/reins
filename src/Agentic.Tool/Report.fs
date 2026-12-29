@@ -285,9 +285,15 @@ let private table (i: ReportInput) (runs: Run list) : string list =
 /// `if` body, a batch card held for overlapping files, a failed batch test. E9: a rejected gate, an aborted engine
 /// run, every refused handoff, and a handoff set aside because it existed before its run was opened (E8).
 let sessionEventTypes =
-    set [ "human_stop"; "check_overridden"; "workspace_confirmed"; "step_skipped"; "batch_serialized"; "batch_test_failed"
+    set [ "human_stop"; "check_overridden"; "workspace_confirmed"; "step_skipped"; "batch_serialized"; "card_not_issued"; "batch_test_failed"
           "gate_rejected"; "run_aborted"; "handoff_rejected"; "handoff_set_aside"; "host_changed"
           "gate_missing"; "run_refused"; "run_tampered"; "verdict_unattested"; "protected_changes_accepted"
+          // Spec 011: the tracker could not say whether the ids of the plan exist.
+          "task_ids_unchecked"
+          // Spec 023 FR-007: the session of a card ended without a handoff, and the card went to a new one.
+          "session_ended"; "session_resumed"; "way_changed"
+          // Spec 021 FR-008: tasks of a repo stand before those of one it depends on.
+          "repo_order_warning"
           // Spec 019 (rule ids, files and lines only; never a value).
           "secret_detected"; "secret_scan_failed"; "secret_seen" ]
 
@@ -396,6 +402,31 @@ let importSection (events: JournalEvent list) : string list =
           yield "- entries proposed: " + p "proposed" + " (accepted " + p "accepted" + ", rejected " + p "rejected" + ", waiting " + p "pending" + ")"
           yield "- secret spans removed: " + p "spans_removed"
           yield "" ]
+
+/// Spec 011 T039: the runs whose issue in the tracker does not match them (not found, or not closed after a finished run).
+let trackerSection (runs: Runs.Run list) : string list =
+    let problems = runs |> List.choose (fun r -> Runs.mirrorProblem r |> Option.map (fun (id, detail) -> r.Key, id, detail))
+    // Spec 011: the issue of a failed run is neither closed nor released.
+    let kept =
+        runs
+        |> List.choose (fun r ->
+            match r.TaskId, r.Extra["tracker"] with
+            | Some id, (:? System.Text.Json.Nodes.JsonObject) when r.State = RunState.Failed && r.Role = "implement" -> Some(r.Key, id)
+            | _ -> None)
+    if problems.IsEmpty && kept.IsEmpty then []
+    else
+        [ yield "## Tracker"
+          yield ""
+          if not problems.IsEmpty then
+              yield "The issue in the tracker does not match the run:"
+              yield ""
+              for (key, id, detail) in problems do yield $"- `{key}`: task {id}: {detail.Replace('\n', ' ').Replace('\r', ' ')}"
+              yield ""
+          if not kept.IsEmpty then
+              yield "The run failed, and its issue stays claimed and open:"
+              yield ""
+              for (key, id) in kept do yield $"- `{key}`: task {id}"
+              yield "" ]
 
 /// Spec 014 E1 (FR-060, FR-063, SC-018): per run, the code-intelligence layers it had. A run without `query` is in
 /// degraded mode; a stale map slice and a fallback slice are labelled. Empty when no run recorded the layers.
@@ -543,6 +574,10 @@ let render (i: ReportInput) : string =
           yield "## Events"
           yield ""
           yield! eventList i.Events
+          let tracker = trackerSection runs
+          if not tracker.IsEmpty then
+              yield ""
+              yield! tracker
           let prior = priorWorkSection i.Events runs
           if not prior.IsEmpty then
               yield ""

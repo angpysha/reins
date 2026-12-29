@@ -33,6 +33,10 @@ pwsh $Fmt
 pwsh $Fmt -Verify
 ```
 
+In a workspace that lists several repos the script needs the one to work on: `-Folder <folder of the repo>` (or the
+variable `REINS_REPO_FOLDER`); it does not guess. The `format` command of that repo in the repo
+table goes first, then its solution; `format.command` of the manifest is not used.
+
 ## What it does
 
 1. Resolves the solution (`.sln` / `.slnx`) or `.csproj` at repo root.

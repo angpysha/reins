@@ -60,7 +60,7 @@ sequenceDiagram
 ## Solution check (7.3)
 
 - [ ] Every acceptance criterion covered by the file map
-- [ ] No scope creep — out-of-scope work → new tracker issue
+- [ ] No scope creep — out-of-scope work is named in the handoff, for a new tracker issue
 - [ ] Build command will succeed after 7.4
 - [ ] **Go** / **Revise** (loop to 7.1 if revise)
 

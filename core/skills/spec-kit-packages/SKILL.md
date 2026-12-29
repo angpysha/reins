@@ -28,6 +28,15 @@ reins speckit-packages update [--target DIR] [--file PATH] [--id ID]
 ```
 
 Default `--file` is `{AI_PIPELINE_HOME}/speckit-tools/packages.yml`.
+A listed local preset that differs from the catalog is removed and added again (`specify preset add` has no
+`--force`). A host whose commands lack a preset text gets its commands written again with `specify integration use`;
+the presets stay as they are and the active integration stays active. A preset whose `applies_if` does not hold for
+the project (the beads presets with another tracker) is removed.
+`update` replaces an installed extension by the listed one; `install` keeps it.
+Files of the user that these calls changed or removed are in `.agents/.backup/<time>/speckit/`, at their path in the
+project; the output says so.
+A user's preset with `strategy: replace`, or a file in `.specify/templates/overrides/`, hides our text in a command:
+the output names it and nothing is rewritten. Tell the user; do not change their preset yourself.
 On batch install/update: continue after failures; print per-entry STATUS; exit non-zero if any failed.
 
 ## Sources

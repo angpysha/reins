@@ -34,7 +34,34 @@ let private headingRe = Regex(@"^#{1,6}\s", RegexOptions.Compiled)
 let private scenarioHeadRe = Regex(@"^\**\s*Acceptance Scenarios?\b", RegexOptions.Compiled ||| RegexOptions.IgnoreCase)
 let private numberedRe = Regex(@"^\s{0,3}(\d+)\.\s", RegexOptions.Compiled)
 let private labelRe = Regex(@"^\*\*[^*]+\*\*\s*:?\s*$", RegexOptions.Compiled)
-let private taskRe = Regex(@"^\s*[-*]\s+(?:\[[ xX]\]\s+)?(T\d+)\b", RegexOptions.Compiled)
+/// A task line of a hand-made `tasks.md` (`- [ ] T012 [P] [US1] Text`) and of one rendered from `br` (spec 011:
+/// "- [ ] T012 [P] `<br id>` Text"). Older rendered files have `[P]` before the label.
+let private taskRe =
+    Regex(
+        @"^\s*[-*]\s+(?:\[[ xX]\]\s+)?(?:\[P\]\s+)?(T\d+)\b(?:\s+\[P\])?(?:\s+`([A-Za-z0-9][A-Za-z0-9._]*(?:-[A-Za-z0-9._]+)+)`)?",
+        RegexOptions.Compiled
+    )
+
+/// The `T###` label of a task line, and the `br` id when the line has one.
+let taskOnLine (line: string) : (string * string option) option =
+    let m = taskRe.Match line
+    if m.Success then Some(m.Groups[1].Value, (if m.Groups[2].Success then Some m.Groups[2].Value else None)) else None
+
+/// The notice `Render-TasksFromBr.ps1` (skill tasks-beads) puts into the `tasks.md` it writes, in its present and its
+/// earlier wording.
+let private renderedRe = Regex(@"^> \*\*Authority:\*\* beads rust \(`br`\)", RegexOptions.Compiled ||| RegexOptions.Multiline)
+
+/// The text of a `tasks.md` that was rendered from `br`, not written by hand.
+let isRendered (tasks: string) : bool = renderedRe.IsMatch tasks
+
+let private stateRe = Regex(@"^(\s*[-*]\s+)(?:\[[ xX]\]\s+)?(?:\[P\]\s+)?(T\d+)\b(?:\s+\[P\])?", RegexOptions.Compiled)
+
+/// A task line rendered from `br` (it has a `br` id) without its checkbox and `[P]`: they follow the state of the issue,
+/// not what the task is. Any other line as it is.
+let private withoutState (line: string) : string =
+    match taskOnLine line with
+    | Some(_, Some _) -> stateRe.Replace(line, "$1$2", 1)
+    | _ -> line
 
 /// The text of the item that starts on line `lineNo` (1-based): that line and the indented lines after it that continue it,
 /// whitespace collapsed. A blank line, a heading or the next list or numbered item ends it.
@@ -83,15 +110,27 @@ let specItems (spec: string) : (Expected * string) list =
 let specIds (spec: string) : Expected list = specItems spec |> List.map fst
 
 /// Task ids (`T###`) of a tasks.md with the text of each task line, in file order: list items, with or without a checkbox.
+/// Of a rendered file the text has no checkbox and no `[P]`.
 let taskItems (tasks: string) : (Expected * string) list =
-    let all = tasks.Replace("\r\n", "\n").Split('\n')
+    let all = tasks.Replace("\r\n", "\n").Split('\n') |> if isRendered tasks then Array.map withoutState else id
     let seen = Collections.Generic.HashSet<string>()
     [ for i in 0 .. all.Length - 1 do
-          let m = taskRe.Match all[i]
-          if m.Success && seen.Add m.Groups[1].Value then
-              yield { Id = m.Groups[1].Value; Kind = Task }, itemText all (i + 1) ]
+          match taskOnLine all[i] with
+          | Some(label, _) when seen.Add label -> yield { Id = label; Kind = Task }, itemText all (i + 1)
+          | _ -> () ]
 
 let taskIds (tasks: string) : Expected list = taskItems tasks |> List.map fst
+
+/// `T###` label -> `br` id, for a tasks.md rendered from `br`: a dossier may name a task by either.
+let private trackerIds (featureDir: string) : Map<string, string> =
+    let tasks = Path.Combine(featureDir, "tasks.md")
+    if not (File.Exists tasks) then
+        Map.empty
+    else
+        File.ReadAllLines tasks
+        |> Array.choose taskOnLine
+        |> Array.choose (fun (label, id) -> id |> Option.map (fun i -> label, i))
+        |> Map.ofArray
 
 /// Expected list of the files of a feature directory (FR-014). `spec.md` is required; `tasks.md` only once it exists.
 /// Each id comes with the text of its item, for the per-id hashes (FR-016).
@@ -124,9 +163,24 @@ let memoryExpected (root: string) (featureName: string) : Expected list =
             | _ -> false))
     |> List.map (fun e -> { Id = Memory.id e; Kind = MemoryEntry })
 
-/// Content hash recorded in the dossier: SHA-256 of the file with CRLF read as LF, so Windows and macOS agree.
+/// A `tasks.md` rendered from `br` without what changes when an issue is claimed or closed: checkboxes, `[P]` and the list
+/// of the tasks that may start now. A file written by hand as it is.
+let private withoutTaskStates (tasks: string) : string =
+    if not (isRendered tasks) then
+        tasks
+    else
+        let mutable inParallel = false
+        String.Join(
+            "\n",
+            [ for line in tasks.Split '\n' do
+                  if line.StartsWith("## ", StringComparison.Ordinal) then inParallel <- line.TrimEnd() = "## Parallel execution"
+                  if not inParallel then yield withoutState line ]
+        )
+
+/// Content hash recorded in the dossier: SHA-256 of the file with CRLF read as LF, so Windows and macOS agree. Of a rendered
+/// `tasks.md` the state of the issues is left out, so that work on the tasks does not make the dossier stale.
 let hashOf (path: string) : string =
-    let text = File.ReadAllText(path).Replace("\r\n", "\n")
+    let text = File.ReadAllText(path).Replace("\r\n", "\n") |> fun t -> if Path.GetFileName path = "tasks.md" then withoutTaskStates t else t
     Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes text)).ToLowerInvariant()
 
 let currentHashes (featureDir: string) : (string * string option) list =
@@ -315,7 +369,13 @@ let evaluateIn (root: string) (featureDir: string) : Result<Result', string> =
         else
             let lines = File.ReadAllText(dossier).Replace("\r\n", "\n").Split('\n')
             let body = withoutSources lines
-            let cov = all |> List.map (fun e -> e.Id, coverageOf body e.Id)
+            let trackerId = trackerIds featureDir
+            let cov =
+                all
+                |> List.map (fun e ->
+                    match coverageOf body e.Id, (if e.Kind = Task then trackerId.TryFind e.Id else None) with
+                    | Missing, Some id -> e.Id, coverageOf body id
+                    | c, _ -> e.Id, c)
             let files, ids = recordedAll lines
             let curIds = currentIdHashes featureDir |> Map.ofList
             let stale =

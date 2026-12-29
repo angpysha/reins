@@ -39,24 +39,39 @@
     <Compile Include="Roles.fs" />
     <Compile Include="Placement.fs" />
     <Compile Include="ModuleIndex.fs" />
+    <Compile Include="GitEnv.fs" />
+    <Compile Include="Piped.fs" />
     <Compile Include="Vendored.fs" />
     <Compile Include="Recommend.fs" />
     <Compile Include="Registry.fs" />
+    <Compile Include="ChatFolders.fs" />
+    <Compile Include="ChatPlugin.fs" />
+    <Compile Include="SpecKitBackup.fs" />
     <Compile Include="SpecKitReady.fs" />
-    <Compile Include="SpecKitPackages.fs" />
     <Compile Include="Footprint.fs" />
     <Compile Include="Tools.fs" />
+    <Compile Include="SpecKitPackages.fs" />
+    <Compile Include="Repos.fs" />
     <Compile Include="Budget.fs" />
     <Compile Include="CodeMap.fs" />
     <Compile Include="Evidence.fs" />
+    <Compile Include="ShallowFix.fs" />
     <Compile Include="HandoffRules.fs" />
     <Compile Include="Secrets.fs" />
+    <Compile Include="Proof.fs" />
+    <Compile Include="Keys.fs" />
+    <Compile Include="SshKeys.fs" />
+    <Compile Include="KeyDesk.fs" />
+    <Compile Include="RepoChecks.fs" />
+    <Compile Include="Routing.fs" />
     <Compile Include="RunState.fs" />
     <Compile Include="Escalation.fs" />
     <Compile Include="Journal.fs" />
     <Compile Include="LaneDocs.fs" />
     <Compile Include="LaneOverlays.fs" />
     <Compile Include="OwnerLane.fs" />
+    <Compile Include="UsageLimits.fs" />
+    <Compile Include="CopilotHost.fs" />
     <Compile Include="Verify.fs" />
     <Compile Include="RunGuard.fs" />
     <Compile Include="OverlayPreserve.fs" />
@@ -64,15 +79,19 @@
     <Compile Include="LegacyCleanup.fs" />
     <Compile Include="Apply.fs" />
     <Compile Include="SkillsCli.fs" />
-    <Compile Include="Dashboard.fs" />
     <Compile Include="ToonEncode.fs" />
     <Compile Include="Checkpoint.fs" />
     <Compile Include="Runs.fs" />
+    <Compile Include="Attempts.fs" />
+    <Compile Include="Pricing.fs" />
     <Compile Include="Protected.fs" />
     <Compile Include="Workspace.fs" />
     <Compile Include="MemoryDocs.fs" />
     <Compile Include="Memory.fs" />
+    <Compile Include="Signing.fs" />
+    <Compile Include="ReviewAnswer.fs" />
     <Compile Include="GateRecords.fs" />
+    <Compile Include="Pace.fs" />
     <Compile Include="MemoryCapture.fs" />
     <Compile Include="Semantic.fs" />
     <Compile Include="MemoryPrior.fs" />
@@ -81,23 +100,52 @@
     <Compile Include="ReviewArv.fs" />
     <Compile Include="Independence.fs" />
     <Compile Include="ReviewLessons.fs" />
+    <Compile Include="MarkRules.fs" />
+    <Compile Include="ReviewMarks.fs" />
     <Compile Include="ReviewRequest.fs" />
     <Compile Include="Dossier.fs" />
     <Compile Include="Owner.fs" />
+    <Compile Include="IssueLifecycle.fs" />
+    <Compile Include="UsageLogs.fs" />
+    <Compile Include="ChatOrigin.fs" />
+    <Compile Include="CodePlaces.fs" />
+    <Compile Include="StepSessions.fs" />
+    <Compile Include="Usage.fs" />
+    <Compile Include="UsageView.fs" />
+    <Compile Include="ReviewShown.fs" />
     <Compile Include="GateCapture.fs" />
+    <Compile Include="RepoDiff.fs" />
+    <Compile Include="ReviewSince.fs" />
+    <Compile Include="ReviewParts.fs" />
+    <Compile Include="WayBack.fs" />
+    <Compile Include="ReviewPush.fs" />
     <Compile Include="Steps.fs" />
+    <Compile Include="Worktree.fs" />
+    <Compile Include="LaneOnly.fs" />
     <Compile Include="Hooks.fs" />
     <Compile Include="Report.fs" />
     <Compile Include="RunView.fs" />
+    <Compile Include="PlanTasks.fs" />
+    <Compile Include="HubData.fs" />
+    <Compile Include="LaunchEntry.fs" />
+    <Compile Include="Dashboard.fs" />
+    <Compile Include="Queue.fs" />
+    <Compile Include="KeyCli.fs" />
     <Compile Include="ChatTranscripts.fs" />
     <Compile Include="MemoryImport.fs" />
     <Compile Include="ReviewPackage.fs" />
     <Compile Include="ReviewTriage.fs" />
+    <Compile Include="ReviewDiagrams.fs" />
     <Compile Include="ReviewCli.fs" />
+    <Compile Include="AnswerView.fs" />
+    <Compile Include="AnswerWindow.fs" />
+    <Compile Include="OpenDashboard.fs" />
+    <Compile Include="Panel.fs" />
     <Compile Include="InstructionsIndex.fs" />
     <Compile Include="MemorySummary.fs" />
     <Compile Include="SetupStyle.fs" />
     <Compile Include="Setup.fs" />
+    <Compile Include="SetupDoctor.fs" />
     <Compile Include="Help.fs" />
     <Compile Include="Program.fs" />
     <None Include="../../README.md" Pack="true" PackagePath="\" Link="README.md" />
@@ -119,10 +167,29 @@
     <Content Include="../../VERSION" Link="VERSION" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="VERSION" />
   </ItemGroup>
 
+  <!-- The plugin for Claude Code and the canvas for Copilot (spec 022 step 5) are a part of the program and no file beside it: what `reins setup plugin` writes
+       runs in every chat, so no variable that names another catalog may lead it to other code. -->
+  <ItemGroup>
+    <EmbeddedResource Include="../../claude-plugin/**" Exclude="../../claude-plugin/reins/tests/**;../../claude-plugin/**/.DS_Store" LogicalName="claude-plugin/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../copilot-extension/**" Exclude="../../copilot-extension/**/.DS_Store" LogicalName="copilot-extension/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- The dashboard page (spec 020, FR-025): built in web/ by npm, shipped as webui/index.html. Building and testing work
+       without it; packing does not. -->
+  <PropertyGroup>
+    <DashboardPage Condition="'$(DashboardPage)' == ''">$(MSBuildThisFileDirectory)../../web/dist/index.html</DashboardPage>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(DashboardPage)')">
+    <Content Include="$(DashboardPage)" Link="webui/index.html" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="webui/index.html" />
+  </ItemGroup>
+  <Target Name="RequireDashboardPage" BeforeTargets="GenerateNuspec" Condition="!Exists('$(DashboardPage)')">
+    <Error Text="The dashboard page is not built: $(DashboardPage) does not exist. Build it first with: cd web &amp;&amp; npm ci &amp;&amp; npm run build (or pack with: pwsh ./scripts/build-tool.ps1 -Pack)." />
+  </Target>
+
   <!-- E12: the catalog copy in the output folder holds exactly the current catalog. PreserveNewest never removes what
        the catalog dropped (empty folders stayed behind and an install from that home created them), so the copied
        folders are removed right before the content copy, which then writes them afresh (a few hundred files). -->
   <Target Name="RemoveStaleCatalogCopy" BeforeTargets="_CopyOutOfDateSourceItemsToOutputDirectory" Condition="'$(OutDir)' != ''">
-    <RemoveDir Directories="$(OutDir)core;$(OutDir)packs;$(OutDir)scripts;$(OutDir)speckit-tools" />
+    <RemoveDir Directories="$(OutDir)core;$(OutDir)packs;$(OutDir)scripts;$(OutDir)speckit-tools;$(OutDir)webui" />
   </Target>
 </Project>

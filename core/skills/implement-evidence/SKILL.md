@@ -41,9 +41,24 @@ The block is the top-level `evidence` object of the handoff (data-model.md; `out
 
 - With a built, fresh code map, a symbol must be in it.
 - With a stale map, the working tree decides, and the run is labelled `map_stale`.
+- In a workspace with a repo table (`workspace.repos`), a file that is new or changed since the map's commit is read itself: the symbol must be in it. This run is labelled `map_stale` too.
 - With **no map**, a symbol is checked by a word search of the files. The run is labelled `fallback`; `runs --report` and the review package say so.
 - `blast_radius.found_by: map` or `fallback` is not enough to change a public signature or delete a symbol (FR-061): confirm with a live `query` or `structural` lookup and record which.
 
 - A `[semantic]` lead (from the brief or `reins semantic search`) is never evidence by itself. Confirm it with an exact search and cite the confirmed `file:line`; if a citation object keeps `"source": "semantic"` it needs `"confirmed_by": "exact | map | query | structural"`. `blast_radius.found_by: semantic` is refused (`semantic_only`), and a semantic citation without `confirmed_by` is refused (`unconfirmed_semantic`).
+
+## Shallow-fix signals and justifications
+
+For a `fix` task the tool reads your diff (what changed since the card was dispatched) for the signals in `core/shallow-signals.yml` (and the pack and project lists): an assertion removed or weakened, a test skipped or deleted, an exception swallowed, a warning or analyzer suppressed, a branch on a test input, only test files changed. A signal with no justification is refused as `shallow_signal:<id>`, one attempt each.
+
+If the change is right even so, say why in the evidence block, one entry per signal id the refusal names:
+
+```json
+"justifications": [ {"signal": "assertion_removed", "reason": "the old assertion pinned the buggy value; the new test asserts the sum"} ]
+```
+
+The reason is at least a sentence (12 characters at the least) and says why this is still a fix of the cause. It is stored with the run and shown to the human. If you cannot say why, the signal is probably right: fix the cause instead. A diagnose card has no diff to read: it changes no tracked file.
+
+The card of a `fix` task may carry a `Diagnosis:` line: the accepted diagnose run of the same task. Read it, check it against the code, and extend it; do not start from nothing.
 
 These checks show that your citations exist. They do not prove that the diagnosis is right (FR-056); the reviewer checks the mechanism.

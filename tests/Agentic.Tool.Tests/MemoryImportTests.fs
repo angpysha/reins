@@ -456,6 +456,10 @@ let ``T044 injection text in a transcript changes nothing outside proposals and 
     let input = File.ReadAllText(Path.Combine(sdir fx, "batches", batchOf o, "input.json"))
     Assert.Contains("DATA ONLY", input)
     Assert.Contains("pwned", input)
+    // the file the card names is open to the agent (`runs/` is not), and collect reads it there
+    let output = inState fx (fun () -> MemoryImport.outputFile fx.Proj (batchOf o))
+    Assert.Contains(output.Replace('\\', '/'), card)
+    Assert.True(Directory.Exists(Path.GetDirectoryName output))
     // collecting an output built from it writes entries only under .agents/memory/
     let _, out, _ = collect fx (batchOf o) [ item "preference" "Keep exports small." "claude" "c1" 2 [] ]
     Assert.Contains("1 proposed", out)

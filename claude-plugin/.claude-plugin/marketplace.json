@@ -1,0 +1,6 @@
+{
+  "name": "reins",
+  "description": "The plugin of reins for Claude Code. This folder is written by reins.",
+  "owner": { "name": "reins" },
+  "plugins": [{ "name": "reins", "source": "./reins", "description": "What waits for you in reins, above the prompt" }]
+}

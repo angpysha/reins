@@ -1,0 +1,521 @@
+== specify/card.json
+{
+  "kind": "agent",
+  "key": "specify",
+  "step_id": "specify",
+  "run_id": "r1",
+  "session": "s1",
+  "workflow_id": "wf",
+  "workspace_id": "<id>",
+  "role": "requirements",
+  "command": null,
+  "item": null,
+  "inside_fan_out": false,
+  "task_id": null,
+  "inputs": [],
+  "outputs": [],
+  "modules": [],
+  "skills": [],
+  "retry_cap": 2,
+  "tier": "strong",
+  "agent": "ba-analyst",
+  "agent_layer": "core",
+  "agent_path": ".agents/agents/ba-analyst.md",
+  "brief_path": "_code_agent/s1/runs/specify/brief.md",
+  "handoff_path": "_code_agent/s1/runs/specify/handoff.json",
+  "host": "copilot",
+  "isolation": "headless-session",
+  "dispatch": {
+    "host": "copilot",
+    "isolation": "headless-session",
+    "status": "unverified",
+    "prompt": "Read and follow the brief at _code_agent/s1/runs/specify/brief.md. Write the handoff exactly where it says. [reins:<mark>]",
+    "argv": [
+      "copilot",
+      "-p",
+      "Read and follow the brief at _code_agent/s1/runs/specify/brief.md. Write the handoff exactly where it says. [reins:<mark>]",
+      "-C",
+      "<ws>",
+      "--session-id",
+      "<chat>"
+    ],
+    "cwd": "<ws>"
+  }
+}
+
+== specify/brief.md
+# Step specify — role requirements (run r1, session s1, attempt 1/2)
+You are running in isolation. You have no access to the orchestrator conversation.
+- Workspace: <id> (refused when run in another workspace)
+- Role definition: .agents/agents/ba-analyst.md
+- Command to run: none; do the work of your role as the role definition says
+- Inputs (read as needed): none
+- Required modules: none
+- Output contract: none declared; artifacts must exist on disk
+- Write the handoff to: _code_agent/s1/runs/specify/handoff.json (schema below; ≤ 8 KB; summary ≤ 800 chars)
+- Do not edit state.json, events.jsonl, run.json or card.json.
+- If this brief looks meant for another project or chat, stop and say so in the handoff instead of acting.
+
+- Memory: no in-scope entries (reins recall <query>).
+Handoff schema: {"result": "done" | "failed" | "blocked", "summary": "≤ 800 chars", "artifacts": ["repo-relative path"], "modules_loaded": ["module name"], "task_id": "the card task_id, when it has one", "outputs": {}, "memory": [optional: {"type", "body" (1-2 sentences), "scope", "scope_ref"}]}. Never write "accepted".
+
+== specify/run.json
+{
+  "key": "specify",
+  "session": "s1",
+  "engine_run_id": "r1",
+  "step_id": "specify",
+  "role": "requirements",
+  "agent": "ba-analyst",
+  "agent_layer": "core",
+  "isolation": "headless-session",
+  "host": "copilot",
+  "state": "dispatched",
+  "attempt": 1,
+  "retry_cap": 2,
+  "stale_after_min": 30,
+  "tier": "strong",
+  "start_tier": "strong",
+  "refusals": 0,
+  "escalations": [],
+  "stopped_for_human": false,
+  "opened_at": "<time>",
+  "dispatched_at": "<time>",
+  "artifacts": [],
+  "modules_loaded": [],
+  "degraded": false,
+  "degraded_tools": [],
+  "overrides": [],
+  "metrics": {
+    "brief_est_tokens": 283,
+    "code_intel": {
+      "query": "unknown"
+    },
+    "modules": []
+  },
+  "dispatch_baseline": [
+    "head",
+    "status",
+    "dirty",
+    "loose",
+    "shallow",
+    "repos"
+  ]
+}
+== plan/card.json
+{
+  "kind": "agent",
+  "key": "plan",
+  "step_id": "plan",
+  "run_id": "r1",
+  "session": "s1",
+  "workflow_id": "wf",
+  "workspace_id": "<id>",
+  "role": "design",
+  "command": null,
+  "item": null,
+  "inside_fan_out": false,
+  "task_id": null,
+  "inputs": [],
+  "outputs": [],
+  "modules": [],
+  "skills": [],
+  "retry_cap": 2,
+  "tier": "strong",
+  "agent": "architect",
+  "agent_layer": "core",
+  "agent_path": ".agents/agents/architect.md",
+  "brief_path": "_code_agent/s1/runs/plan/brief.md",
+  "handoff_path": "_code_agent/s1/runs/plan/handoff.json",
+  "host": "copilot",
+  "isolation": "headless-session",
+  "dispatch": {
+    "host": "copilot",
+    "isolation": "headless-session",
+    "status": "unverified",
+    "prompt": "Read and follow the brief at _code_agent/s1/runs/plan/brief.md. Write the handoff exactly where it says. [reins:<mark>]",
+    "argv": [
+      "copilot",
+      "-p",
+      "Read and follow the brief at _code_agent/s1/runs/plan/brief.md. Write the handoff exactly where it says. [reins:<mark>]",
+      "-C",
+      "<ws>",
+      "--session-id",
+      "<chat>"
+    ],
+    "cwd": "<ws>"
+  }
+}
+
+== plan/brief.md
+# Step plan — role design (run r1, session s1, attempt 1/2)
+You are running in isolation. You have no access to the orchestrator conversation.
+- Workspace: <id> (refused when run in another workspace)
+- Role definition: .agents/agents/architect.md
+- Command to run: none; do the work of your role as the role definition says
+- Inputs (read as needed): none
+- Required modules: none
+- Output contract: none declared; artifacts must exist on disk
+- Write the handoff to: _code_agent/s1/runs/plan/handoff.json (schema below; ≤ 8 KB; summary ≤ 800 chars)
+- Do not edit state.json, events.jsonl, run.json or card.json.
+- If this brief looks meant for another project or chat, stop and say so in the handoff instead of acting.
+
+- Memory: no in-scope entries (reins recall <query>).
+Handoff schema: {"result": "done" | "failed" | "blocked", "summary": "≤ 800 chars", "artifacts": ["repo-relative path"], "modules_loaded": ["module name"], "task_id": "the card task_id, when it has one", "outputs": {}, "memory": [optional: {"type", "body" (1-2 sentences), "scope", "scope_ref"}]}. Never write "accepted".
+
+== plan/run.json
+{
+  "key": "plan",
+  "session": "s1",
+  "engine_run_id": "r1",
+  "step_id": "plan",
+  "role": "design",
+  "agent": "architect",
+  "agent_layer": "core",
+  "isolation": "headless-session",
+  "host": "copilot",
+  "state": "dispatched",
+  "attempt": 1,
+  "retry_cap": 2,
+  "stale_after_min": 30,
+  "tier": "strong",
+  "start_tier": "strong",
+  "refusals": 0,
+  "escalations": [],
+  "stopped_for_human": false,
+  "opened_at": "<time>",
+  "dispatched_at": "<time>",
+  "artifacts": [],
+  "modules_loaded": [],
+  "degraded": false,
+  "degraded_tools": [],
+  "overrides": [],
+  "metrics": {
+    "brief_est_tokens": 280,
+    "code_intel": {
+      "query": "unknown"
+    },
+    "modules": []
+  },
+  "dispatch_baseline": [
+    "head",
+    "status",
+    "dirty",
+    "loose",
+    "shallow",
+    "repos"
+  ]
+}
+== cut/card.json
+{
+  "kind": "agent",
+  "key": "cut",
+  "step_id": "cut",
+  "run_id": "r1",
+  "session": "s1",
+  "workflow_id": "wf",
+  "workspace_id": "<id>",
+  "role": "planning",
+  "command": null,
+  "item": null,
+  "inside_fan_out": false,
+  "task_id": null,
+  "inputs": [],
+  "outputs": [],
+  "required_outputs": [
+    "parallel_tasks"
+  ],
+  "modules": [],
+  "skills": [],
+  "retry_cap": 2,
+  "tier": "strong",
+  "agent": "team-lead",
+  "agent_layer": "core",
+  "agent_path": ".agents/agents/team-lead.md",
+  "brief_path": "_code_agent/s1/runs/cut/brief.md",
+  "handoff_path": "_code_agent/s1/runs/cut/handoff.json",
+  "host": "copilot",
+  "isolation": "headless-session",
+  "dispatch": {
+    "host": "copilot",
+    "isolation": "headless-session",
+    "status": "unverified",
+    "prompt": "Read and follow the brief at _code_agent/s1/runs/cut/brief.md. Write the handoff exactly where it says. [reins:<mark>]",
+    "argv": [
+      "copilot",
+      "-p",
+      "Read and follow the brief at _code_agent/s1/runs/cut/brief.md. Write the handoff exactly where it says. [reins:<mark>]",
+      "-C",
+      "<ws>",
+      "--session-id",
+      "<chat>"
+    ],
+    "cwd": "<ws>"
+  }
+}
+
+== cut/brief.md
+# Step cut — role planning (run r1, session s1, attempt 1/2)
+You are running in isolation. You have no access to the orchestrator conversation.
+- Workspace: <id> (refused when run in another workspace)
+- Role definition: .agents/agents/team-lead.md
+- Command to run: none; do the work of your role as the role definition says
+- Inputs (read as needed): none
+- Required modules: none
+- Output contract: none declared; artifacts must exist on disk
+- Required keys in handoff outputs: parallel_tasks
+- Write the handoff to: _code_agent/s1/runs/cut/handoff.json (schema below; ≤ 8 KB; summary ≤ 800 chars)
+- Do not edit state.json, events.jsonl, run.json or card.json.
+- If this brief looks meant for another project or chat, stop and say so in the handoff instead of acting.
+
+- Memory: no in-scope entries (reins recall <query>).
+Handoff schema: {"result": "done" | "failed" | "blocked", "summary": "≤ 800 chars", "artifacts": ["repo-relative path"], "modules_loaded": ["module name"], "task_id": "the card task_id, when it has one", "outputs": {}, "memory": [optional: {"type", "body" (1-2 sentences), "scope", "scope_ref"}]}. Never write "accepted".
+
+== cut/run.json
+{
+  "key": "cut",
+  "session": "s1",
+  "engine_run_id": "r1",
+  "step_id": "cut",
+  "role": "planning",
+  "agent": "team-lead",
+  "agent_layer": "core",
+  "isolation": "headless-session",
+  "host": "copilot",
+  "state": "closed",
+  "attempt": 1,
+  "retry_cap": 2,
+  "stale_after_min": 30,
+  "tier": "strong",
+  "start_tier": "strong",
+  "refusals": 0,
+  "escalations": [],
+  "stopped_for_human": false,
+  "opened_at": "<time>",
+  "dispatched_at": "<time>",
+  "closed_at": "<time>",
+  "result": "done",
+  "artifacts": [],
+  "modules_loaded": [],
+  "degraded": false,
+  "degraded_tools": [],
+  "overrides": [],
+  "metrics": {
+    "brief_est_tokens": 293,
+    "code_intel": {
+      "query": "unknown"
+    },
+    "modules": [],
+    "handoff_est_tokens": 39,
+    "artifact_lines": {},
+    "budget_status": "ok"
+  },
+  "dispatch_baseline": [
+    "head",
+    "status",
+    "dirty",
+    "loose",
+    "shallow",
+    "repos"
+  ],
+  "files_check": "skipped",
+  "files_check_reason": "no declared_files on the card"
+}
+== fan__impl__1/card.json
+{
+  "kind": "agent",
+  "key": "fan__impl__1",
+  "step_id": "fan:impl:1",
+  "run_id": "r1",
+  "session": "s1",
+  "workflow_id": "wf",
+  "workspace_id": "<id>",
+  "role": "implement",
+  "command": null,
+  "item": {
+    "id": "T001",
+    "title": "Add the order total",
+    "files": [
+      "src/a.txt",
+      "docs/"
+    ]
+  },
+  "inside_fan_out": true,
+  "task_id": "T001",
+  "task": "T001: Add the order total",
+  "item_index": 1,
+  "work_kind_note": "work_kind unknown: the task is treated as not `fix` (name it in the plan item as work_kind: fix | feature | refactor | docs)",
+  "inputs": [],
+  "outputs": [],
+  "declared_files": [
+    "src/a.txt",
+    "docs/"
+  ],
+  "modules": [],
+  "skills": [
+    ".agents/agents/developer/skills/code-search/SKILL.md",
+    ".agents/agents/developer/skills/dotnet-format/SKILL.md",
+    ".agents/agents/developer/skills/swift-package/SKILL.md"
+  ],
+  "module_index": ".agents/agents/developer/modules/INDEX.md",
+  "retry_cap": 2,
+  "tier": "simple",
+  "agent": "developer",
+  "agent_layer": "core",
+  "agent_path": ".agents/agents/developer.md",
+  "brief_path": "_code_agent/s1/runs/fan__impl__1/brief.md",
+  "handoff_path": "_code_agent/s1/runs/fan__impl__1/handoff.json",
+  "host": "copilot",
+  "isolation": "headless-session",
+  "dispatch": {
+    "host": "copilot",
+    "isolation": "headless-session",
+    "status": "unverified",
+    "prompt": "Read and follow the brief at _code_agent/s1/runs/fan__impl__1/brief.md. Write the handoff exactly where it says. [reins:<mark>]",
+    "argv": [
+      "copilot",
+      "-p",
+      "Read and follow the brief at _code_agent/s1/runs/fan__impl__1/brief.md. Write the handoff exactly where it says. [reins:<mark>]",
+      "-C",
+      "<ws>",
+      "--session-id",
+      "<chat>"
+    ],
+    "cwd": "<ws>"
+  },
+  "map_slice": "_code_agent/s1/runs/fan__impl__1/map-slice.md"
+}
+
+== fan__impl__1/brief.md
+# Step fan:impl:1 — role implement (run r1, session s1, attempt 1/2)
+You are running in isolation. You have no access to the orchestrator conversation.
+- Workspace: <id> (refused when run in another workspace)
+- Role definition: .agents/agents/developer.md
+- Command to run: none; do the work of your role as the role definition says
+- Task: T001 (br show T001)
+- Item: {"id":"T001","title":"Add the order total","files":["src/a.txt","docs/"]}
+- Files you may change (changes outside are refused): src/a.txt, docs/
+- Work kind: work_kind unknown: the task is treated as not `fix` (name it in the plan item as work_kind: fix | feature | refactor | docs)
+- Inputs (read as needed): none
+- Required modules: none. Module index: .agents/agents/developer/modules/INDEX.md
+- Output contract: none declared; artifacts must exist on disk
+- Write the handoff to: _code_agent/s1/runs/fan__impl__1/handoff.json (schema below; ≤ 8 KB; summary ≤ 800 chars)
+- Do not edit state.json, events.jsonl, run.json or card.json.
+- If this brief looks meant for another project or chat, stop and say so in the handoff instead of acting.
+
+- Memory: no in-scope entries (reins recall <query>).
+- Map slice (approximate; fallback: word search, no callers; map commit none): _code_agent/s1/runs/fan__impl__1/map-slice.md; orientation for callers and dependents, not evidence; confirm with a live query before changing a public signature (FR-061).
+Handoff schema: {"result": "done" | "failed" | "blocked", "summary": "≤ 800 chars", "artifacts": ["repo-relative path"], "modules_loaded": ["module name"], "task_id": "the card task_id, when it has one", "outputs": {}, "memory": [optional: {"type", "body" (1-2 sentences), "scope", "scope_ref"}]}. Never write "accepted".
+
+== fan__impl__1/run.json
+{
+  "key": "fan__impl__1",
+  "session": "s1",
+  "engine_run_id": "r1",
+  "step_id": "fan:impl:1",
+  "task_id": "T001",
+  "role": "implement",
+  "agent": "developer",
+  "agent_layer": "core",
+  "isolation": "headless-session",
+  "host": "copilot",
+  "state": "dispatched",
+  "attempt": 1,
+  "retry_cap": 2,
+  "stale_after_min": 30,
+  "tier": "simple",
+  "start_tier": "simple",
+  "refusals": 0,
+  "escalations": [],
+  "stopped_for_human": false,
+  "opened_at": "<time>",
+  "dispatched_at": "<time>",
+  "artifacts": [],
+  "modules_loaded": [],
+  "degraded": false,
+  "degraded_tools": [],
+  "overrides": [],
+  "metrics": {
+    "brief_est_tokens": 650,
+    "map_slice": {
+      "provider": "fallback",
+      "stale": false,
+      "truncated": false,
+      "tokens": 209,
+      "map_commit": "none",
+      "head_commit": "<commit>",
+      "fallback_reason": "code_intel.map.provider is none"
+    },
+    "code_intel": {
+      "query": "unknown",
+      "map": "fallback"
+    },
+    "modules": []
+  },
+  "item_index": 1,
+  "dispatch_baseline": [
+    "head",
+    "status",
+    "dirty",
+    "loose",
+    "shallow",
+    "repos"
+  ]
+}
+== board
+{
+  "session": "s1",
+  "engine": {
+    "run_id": "r1",
+    "status": "paused",
+    "pending": 3
+  },
+  "runs": [
+    {
+      "key": "cut",
+      "task": "",
+      "role": "planning",
+      "agent": "team-lead",
+      "state": "closed",
+      "attempt": 1,
+      "age": "0m"
+    },
+    {
+      "key": "fan__impl__1",
+      "task": "T001",
+      "role": "implement",
+      "agent": "developer",
+      "state": "dispatched",
+      "attempt": 1,
+      "age": "0m"
+    },
+    {
+      "key": "plan",
+      "task": "",
+      "role": "design",
+      "agent": "architect",
+      "state": "dispatched",
+      "attempt": 1,
+      "age": "0m"
+    },
+    {
+      "key": "specify",
+      "task": "",
+      "role": "requirements",
+      "agent": "ba-analyst",
+      "state": "dispatched",
+      "attempt": 1,
+      "age": "0m"
+    }
+  ]
+}
+runs[4]{key,task,role,agent,state,attempt,age}:
+  cut,,planning,team-lead,closed,1,0m
+  fan__impl__1,T001,implement,developer,dispatched,1,0m
+  plan,,design,architect,dispatched,1,0m
+  specify,,requirements,ba-analyst,dispatched,1,0m
+engine: r1 paused pending=3
+
+== events
+role_resolved run_opened run_dispatched role_resolved run_opened run_dispatched map_slice_written role_resolved run_opened run_dispatched role_resolved run_opened run_dispatched run_closed
+== git calls: 6

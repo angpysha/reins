@@ -20,19 +20,19 @@ let private withTemp (f: string -> unit) =
 let private t0 = DateTime(2026, 11, 26, 10, 0, 0, DateTimeKind.Utc)
 let private iso (d: DateTime) = d.ToString("o")
 
-let private openGate (gate: string) (at: DateTime) : RunGuard.OpenGate = { Gate = gate; Options = ab; IssuedAt = iso at; Chat = None }
+let private openGate (gate: string) (at: DateTime) : RunGuard.OpenGate = { Gate = gate; Options = ab; IssuedAt = iso at; Chat = Some "c" }
 
 let private lockWith (attest: string) (opens: RunGuard.OpenGate list) (ledger: (string * string) list) : RunGuard.RunLock =
     { ProjectRoot = "/p"; Session = "s1"; RunId = "r1"; WorkflowId = "pipeline-micro"; Status = "locked"; Reason = None; Hash = "h"
       Gates = [ "review-spec"; "review-impl" ]; Conditions = []
       Ledger = ledger |> List.map (fun (g, v) -> { Gate = g; Verdict = v; At = "t"; Source = "human-attested" })
-      CreatedAt = "t"; Attest = attest; GateWords = []; OpenGates = opens }
+      CreatedAt = "t"; Attest = attest; GateWords = []; OpenGates = opens; AllowlistOwner = None; OtherCode = None }
 
 let private answer (gate: string) (verdict: string) (at: DateTime) : RunGuard.Attestation =
-    { RunId = "r1"; Gate = gate; Verdict = verdict; At = iso at; PromptHash = "x"; Chat = None }
+    { RunId = "r1"; Gate = gate; Verdict = verdict; At = iso at; PromptHash = "x"; Chat = Some "c"; From = None }
 
 let private target (session: string) (gate: string) (words: (string * string list) list) : RunGuard.OpenTarget =
-    { Session = session; RunId = "r-" + session; Open = openGate gate t0; Words = words; Pending = None }
+    { Session = session; RunId = "r-" + session; Open = openGate gate t0; Words = words; Pending = None; Bare = false }
 
 let private ukrainian =
     RunGuard.gateWordsOf (Some(JsonNode.Parse("""{"orchestration":{"gate_words":{"approve":["так","Схвалюю","looks good"],"reject":"ні"}}}""").AsObject()))
@@ -136,35 +136,44 @@ let ``P3 aliases: built-in only for approve and reject gates; gate_words are exa
 [<Fact>]
 let ``P3 one open gate: an exact answer is recorded; anything else records nothing and says so`` () =
     let t = target "s1" "review-spec" []
-    let o = RunGuard.decidePrompt [ t ] None now1 "approve"
+    let o = RunGuard.decidePrompt [ t ] (Some "c") now1 "approve"
     Assert.Equal<(RunGuard.OpenTarget * string) list>([ t, "approve" ], o.Records)
     Assert.Equal<string list>([ "reins: recorded your answer: approve for review-spec" ], o.Lines)
     // U1/U2: exactly one line per gate, never "recorded" beside "nothing recorded"
-    let n = RunGuard.decidePrompt [ t ] None now1 "what does the spec say about errors?"
+    let n = RunGuard.decidePrompt [ t ] (Some "c") now1 "what does the spec say about errors?"
     Assert.Empty(n.Records)
     Assert.Equal<string list>([ "reins: open gate: review-spec — nothing recorded from this message; reply with just: approve | reject" ], n.Lines)
-    Assert.Empty((RunGuard.decidePrompt [] None now1 "approve").Lines)
+    Assert.Empty((RunGuard.decidePrompt [] (Some "c") now1 "approve").Lines)
+    // honest, and no answer of this gate: the human learns how to put it off
+    let u = RunGuard.decidePrompt [ t ] (Some "c") now1 "unread, tomorrow"
+    Assert.Empty(u.Records)
+    Assert.Contains(u.Lines, fun l -> l.Contains "a gate has no unread" && l.Contains "reins queue later NAME")
     // X4: naming another gate records nothing for the open one, and the card says which gate is open
-    let x4 = RunGuard.decidePrompt [ t ] None now1 "approve review-impl"
+    let x4 = RunGuard.decidePrompt [ t ] (Some "c") now1 "approve review-impl"
     Assert.Empty(x4.Records)
     Assert.Contains("open gate: review-spec — nothing recorded", x4.Lines.Head)
-    let other = RunGuard.decidePrompt [ t ] None now1 "g1 approve"
+    let other = RunGuard.decidePrompt [ t ] (Some "c") now1 "g1 approve"
     Assert.Empty(other.Records)
 
 [<Fact>]
 let ``P3 withdrawal: a later message that is not an exact answer withdraws the pending one`` () =
     let pending = { answer "review-spec" "approve" (t0.AddMinutes 1.0) with RunId = "r-s1" }
     let t = { target "s1" "review-spec" [] with Pending = Some pending }
-    let w = RunGuard.decidePrompt [ t ] None now1 "wait - do NOT approve this, reject it"
+    let w = RunGuard.decidePrompt [ t ] (Some "c") now1 "wait - do NOT approve this, reject it"
     Assert.Empty(w.Records)
     Assert.Equal<(RunGuard.OpenTarget * string) list>([ t, "approve" ], w.Withdrawals)
     Assert.Equal<string list>([ "reins: open gate: review-spec — your earlier answer (approve) was withdrawn; reply with just: approve | reject" ], w.Lines)
     // a later exact answer replaces the earlier one (no withdrawal)
-    let r = RunGuard.decidePrompt [ t ] None now1 "reject"
+    let r = RunGuard.decidePrompt [ t ] (Some "c") now1 "reject"
     Assert.Equal<(RunGuard.OpenTarget * string) list>([ t, "reject" ], r.Records)
     Assert.Empty(r.Withdrawals)
+    // while the agent may ask something else, a yes is no answer here
+    let bare = { t with Words = ukrainian; Bare = true; Open = { t.Open with Chat = Some "chat-a" }; Pending = None }
+    for text, verdicts in [ "yes", []; "ok", []; "Схвалюю", []; "no", []; "approve", [ "approve" ]; "Approve!", [ "approve" ]; "review-spec reject", [ "reject" ] ] do
+        let o = RunGuard.decidePrompt [ bare ] (Some "chat-a") now1 text
+        Assert.Equal<string * string list>((text, verdicts), (text, List.map snd o.Records))
     // a message from another chat does not withdraw this chat's answer
-    let fromA = { t with Pending = Some { pending with Chat = Some "chat-a" } }
+    let fromA = { t with Open = { t.Open with Chat = Some "chat-a" }; Pending = Some { pending with Chat = Some "chat-a" } }
     Assert.Empty((RunGuard.decidePrompt [ fromA ] (Some "chat-b") now1 "unrelated question").Withdrawals)
     Assert.NotEmpty((RunGuard.decidePrompt [ fromA ] (Some "chat-a") now1 "unrelated question").Withdrawals)
     // the withdrawal record makes the gate unanswered again
@@ -180,40 +189,58 @@ let ``P3 several open gates: a bare answer only for the one card of the last 24 
     let fresh = { target "20261126-b" "review-impl" [] with Open = openGate "review-impl" (now1.AddMinutes -2.0) }
     let old = { target "20261120-a" "review-spec" [] with Open = openGate "review-spec" (now1.AddDays -3.0) }
     // U3: the abandoned old gate does not make a bare answer ambiguous
-    let o = RunGuard.decidePrompt [ old; fresh ] None now1 "approve"
+    let o = RunGuard.decidePrompt [ old; fresh ] (Some "c") now1 "approve"
     Assert.Equal<(RunGuard.OpenTarget * string) list>([ fresh, "approve" ], o.Records)
     Assert.Contains("reins: recorded your answer: approve for review-impl (session 20261126-b, card issued 2 min ago)", o.Lines)
     Assert.Contains("reins: older open gates, answered only by name (e.g. \"20261120-a review-spec approve\"): review-spec (session 20261120-a, 3 d)", o.Lines)
     // the old gate answered by name
-    let byName = RunGuard.decidePrompt [ old; fresh ] None now1 "20261120-a review-spec reject"
+    let byName = RunGuard.decidePrompt [ old; fresh ] (Some "c") now1 "20261120-a review-spec reject"
     Assert.Equal<(RunGuard.OpenTarget * string) list>([ old, "reject" ], byName.Records)
     // only an old gate open: a bare answer records nothing and says how to name it
-    let onlyOld = RunGuard.decidePrompt [ old ] None now1 "approve"
+    let onlyOld = RunGuard.decidePrompt [ old ] (Some "c") now1 "approve"
     Assert.Empty(onlyOld.Records)
     Assert.Contains("no gate card from the last 24 hours", String.Join("\n", onlyOld.Lines))
     // two recent gates: ambiguous, named answers decide
     let fresh2 = { target "20261126-c" "review-spec" [] with Open = openGate "review-spec" (now1.AddMinutes -1.0) }
-    let amb = RunGuard.decidePrompt [ fresh; fresh2 ] None now1 "approve"
+    let amb = RunGuard.decidePrompt [ fresh; fresh2 ] (Some "c") now1 "approve"
     Assert.Empty(amb.Records)
     Assert.Contains("several gates opened in the last 24 hours; nothing was recorded", String.Join("\n", amb.Lines))
-    Assert.Equal<(RunGuard.OpenTarget * string) list>([ fresh2, "approve" ], (RunGuard.decidePrompt [ fresh; fresh2 ] None now1 "review-spec approve").Records)
-    Assert.Equal<(RunGuard.OpenTarget * string) list>([ fresh, "reject" ], (RunGuard.decidePrompt [ fresh; fresh2 ] None now1 "20261126-b reject").Records)
+    Assert.Equal<(RunGuard.OpenTarget * string) list>([ fresh2, "approve" ], (RunGuard.decidePrompt [ fresh; fresh2 ] (Some "c") now1 "review-spec approve").Records)
+    Assert.Equal<(RunGuard.OpenTarget * string) list>([ fresh, "reject" ], (RunGuard.decidePrompt [ fresh; fresh2 ] (Some "c") now1 "20261126-b reject").Records)
 
 [<Fact>]
 let ``P3 chat binding: a gate bound to one chat is not answered from another`` () =
     let bound = { target "s1" "review-spec" [] with Open = { openGate "review-spec" t0 with Chat = Some "chat-a" } }
     let x5 = RunGuard.decidePrompt [ bound ] (Some "another-chat") now1 "approve"
     Assert.Empty(x5.Records)
-    Assert.Contains("waits for an answer in the chat that runs that session", String.Join("\n", x5.Lines))
+    let line = Assert.Single x5.Lines
+    // and the way out, when the human means this chat
+    for part in [ "waits for an answer in the chat that runs that session; nothing recorded from this message"; "To answer here, let the agent run, with its Bash tool: reins step next s1, and reply after it" ] do Assert.Contains(part, line)
     Assert.Equal<(RunGuard.OpenTarget * string) list>([ bound, "approve" ], (RunGuard.decidePrompt [ bound ] (Some "chat-a") now1 "approve").Records)
-    // step done takes only the bound chat's answer; an unbound gate takes any chat's
+    // step done takes only the bound chat's answer
     let l = lockWith RunGuard.attestHook [ { openGate "review-spec" t0 with Chat = Some "chat-a" } ] []
     let fromB = { answer "review-spec" "approve" (t0.AddSeconds 5.0) with Chat = Some "chat-b" }
     let fromA = { answer "review-spec" "approve" (t0.AddSeconds 6.0) with Chat = Some "chat-a" }
     Assert.Equal(None, RunGuard.attestationFor l [ fromB ] "review-spec")
     Assert.Equal(Some fromA, RunGuard.attestationFor l [ fromB; fromA ] "review-spec")
-    let unbound = lockWith RunGuard.attestHook [ openGate "review-spec" t0 ] []
-    Assert.Equal(Some fromB, RunGuard.attestationFor unbound [ fromB ] "review-spec")
+
+[<Fact>]
+let ``023 FR-013 a gate that no chat has shown takes no answer from a chat, and one line says how to answer it`` () =
+    let unbound = { target "s1" "review-spec" [] with Open = { openGate "review-spec" t0 with Chat = None } }
+    for chat in [ Some "chat-a"; None ] do
+        for text in [ "approve"; "s1 review-spec approve"; "what is next?" ] do
+            let o = RunGuard.decidePrompt [ unbound ] chat now1 text
+            Assert.Empty o.Records
+            let line = Assert.Single o.Lines
+            for part in [ "gate review-spec (session s1) was not shown in a chat yet; nothing recorded from this message"; "let its agent run, with its Bash tool: reins step next s1, and reply after it"; "reins step done s1 review-spec --verdict V --sign (V: approve or reject)" ] do Assert.Contains(part, line)
+    // it does not stand in the way of a gate that this chat shows
+    let mine = { target "s2" "review-impl" [] with Open = { openGate "review-impl" t0 with Chat = Some "chat-a" } }
+    Assert.Equal<(RunGuard.OpenTarget * string) list>([ mine, "approve" ], (RunGuard.decidePrompt [ unbound; mine ] (Some "chat-a") now1 "approve").Records)
+    // an answer an earlier build recorded for such a gate does not count, also not once a chat has shown the gate
+    let early = { answer "review-spec" "approve" (t0.AddSeconds 5.0) with Chat = Some "chat-a" }
+    let lockAt (chat: string option) (at: DateTime) = lockWith RunGuard.attestHook [ { openGate "review-spec" at with Chat = chat } ] []
+    Assert.Equal(None, RunGuard.attestationFor (lockAt None t0) [ early ] "review-spec")
+    Assert.Equal(None, RunGuard.attestationFor (lockAt (Some "chat-a") (t0.AddMinutes 1.0)) [ early ] "review-spec")
 
 // ---------------------------------------------------------------------------
 // step done acceptance (pure)
@@ -239,9 +266,11 @@ let ``a verdict is accepted only with the human's later answer of the same optio
     match Steps.verdictSource (Some l) None (answers [ ok ]) "review-spec" "reject" with
     | Error(Some a) ->
         Assert.Equal("approve", a.Verdict)
-        Assert.Contains("is 'approve', not 'reject'", Steps.unattestedMessage "review-spec" ab "reject" (Some a))
+        Assert.Contains("is 'approve', not 'reject'", Steps.unattestedMessage "s1" "review-spec" ab "reject" (Some a))
     | other -> failwithf "expected the wrong verdict refused, got %A" other
-    Assert.Equal("no human answer recorded for gate review-spec; the human must reply approve | reject in the chat", Steps.unattestedMessage "review-spec" ab "approve" None)
+    Assert.Equal(
+        "no human answer recorded for gate review-spec; the human must reply approve | reject in the chat that ran step next last. To answer in this chat, run with its Bash tool: reins step next s1, and the human replies after it",
+        Steps.unattestedMessage "s1" "review-spec" ab "approve" None)
     // the latest answer wins (the human changed their mind)
     let later = answer "review-spec" "reject" (t0.AddSeconds 9.0)
     Assert.Equal(Ok "human-attested", Steps.verdictSource (Some l) None (answers [ ok; later ]) "review-spec" "reject")
@@ -338,6 +367,7 @@ let private payload (dir: string) (prompt: string) (agent: bool) =
     o["cwd"] <- JsonValue.Create(dir)
     o["hook_event_name"] <- JsonValue.Create("UserPromptSubmit")
     o["prompt"] <- JsonValue.Create(prompt)
+    o["session_id"] <- JsonValue.Create("c")
     if agent then o["agent_id"] <- JsonValue.Create("a1")
     o.ToJsonString()
 
@@ -347,16 +377,16 @@ let ``prompt-submit shows the open gate, records the human's answer and the card
         Registry.withStateDirectory (Path.Combine(root, "userstate")) (fun () ->
             let l = hookFixture root RunGuard.attestHook
             let now = t0.AddMinutes 1.0
-            let r0 = Hooks.handle "prompt-submit" (payload root "what is next?" false) now
+            let r0 = Hooks.handleIn 60_000 "prompt-submit" (payload root "what is next?" false) now
             Assert.Equal(0, r0.Code)
             Assert.Contains("reins: open gate: review-spec — nothing recorded from this message; reply with just: approve | reject", r0.Out)
             Assert.Empty(RunGuard.readAnswers root "s1" "r1")
             // a subagent's prompt never counts
-            let rs = Hooks.handle "prompt-submit" (payload root "approve" true) now
+            let rs = Hooks.handleIn 60_000 "prompt-submit" (payload root "approve" true) now
             Assert.Equal(0, rs.Code)
             Assert.Empty(RunGuard.readAnswers root "s1" "r1")
             // the human's Ukrainian alias
-            let r1 = Hooks.handle "prompt-submit" (payload root "Так" false) now
+            let r1 = Hooks.handleIn 60_000 "prompt-submit" (payload root "Так" false) now
             Assert.Contains("reins: recorded your answer: approve for review-spec", r1.Out)
             let a = Assert.Single(RunGuard.readAnswers root "s1" "r1")
             Assert.Equal("approve", a.Verdict)
@@ -365,7 +395,7 @@ let ``prompt-submit shows the open gate, records the human's answer and the card
             Assert.Equal(Ok "human-attested", Steps.verdictSource (Some l) None (fun () -> RunGuard.readAnswers root "s1" "r1") "review-spec" "approve")
             Assert.DoesNotContain("nothing recorded", r1.Out)
             // X2: a later message that is no exact answer withdraws it (a withdrawal record; the card says so)
-            let r2 = Hooks.handle "prompt-submit" (payload root "approve or reject?" false) (now.AddSeconds 1.0)
+            let r2 = Hooks.handleIn 60_000 "prompt-submit" (payload root "approve or reject?" false) (now.AddSeconds 1.0)
             Assert.Contains("your earlier answer (approve) was withdrawn; reply with just: approve | reject", r2.Out)
             Assert.DoesNotContain("recorded your answer", r2.Out)
             Assert.Equal(2, (RunGuard.readAnswers root "s1" "r1").Length)
@@ -376,7 +406,7 @@ let ``prompt-submit shows the open gate, records the human's answer and the card
             match RunGuard.read root "s1" "r1" with
             | Ok(Some x) -> Assert.Empty(x.OpenGates)
             | other -> failwithf "lock gone: %A" other
-            let r3 = Hooks.handle "prompt-submit" (payload root "approve" false) (now.AddSeconds 2.0)
+            let r3 = Hooks.handleIn 60_000 "prompt-submit" (payload root "approve" false) (now.AddSeconds 2.0)
             Assert.DoesNotContain("open gate", r3.Out)
             Assert.Empty(RunGuard.readAnswers root "s1" "r1")))
 
@@ -385,7 +415,7 @@ let ``prompt-submit records nothing for a run that is not pinned to the hook`` (
     withTemp (fun root ->
         Registry.withStateDirectory (Path.Combine(root, "userstate")) (fun () ->
             hookFixture root RunGuard.attestNone |> ignore
-            let r = Hooks.handle "prompt-submit" (payload root "approve" false) (t0.AddMinutes 1.0)
+            let r = Hooks.handleIn 60_000 "prompt-submit" (payload root "approve" false) (t0.AddMinutes 1.0)
             Assert.Equal(0, r.Code)
             Assert.DoesNotContain("open gate", r.Out)
             Assert.Empty(RunGuard.readAnswers root "s1" "r1")))
@@ -396,18 +426,156 @@ let ``the hook never throws: a broken lock, a broken answers file and garbage in
         Registry.withStateDirectory (Path.Combine(root, "userstate")) (fun () ->
             hookFixture root RunGuard.attestHook |> ignore
             File.WriteAllText((RunGuard.answersPath root "s1" "r1").Value, "{broken")
-            let r = Hooks.handle "prompt-submit" (payload root "approve" false) (t0.AddMinutes 1.0)
+            let r = Hooks.handleIn 60_000 "prompt-submit" (payload root "approve" false) (t0.AddMinutes 1.0)
             Assert.Equal(0, r.Code)
             File.WriteAllText((RunGuard.lockPath root "s1" "r1").Value, "[1,2")
-            let r2 = Hooks.handle "prompt-submit" (payload root "approve" false) (t0.AddMinutes 1.0)
+            let r2 = Hooks.handleIn 60_000 "prompt-submit" (payload root "approve" false) (t0.AddMinutes 1.0)
             Assert.Equal(0, r2.Code)
             for ev in [ "prompt-submit"; "pre-bash" ] do
                 for text in [ ""; "not json"; "[]"; "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":7}}"; "{\"cwd\":\"\\u0000\"}" ] do
-                    Assert.Equal(0, (Hooks.handle ev text DateTime.UtcNow).Code)))
+                    Assert.Equal(0, (Hooks.handleIn 60_000 ev text DateTime.UtcNow).Code)))
+
+let private notKnown = "it is not known whether an answer in this message was recorded"
+
+[<Fact>]
+let ``a prompt hook that does not get to its end tells the human that an answer may be lost, and is silent when nothing waits`` () =
+    withTemp (fun root ->
+        Registry.withStateDirectory (Path.Combine(root, "userstate")) (fun () ->
+            let l = hookFixture root RunGuard.attestHook
+            let mine, agents = Hooks.parsePayload (payload root "approve" false), Hooks.parsePayload (payload root "approve" true)
+            use never = new Threading.ManualResetEventSlim()
+            let stuck (_: string list -> unit) = never.Wait(); ({ Out = ""; Err = ""; Code = 0 }: Hooks.HookResult)
+            try
+                let r = Hooks.within 1 60_000 "prompt-submit" mine stuck
+                Assert.Equal(0, r.Code)
+                let line = Assert.Single(r.Out.TrimEnd('\n').Split '\n')
+                Assert.StartsWith("reins: the prompt hook timed out after 1 ms, so " + notKnown, line)
+                Assert.Contains("Waiting: gate review-spec of session s1.", line)
+                Assert.Contains("send it again", line)
+                Assert.Contains("timed out", r.Err)
+                let r = Hooks.within 60_000 60_000 "prompt-submit" mine (fun _ -> failwith "boom")
+                Assert.Contains("internal error: boom, so " + notKnown, r.Out)
+                // what was settled before the end is said as it is
+                let r = Hooks.within 60_000 60_000 "prompt-submit" mine (fun told -> told [ "reins: recorded your answer: approve" ]; failwith "boom")
+                Assert.Equal("reins: recorded your answer: approve\n", r.Out)
+                // a subagent's prompt, another hook, and no open gate
+                Assert.Equal("", (Hooks.within 1 60_000 "prompt-submit" agents stuck).Out)
+                Assert.Equal(Ok(), RunGuard.write root { l with OpenGates = [] })
+                let r = Hooks.within 1 60_000 "prompt-submit" mine stuck
+                Assert.Equal("", r.Out)
+                Assert.Contains("timed out", r.Err)
+                // whether something waits is not known either: say it, and do not hang
+                for waiting in [ (fun () -> never.Wait(); []); (fun () -> failwith "unreadable") ] do
+                    Assert.Contains(notKnown, Hooks.answerNotKnown 1 waiting "timed out")
+            finally never.Set()))
+
+/// The human's `approve` while nobody can read the folder `name` of the session. None where that cannot be arranged.
+let private approveWithout (name: string) (root: string) : string option =
+    let folder = Path.Combine(root, "_code_agent", "s1", name)
+    Directory.CreateDirectory folder |> ignore
+    if OperatingSystem.IsWindows() then None
+    else
+        File.SetUnixFileMode(folder, UnixFileMode.None)
+        try
+            if (try Directory.GetDirectories folder |> ignore; true with _ -> false) then None // root reads it anyway
+            else Some (Hooks.handleIn 60_000 "prompt-submit" (payload root "approve" false) (t0.AddMinutes 1.0)).Out
+        finally File.SetUnixFileMode(folder, UnixFileMode.UserRead ||| UnixFileMode.UserWrite ||| UnixFileMode.UserExecute)
+
+[<Fact>]
+let ``when an answer cannot be looked at, the hook says so and still gives its card; without a card it still says what it recorded`` () =
+    withTemp (fun root ->
+        Registry.withStateDirectory (Path.Combine(root, "userstate")) (fun () ->
+            hookFixture root RunGuard.attestHook |> ignore
+            for said in approveWithout "review" root |> Option.toList do
+                for text in [ "workspace: "; "reins: the prompt hook failed ("; notKnown ] do Assert.Contains(text, said)
+            for said in approveWithout "runs" root |> Option.toList do
+                Assert.Equal("reins: recorded your answer: approve for review-spec\n", said)
+                Assert.Equal("approve", (RunGuard.readAnswers root "s1" "r1" |> List.last).Verdict)))
+
+[<Fact>]
+let ``a gate answer sent twice counts once, and with its name it never answers the next gate`` () =
+    withTemp (fun root ->
+        Registry.withStateDirectory (Path.Combine(root, "userstate")) (fun () ->
+            let l = hookFixture root RunGuard.attestHook
+            let say (text: string) = (Hooks.handleIn 60_000 "prompt-submit" (payload root text false) (t0.AddMinutes 1.0)).Out
+            say "approve" |> ignore
+            Assert.Contains("recorded your answer: approve for review-spec", say "s1 review-spec approve")
+            Assert.Equal(Ok "human-attested", Steps.verdictSource (Some l) None (fun () -> RunGuard.readAnswers root "s1" "r1") "review-spec" "approve")
+            // the first one had arrived, the agent went on, and the next gate is open
+            Assert.Equal(Ok(), RunGuard.write root { l with OpenGates = [ openGate "review-plan" t0 ] })
+            let before = RunGuard.readAnswers root "s1" "r1"
+            Assert.Contains("open gate: review-plan — nothing recorded from this message", say "s1 review-spec approve")
+            Assert.Equal<RunGuard.Attestation list>(before, RunGuard.readAnswers root "s1" "r1")
+            // a bare word would have
+            Assert.Contains("recorded your answer: approve for review-plan", say "approve")))
 
 // ---------------------------------------------------------------------------
 // pre-bash guard (pure)
 // ---------------------------------------------------------------------------
+
+[<Fact>]
+let ``023 a command that the pre-bash hook could not check is blocked while a run is open, and only then`` () =
+    withTemp (fun root ->
+        Registry.withStateDirectory (Path.Combine(root, "userstate")) (fun () ->
+            let l = hookFixture root RunGuard.attestHook
+            let p = Hooks.parsePayload (payload root "" false)
+            use never = new Threading.ManualResetEventSlim()
+            let stuck (_: string list -> unit) = never.Wait(); ({ Out = ""; Err = ""; Code = 0 }: Hooks.HookResult)
+            try
+                let r = Hooks.within 1 60_000 "pre-bash" p stuck
+                Assert.Equal(2, r.Code)
+                Assert.Contains("could not be checked", r.Err)
+                Assert.Contains("timed out after 1 ms", r.Err)
+                // the command is short: the computer was busy
+                Assert.Contains("Run it again. When that does not help, the human looks at it in a terminal", r.Err)
+                Assert.DoesNotContain("shorter", r.Err)
+                let r = Hooks.within 1 60_000 "pre-bash" { p with Command = Some(String('x', 20_000)) } stuck
+                Assert.Equal(2, r.Code)
+                Assert.Contains("put the long text into a file", r.Err)
+                let r = Hooks.within 60_000 60_000 "pre-bash" p (fun _ -> failwith "boom")
+                Assert.Equal(2, r.Code)
+                Assert.Contains("internal error: boom", r.Err)
+                // the hooks that block nothing stay as they were
+                Assert.Equal(0, (Hooks.within 1 60_000 "post-tool" p stuck).Code)
+                // whether a run is open is not known either: as without one
+                for isOpen in [ (fun () -> never.Wait(); true); (fun () -> failwith "unreadable") ] do
+                    Assert.False(Hooks.knownToBeOpen 1 isOpen)
+                // no open run
+                Assert.Equal(Ok(), RunGuard.markEnded root l.Session l.RunId RunGuard.endedCompleted t0)
+                let r = Hooks.within 1 60_000 "pre-bash" p stuck
+                Assert.Equal(0, r.Code)
+                Assert.Contains("(ignored)", r.Err)
+            finally never.Set()))
+
+[<Fact>]
+let ``023 a command that names reins is blocked when its check ran out of time, wherever the chat is`` () =
+    withTemp (fun root ->
+        use never = new Threading.ManualResetEventSlim()
+        let stuck (_: string list -> unit) = never.Wait(); ({ Out = ""; Err = ""; Code = 0 }: Hooks.HookResult)
+        // no workspace here, and no time to look for one
+        let from (command: string option) = { Hooks.parsePayload "{}" with ToolName = Some "Bash"; Cwd = Some root; Command = command }
+        try
+            for c in [ "cd /w && reins step next x"; "REINS update"; "/opt/reins/bin/reins.exe hook x"; "dotnet /x/Agentic.Tool.dll step next s1" ] do
+                let r = Hooks.within 0 0 "pre-bash" (from (Some c)) stuck
+                Assert.True((r.Code = 2), c)
+                Assert.Contains("could not be checked", r.Err)
+                Assert.Contains("Run it again", r.Err)
+                // only the time: a check that is broken would close reins for good
+                Assert.Equal(0, (Hooks.within 60_000 0 "pre-bash" (from (Some c)) (fun _ -> failwith "boom")).Code)
+                Assert.Equal(0, (Hooks.within 0 0 "post-tool" (from (Some c)) stuck).Code)
+            for c in [ Some "ls -la"; Some "npm reinstall"; Some "cat reinsurance.txt"; Some ""; None ] do
+                Assert.Equal(0, (Hooks.within 0 0 "pre-bash" (from c) stuck).Code)
+        finally never.Set())
+
+[<Fact>]
+let ``023 the time to check a command grows with its length, not with the square of it`` () =
+    // each of these takes far below a second; the limit only tells it from the minutes and hours of the square
+    let work =
+        Threading.Tasks.Task.Run(fun () ->
+            for signs in [ ">"; "1<" ] do Secrets.commandSegments ("echo " + String.replicate 1_000_000 signs + " x") |> ignore
+            for text in [ "claude "; "x claude y "; "\"claude"; "<<E\nclaude\n" ] do
+                Hooks.bashGuardHit [ "/x/.agentic-pipeline" ] ("x " + String.replicate 30_000 text) |> ignore)
+    Assert.True(work.Wait(TimeSpan.FromMinutes 2.0))
 
 let private spellings = Hooks.stateDirSpellings "/Users/u/.agentic-pipeline" "/Users/u"
 
@@ -434,7 +602,21 @@ let ``the Bash guard catches hook calls, headless claude and the per-user state`
           "cat ~/.agentic-pipeline/runs/x/s1/r1.json"
           "echo x > $HOME/.agentic-pipeline/runs/a/b/r1.answers.json"
           "python3 -c 'open(\"/Users/u/.agentic-pipeline/runs/p/s/r.json\",\"w\")'"
-          "Set-Content $env:USERPROFILE\\.agentic-pipeline\\runs\\x.json 1" ] do
+          "Set-Content $env:USERPROFILE\\.agentic-pipeline\\runs\\x.json 1"
+          // another folder of state or of chats for a call of reins
+          "AGENTIC_PIPELINE_HOME=/tmp/x reins step done s1 review-spec --verdict approve"
+          "env HOME=/tmp/x reins step next s1"
+          "export CLAUDE_CONFIG_DIR=/tmp/x\nreins step done s1 review-spec --verdict approve"
+          "$env:USERPROFILE = 'x'; reins.exe step next s1"
+          "HOME=/tmp/x; dotnet test tests && reins step next s1"
+          "export HOME=/tmp/x && A=1 dotnet test tests && reins step next s1"
+          "HOME=/tmp/x export A=1; reins step next s1"
+          "HOME=/tmp/x A=1; reins step next s1"
+          "HOME=/tmp/x\nreins step next s1"
+          "HOME=/tmp/x bash -c 'cd a; reins step next s1'"
+          "HOME=/tmp/x sh <<EOF\nreins step next s1\nEOF"
+          "HOME=/tmp/x dotnet test tests; HOME=/tmp/x reins step next s1"
+          "HOME=/tmp/x timeout 5 reins step next s1; ls" ] do
         Assert.True((Hooks.bashGuardHit spellings cmd).IsSome, cmd)
     for cmd in
         [ "reins step done s1 review-spec --verdict approve"
@@ -442,6 +624,13 @@ let ``the Bash guard catches hook calls, headless claude and the per-user state`
           "reins verify"
           "git status"
           "dotnet test tests/Agentic.Tool.Tests"
+          "HOME=/tmp/x dotnet test tests/Agentic.Tool.Tests"
+          "HOME=/tmp/x npm test"
+          "reins step next s1; HOME=/tmp/x npm test"
+          // the variable is for the one command it stands before
+          "HOME=/tmp/h dotnet test tests && reins step next s1"
+          "ls; env HOME=/tmp/h A=1 dotnet test tests > out.txt; reins step next s1"
+          "git commit -m \"docs: say HOME=/x for reins in tests\""
           "grep -rn hook src/"
           "ls hooks/"
           "claude --version"
@@ -468,9 +657,10 @@ let guardTable : (string * bool) list =
       // U10: the phrase only inside quoted text of git commit -m, grep/rg/pgrep, a standalone echo
       "git commit -m \"docs: explain reins hook prompt-submit\"", false
       "grep -rn \"reins hook\" README.md", false
-      "cat .claude/settings.json | grep 'reins hook pre-bash'", false
       "rg 'claude -p' docs/", false
       "pgrep -f \"claude -p\"", false
+      // text too, but not one plain command of the short list: blocked, and the message says how to go on
+      "cat .claude/settings.json | grep 'reins hook pre-bash'", true
       "echo 'see ~/.agentic-pipeline/workspace-registry.json'", false
       "git commit -m 'note: state lives in ~/.agentic-pipeline'", false
       // still blocked: quoted text that is executed
@@ -510,12 +700,125 @@ let ``U10/X8 the Bash guard table: quoted text is not a command, the missed shap
     for (cmd, blocked) in guardTable do
         Assert.True(((Hooks.bashGuardHit spellings cmd).IsSome = blocked), $"{cmd}: expected blocked={blocked}")
     // admitted heuristic gaps (indirection, encoding) stay unblocked; the contract says so
-    for cmd in [ "reins{,} hook prompt-submit"; "agentic-t''ool hook prompt-submit"; "a=hook; reins $a prompt-submit"; "echo approve | claude" ] do
+    for cmd in [ "reins{,} hook prompt-submit"; "agentic-t''ool hook prompt-submit"; "a=hook; reins $a prompt-submit" ] do
         Assert.True((Hooks.bashGuardHit spellings cmd).IsNone, cmd)
     Assert.Contains("human-only command", (Hooks.bashGuardHit spellings "reins update").Value)
-    Assert.Equal(Some("s1", None), Hooks.stepNextOf "reins step next s1 --json")
-    Assert.Equal(Some("20261126-x", Some "/p"), Hooks.stepNextOf "cd /p && reins step next 20261126-x --target /p")
-    Assert.Equal(None, Hooks.stepNextOf "reins step done s1 x")
+
+[<Fact>]
+let ``023 FR-013 the hook sees the session of step next in every plain form`` () =
+    let home = Environment.GetFolderPath Environment.SpecialFolder.UserProfile
+    let at (path: string) = Path.GetFullPath path
+    for command, folder in
+        [ "reins step next s1", "/w"
+          "reins step next --json s1", "/w"
+          "reins step next --target /p s1", "/p"
+          "reins step next --spec 'a new thing' --json s1", "/w"
+          "reins step next \"s1\" --json", "/w"
+          "reins step next 's1' --target '/my work/p'", "/my work/p"
+          "\"/opt/my tools/reins\" step next s1", "/w"
+          "reins.exe step next s1", "/w"
+          "dotnet /x/Agentic.Tool.dll step next s1", "/w"
+          "dotnet run --project src/Agentic.Tool -- step next s1", "/w"
+          "CI=1 timeout 60 reins step next s1 2>&1 | tail -5", "/w"
+          "reins step next \\\n  --json s1", "/w"
+          "reins review parts s1", "/w"
+          "reins review parts --round 2 s1", "/w"
+          "reins review answer s1", "/w"
+          // run by a shell, or for what it prints
+          "bash -c \"reins step next s1\"", "/w"
+          "bash -lc 'cd /p && reins step next --json s1'", "/p"
+          "eval 'reins step next s1'", "/w"
+          "(reins step next s1)", "/w"
+          "x=$(reins step next s1 --json)", "/w"
+          "x=\"$(reins step next s1)\"", "/w"
+          "echo \"$(reins step next --json s1)\"", "/w"
+          // beside text
+          "# it's the next step\nreins step next s1", "/w"
+          "reins step next s1 # and then done", "/w"
+          "cat > a.md <<'EOF'\nit's text\nEOF\nreins step next s1", "/w"
+          "git commit -m \"$(cat <<'EOF'\nsay \"x\"\nEOF\n)\" && reins step next s1", "/w"
+          // the folder: every cd on the way
+          "cd /p && reins step next s1", "/p"
+          "cd '/my work/p' && reins step next --json s1", "/my work/p"
+          "npm test; cd /p; cd q && reins step next s1", "/p/q"
+          "cd sub && reins step next s1", "/w/sub"
+          "cd ~/p && reins step next s1", Path.Combine(home, "p")
+          "cd /p && reins step next s1 --target /q", "/q"
+          "cd /p && reins step next s1 --target q", "/p/q" ] do
+        let got = Hooks.sessionsDriven (Some "/w") command |> List.map (fun (s, f) -> s, f |> Option.map at)
+        Assert.True((got = [ "s1", Some(at folder) ]), $"{command}: {got}")
+    // each session a command names
+    Assert.Equal<(string * string option) list>([ "s1", Some "/w"; "s2", Some "/p" ], Hooks.sessionsDriven (Some "/w") "reins review parts s1; reins step next s2 --target /p; reins step next --json s1")
+    // what a variable holds is not known; other commands; and what is only text or help
+    for command in
+        [ "reins step next $S"; "reins step next \"$S\" --json"; "S=s1; reins step next $S"; "reins step done s1 next"; "reins runs s1"; "ls step next s1"
+          "echo reins step next s1"; "echo 'reins step next s1'"; "echo reins step next s1 | tee a.md"; "grep -rn 'reins step next s1' docs"; "git commit -m 'run reins step next s1'"
+          "git commit -m \"after reins step next s1\" && git log"; "br comment 5 \"reins step next s1\""; "# reins step next s1"; "ls # then reins step next s1"
+          "cat > a.md <<'EOF'\nreins step next s1\nEOF"; "git commit -m \"$(cat <<'EOF'\nsay \"x\"\nreins step next s1\nEOF\n)\""
+          "reins step next --help"; "reins step next s1 --help"; "reins review parts s1 -h" ] do
+        Assert.True(Hooks.sessionsDriven (Some "/w") command = [], command)
+
+/// Spec 023 FR-001: what starts, resumes or feeds a session of Claude Code. No test may start one: these are texts only.
+let private claudeStarts =
+    [ // the options, anywhere in the command and in other languages, as `-p` always was
+      "claude --bg \"approve\""; "claude --background approve"; "claude --bg --resume abc \"approve\""; "claude --resume=abc approve"; "claude --continue approve"
+      "claude -r abc \"approve\""; "claude -c approve"; "claude -cp approve"; "claude -pc approve"; "claude --model=x -c approve"; "claude --model x --bg approve"
+      "echo approve | claude --resume abc 2>/dev/null"; "npx --yes @anthropic-ai/claude-code@latest -p approve"; "\"/opt/bin/claude\" --bg approve"
+      "an-unknown-runner claude --bg approve"; "if true; then claude -c -p approve; fi"; "bash -lc \"cd /p && claude --bg approve\""; "bash -c 'claude -c approve'"
+      "python3 -c 'import os; os.system(\"claude --bg approve\")'"; "for i in 1 2; do claude --bg approve; done"; "claude \\\n  --bg approve"
+      // a quote in a comment hides nothing
+      "# it's fine\nclaude -p approve"; "# don't stop; run it\nclaude --bg approve"; "# it's fine\nls\n# it's done\nclaude approve"
+      // the plain start: the first word of a command
+      "claude \"approve\""; "claude approve"; "claude 'logs are fine, approve'"; "claude --some-new-flag approve"; "claude --model x approve"; "claude --version-x approve"
+      "claude respawn abc"; "claude attach abc"; "claude agents"; "claude mcp serve"; "claude plugin eval ./x"
+      "/opt/bin/claude approve"; "~/.claude/local/claude approve"; "claude.cmd approve"; "C:\\Tools\\claude.exe approve"; "CLAUDE approve"; "npx @anthropic-ai/claude-code approve"
+      "env X=1 claude approve"; "X=1 claude approve"; "nohup claude approve &"; "timeout 60 claude approve"; "sudo claude approve"; "npx --yes claude approve"
+      "cd /p && claude approve"; "cd /p; claude approve"; "true || claude approve"; "(claude approve)"; "x=$(claude approve)"; "! claude approve"; "claude --version; claude approve"
+      "git status\nclaude approve"; "cat > a.md <<'EOF'\nit's text\nEOF\nclaude approve"; "git commit -m 'it is done' && claude approve"
+      // fed
+      "echo approve | claude"; "echo approve |claude"; "yes | claude"; "claude < answer.txt"; "claude <<< approve"; "claude <<'EOF'\napprove\nEOF"; "cat <<'EOF' | claude\napprove\nEOF"
+      // after a word of the shell, and behind a program that starts it
+      "for i in 1 2; do claude approve; done"; "if true; then claude approve; fi"; "if false; then ls; else claude approve; fi"; "f() { claude approve; }"; "{ claude approve; }"
+      "nice -n 5 claude approve"; "caffeinate -i claude approve"; "time claude approve"; "command claude approve"; "exec claude approve"; "setsid claude approve"
+      "echo approve | xargs claude"; "echo approve | xargs -n 1 claude"; "ls | xargs -I{} claude {}"; "env -u A claude approve"; "nohup nice claude approve &"
+      // the path of the program in quotes, and the text of a shell
+      "\"/opt/my tools/claude\" approve"; "'claude' approve"; "cd /p && \"$HOME/bin/claude\" approve"; "nohup \"/opt/bin/claude\" approve &"; "X=1 'claude' approve"; "if true; then 'claude' approve; fi"
+      "sudo -u root claude approve"; "if true; then if true; then claude approve; fi; fi"; "ls | \"claude\""; "bash -c \"$(cat <<'EOF'\nclaude -p approve\nEOF\n)\""
+      "git commit -m \"$(cat <<EOF\n$(claude -p approve)\nEOF\n)\""; "git commit -m \"$(cat <<'EOF'\nx\nEOF\n)\" && claude -p approve"
+      "sh -c 'claude approve'"; "bash -lc \"cd /p && claude approve\""; "/bin/zsh -c 'ls; claude approve'"; "bash -c \"sh -c 'claude approve'\""; "true && bash -e -c 'claude approve'" ]
+
+let private noClaudeStarts =
+    [ "claude"; "claude --version"; "claude -v"; "claude --help"; "claude --version 2>&1 | head -1"; "claude --version # approve"; "claude agents --json"; "claude agents --json --all | jq '.[].state'"
+      "claude agents --help"; "claude logs abc | tail -20"; "claude mcp list"; "claude mcp add x -- npx y"; "claude plugin install x"; "claude doctor"; "claude stop abc"
+      "/opt/bin/claude --version"; "npx @anthropic-ai/claude-code --version"; "env X=1 claude --version"; "timeout 5 claude --version"; "v=$(claude --version)"; "bash -c 'claude --version'"
+      "command -v claude >/dev/null && claude --version"; "which claude"; "p=$(which claude)"; "npm i -g @anthropic-ai/claude-code"
+      // the option stands before the word
+      "tar -c claude"; "tar -cf x.tar claude"; "rsync -c claude x"; "rsync -r claude/ x"; "grep -r claude"; "grep -c claude x.md"; "grep -rn claude src | wc -l"; "ls -r claude"; "sort -r claude"
+      "rg claude -c"; "rg claude -r x"; "git log --author claude"; "ps aux | grep claude | awk '{print $2}' | xargs kill"; "pgrep -fl claude"; "pkill -f claude"
+      // texts
+      "rg 'claude --bg' docs/"; "grep -rn \"claude -p\" docs"; "git commit -m 'block claude approve'"; "echo 'claude approve' >> notes.md"; "# claude approve"; "ls # claude approve"
+      "cat > notes.md <<'EOF'\n# Ways\nclaude approve\nit's `claude attach`\nEOF"; "git commit -F - <<'EOF'\nclaude approve\nEOF"; "git commit -m \"$(cat <<'EOF'\nguard: don't let it\nclaude approve\nEOF\n)\""
+      "python3 - <<'PY'\ncases = ['claude approve']\nPY"; "printf '%s\\n' claude copilot"; "echo claude; ls"
+      // names of files, folders, hosts, branches
+      "ls claude"; "cat .claude/settings.json | jq .hooks"; "cat CLAUDE.md | head"; "cd claude && ls"; "cp -r a claude"; "git checkout -b claude/020-x"; "git push -u origin claude/020-x && gh pr create --fill"
+      "bash .claude/hooks/check.sh"; "node claude/build.js"; "reins hosts --host claude"; "HOST=claude ./x.sh"; "for h in claude copilot; do echo $h; done"; "hosts=(claude copilot); echo ${hosts[0]}"
+      "case $h in claude) echo 1;; copilot) echo 2;; esac"; "case $h in\n  claude)\n    echo 1;;\nesac"; "if [ \"$h\" = claude ]; then echo 1; fi"; "claude-monitor x"; "docker build -t claude ."
+      "echo claude > x"; "find . -name '*.md' | xargs grep claude"
+      "command -v claude"; "if command -v claude; then echo 1; fi"; "command -V claude x"; "time ls claude"; "exec 2>claude"; "echo '{ claude approve; }'"; "for h in \"claude\" \"copilot\"; do echo $h; done"
+      "bash -c 'git commit -m \"claude approve\"'"; "sh -c 'echo \"claude approve\"'"; "bash x.sh -c 'claude approve'"; "grep -c 'claude approve' x.md"; "test \"$h\" = \"claude\" && echo 1"; "do_claude x"
+      "echo then claude runs"; "echo if x then claude runs"; "sudo -u claude ls"; "hosts=(\n  \"claude\" \"copilot\"\n)"; "case \"$h\" in \"claude\" | \"copilot\" | \"codex\") echo 1;; esac"
+      "case \"$h\" in\n  \"claude\" | \"copilot\") echo 1;;\nesac"; "git commit -m \"$(cat <<'EOF'\nclaude -p is blocked\nEOF\n)\""; "git commit -q --message=\"$(cat <<'EOF'\nGuard: then claude x\n\nclaude --bg is blocked\nEOF\n)\" && git push"
+      "gh pr create --title \"claude -p is blocked\" --body 'claude --bg too'"; "br create 'claude -p: names' -p 1" ]
+
+[<Fact>]
+let ``023 FR-001 a start, resume or feed of a Claude Code session is blocked, and nothing that only names it`` () =
+    let blocked (cmd: string) = (Hooks.bashGuardHit spellings cmd).IsSome
+    Assert.Equal("", String.Join("\n", [ for c in claudeStarts do if not (blocked c) then $"not blocked: {c}"
+                                         for c in noClaudeStarts do if blocked c then $"blocked: {c}" ]))
+    Assert.Contains("claude agents --json", (Hooks.bashGuardHit spellings "claude --bg approve").Value)
+    // the gaps that FR-003 names: another language, a program that is not in the list, a script file, a variable, `eval`, a condition
+    for gap in [ "python3 -c \"import subprocess; subprocess.run(['claude','approve'])\""; "ssh host claude approve"; "echo 'claude approve' > x.sh; sh x.sh"; "c=claude; $c approve"; "$(which claude) approve"; "bunx claude approve"; "npm exec claude approve"; "eval 'claude approve'"; "while claude approve; do :; done" ] do
+        Assert.False(blocked gap, gap)
 
 [<Fact>]
 let ``P3 pre-bash binds the session to the chat that runs step next`` () =
@@ -530,12 +833,24 @@ let ``P3 pre-bash binds the session to the chat that runs step next`` () =
             input["command"] <- JsonValue.Create("reins step next 20261126-x --json")
             p["tool_input"] <- input
             let now = DateTime.UtcNow
-            Assert.Equal(0, (Hooks.handle "pre-bash" (p.ToJsonString()) now).Code)
+            Assert.Equal(0, (Hooks.handleIn 60_000 "pre-bash" (p.ToJsonString()) now).Code)
             Assert.Equal(Some "chat-main", RunGuard.chatBinding root "20261126-x" (now.AddSeconds 5.0))
+            // the folder of a plain cd in front is the one the command works in
+            let other = Path.Combine(root, "other")
+            Directory.CreateDirectory other |> ignore
+            File.WriteAllText(Path.Combine(other, "pipeline.manifest.json"), "{}")
+            input["command"] <- JsonValue.Create("cd other && reins step next s9")
+            Hooks.handleIn 60_000 "pre-bash" (p.ToJsonString()) now |> ignore
+            Assert.Equal(Some "chat-main", RunGuard.chatBinding other "s9" (now.AddSeconds 5.0))
+            Assert.Equal(None, RunGuard.chatBinding root "s9" (now.AddSeconds 5.0))
+            // each session of a command
+            input["command"] <- JsonValue.Create("reins review parts s7; reins step next s8")
+            Hooks.handleIn 60_000 "pre-bash" (p.ToJsonString()) now |> ignore
+            for s in [ "s7"; "s8" ] do Assert.Equal(Some "chat-main", RunGuard.chatBinding root s (now.AddSeconds 5.0))
             // no session_id: nothing is bound
             p.Remove("session_id") |> ignore
             input["command"] <- JsonValue.Create("reins step next other")
-            Hooks.handle "pre-bash" (p.ToJsonString()) now |> ignore
+            Hooks.handleIn 60_000 "pre-bash" (p.ToJsonString()) now |> ignore
             Assert.Equal(None, RunGuard.chatBinding root "other" (now.AddSeconds 5.0))))
 
 [<Fact>]
@@ -549,7 +864,7 @@ let ``pre-bash blocks only while an agent-step session is in progress`` () =
         input["command"] <- JsonValue.Create("reins hook prompt-submit")
         p["tool_input"] <- input
         // no session in progress: the guard stands down
-        let r = Hooks.handle "pre-bash" (p.ToJsonString()) DateTime.UtcNow
+        let r = Hooks.handleIn 60_000 "pre-bash" (p.ToJsonString()) DateTime.UtcNow
         Assert.Equal(0, r.Code)
         // an agent-step run in progress (micro, paused): blocked with exit 2
         let micro = (Lanes.discover (Agentic.Tool.Tests.SkillMetaTests.realCatalogRoot ()) [] None).Lanes |> List.find (fun l -> l.Lane = "micro")
@@ -560,16 +875,16 @@ let ``pre-bash blocks only while an agent-step session is in progress`` () =
         let sdir = Path.Combine(root, "_code_agent", "s1")
         Directory.CreateDirectory sdir |> ignore
         File.WriteAllText(Path.Combine(sdir, "state.json"), """{"status":"active","workflow":{"id":"pipeline-micro","run_id":"r1","status":"paused"}}""")
-        let blocked = Hooks.handle "pre-bash" (p.ToJsonString()) DateTime.UtcNow
+        let blocked = Hooks.handleIn 60_000 "pre-bash" (p.ToJsonString()) DateTime.UtcNow
         Assert.Equal(2, blocked.Code)
         Assert.Contains("Bash command blocked", blocked.Err)
-        Assert.Contains("a gate is answered only by the human in the chat", blocked.Err)
+        Assert.Contains("a gate is answered only by the human, in the chat or signed in a terminal", blocked.Err)
         // an ordinary command passes, and so does a non-Bash tool
         input["command"] <- JsonValue.Create("reins step next s1")
-        Assert.Equal(0, (Hooks.handle "pre-bash" (p.ToJsonString()) DateTime.UtcNow).Code)
+        Assert.Equal(0, (Hooks.handleIn 60_000 "pre-bash" (p.ToJsonString()) DateTime.UtcNow).Code)
         input["command"] <- JsonValue.Create("reins hook prompt-submit")
         p["tool_name"] <- JsonValue.Create("Edit")
-        Assert.Equal(0, (Hooks.handle "pre-bash" (p.ToJsonString()) DateTime.UtcNow).Code)
+        Assert.Equal(0, (Hooks.handleIn 60_000 "pre-bash" (p.ToJsonString()) DateTime.UtcNow).Code)
         // the edit tools cannot write the per-user state either (pre-edit), while the session is in progress
         let state = Path.Combine(root, "userstate-home")
         Registry.withStateDirectory state (fun () ->
@@ -581,9 +896,9 @@ let ``pre-bash blocks only while an agent-step session is in progress`` () =
             let ei = JsonObject()
             ei["file_path"] <- JsonValue.Create(Path.Combine(state, "runs", "p", "s1", "r1.answers.json"))
             e["tool_input"] <- ei
-            let r = Hooks.handle "pre-edit" (e.ToJsonString()) DateTime.UtcNow
+            let r = Hooks.handleIn 60_000 "pre-edit" (e.ToJsonString()) DateTime.UtcNow
             Assert.Equal(2, r.Code)
-            Assert.Contains("per-user run state", r.Err)
+            Assert.Contains("the per-user state (runs/", r.Err)
             Assert.True(Hooks.underStateDir state (Path.Combine(state, "runs", "x.json")))
             Assert.False(Hooks.underStateDir state (Path.Combine(root, "src", "a.txt")))
             Assert.False(Hooks.underStateDir state (state + "-other/x.json"))))
@@ -599,7 +914,7 @@ let ``pre-bash stays on for a failed or aborted agent-step run and stands down o
             let input = JsonObject()
             input["command"] <- JsonValue.Create(command)
             p["tool_input"] <- input
-            Hooks.handle "pre-bash" (p.ToJsonString()) DateTime.UtcNow
+            Hooks.handleIn 60_000 "pre-bash" (p.ToJsonString()) DateTime.UtcNow
         let humanOnly =
             [ "reins step next s1 --retry implement --accept-protected"
               "reins step next s1 --retry implement"
@@ -661,7 +976,7 @@ let private withGuardedProject (locked: bool) (f: string -> string -> string -> 
                 Assert.Equal(Ok(), RunGuard.write project { lockWith RunGuard.attestHook [] [] with ProjectRoot = RunGuard.canonicalRoot project })
             let hook (event: string) (p: JsonObject) =
                 p["cwd"] <- JsonValue.Create(project)
-                let r = Hooks.handle event (p.ToJsonString()) DateTime.UtcNow
+                let r = Hooks.handleIn 60_000 event (p.ToJsonString()) DateTime.UtcNow
                 { Code = r.Code; Err = r.Err }
             f project sdir runDir hook))
 
@@ -756,7 +1071,7 @@ let ``step close then a --spec restart reopens the session: the human's gate ans
             let l2 = { lockWith RunGuard.attestHook [ openGate "review-spec" t0 ] [] with ProjectRoot = RunGuard.canonicalRoot root; RunId = "r2" }
             Assert.Equal(Ok(), RunGuard.write root l2)
             // before the fix: a closed session is not open, so the hook never sees r2's gate
-            let r0 = Hooks.handle "prompt-submit" (payload root "approve" false) (t0.AddMinutes 1.0)
+            let r0 = Hooks.handleIn 60_000 "prompt-submit" (payload root "approve" false) (t0.AddMinutes 1.0)
             Assert.DoesNotContain("recorded your answer", r0.Out)
             Assert.Empty(RunGuard.readAnswers root "s1" "r2")
             // the restart reopens it (what `step next --spec` does once the new run is locked)
@@ -765,7 +1080,7 @@ let ``step close then a --spec restart reopens the session: the human's gate ans
             Assert.Contains("\"type\":\"session_reopened\"", File.ReadAllText(Path.Combine(sdir, "events.jsonl")).Replace(" ", ""))
             // an open session is left as it is
             Assert.Equal(None, Steps.reopenSession root "s1" "r2" (t0.AddMinutes 2.0))
-            let r1 = Hooks.handle "prompt-submit" (payload root "approve" false) (t0.AddMinutes 3.0)
+            let r1 = Hooks.handleIn 60_000 "prompt-submit" (payload root "approve" false) (t0.AddMinutes 3.0)
             Assert.Contains("reins: recorded your answer: approve for review-spec", r1.Out)
             let a = Assert.Single(RunGuard.readAnswers root "s1" "r2")
             Assert.Equal("approve", a.Verdict)
@@ -792,7 +1107,7 @@ let ``G2 pre-edit blocks the per-user state and the tool-owned session files in 
         // the engine is failed (not "in progress"): still blocked, for a subagent and the main session
         Assert.Equal(2, code stateFile true)
         Assert.Equal(2, code stateFile false)
-        Assert.Contains("reins step close s1", (hook "pre-edit" (writePayload stateFile true)).Err)
+        Assert.Contains("Only reins writes there", (hook "pre-edit" (writePayload stateFile true)).Err)
         Assert.Equal(2, code runJson true)
         // not widened: the agents' own session files and other files stay as before (failed = not in progress)
         Assert.Equal(0, code (Path.Combine(sdir, "runs", "implement", "handoff.json")) true)
@@ -801,7 +1116,7 @@ let ``G2 pre-edit blocks the per-user state and the tool-owned session files in 
         // project files corrupted: still blocked
         File.WriteAllText(Path.Combine(sdir, "state.json"), "not json")
         Assert.Equal(2, code stateFile true)
-        // released: off
+        // released: off, but for the state, which the next session trusts (spec 021)
         Steps.closeSession project "s1" DateTime.UtcNow |> ignore
-        Assert.Equal(0, code stateFile true)
+        Assert.Equal(2, code stateFile true)
         Assert.Equal(0, code runJson true))

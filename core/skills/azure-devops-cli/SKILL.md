@@ -155,7 +155,7 @@ pwsh $ADO/create-pr.ps1 `
   -SourceBranch feature/REQ-0006-my-feature `
   -Title "feat(REQ-0006): My feature" `
   -DescriptionFile docs/sdlc/closeout/REQ-0006-summary.md `
-  -Push -Approved `
+  -Session 20260610-my-feature -Push -Approved `
   -OutputJson _code_agent/pr-result.json
 ```
 
@@ -266,7 +266,7 @@ Link work items to a PR with `create-pr.ps1 -WorkItems 12345,12346`.
 ```mermaid
 flowchart LR
   A[Phase 9 approved] --> B[ensure-azure-devops.ps1]
-  B --> C[git push branch]
+  B --> C[reins review push]
   C --> D[create-pr.ps1 -Approved]
   D --> E[pr-list recipe -SaveOnly]
   E --> F[Record PR URL in checkpoint + epic summary]
@@ -274,7 +274,7 @@ flowchart LR
 
 1. Human approves Phase 9 closeout.
 2. Run `ensure-azure-devops.ps1` — must PASS.
-3. `create-pr.ps1 -Push -Approved` — pushes branch and opens PR.
+3. `create-pr.ps1 -Session <session> -Push -Approved` — `reins review push` compares the commits with what the human approved and pushes them, then the PR is opened. It is refused when something else would go out, or when `-SourceBranch` is not a branch that goes out. Without `-Session` the session that is at work is taken.
 4. Record returned URL in session artifacts and epic summary.
 
 ## Outputs

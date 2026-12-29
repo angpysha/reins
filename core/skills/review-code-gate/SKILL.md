@@ -9,6 +9,9 @@ applies_to: [review]
 Review the diff against acceptance criteria, the code plan / file map, the active code-style
 rule, minimal-diff, and a 1-line security pre-screen (auth/token/storage? → flag security).
 
+In a workspace that lists several repositories (`workspace.repos` in the manifest), look at the diff in the folder of
+the task's repo (`git -C <repo folder> status`, `git -C <repo folder> diff HEAD`), not in the workspace folder: there it is empty.
+
 **Outcome:** `approved` (coordinator → Tester or next task) or `changes requested` (loop to 7.4).
 Cap: 3 rounds → coordinator escalates to human.
 

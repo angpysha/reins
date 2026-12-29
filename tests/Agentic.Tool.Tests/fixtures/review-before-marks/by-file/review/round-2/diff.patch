@@ -1,0 +1,21 @@
+diff --git a/db/down.sql b/db/down.sql
+new file mode 100644
+index 0000000..1ba41c1
+--- /dev/null
++++ b/db/down.sql
+@@ -0,0 +1 @@
++DROP TABLE orders;
+diff --git a/src/a.txt b/src/a.txt
+index 5626abf..2bdf67a 100644
+--- a/src/a.txt
++++ b/src/a.txt
+@@ -1 +1 @@
+-one
++three
+diff --git a/src/auth/login.cs b/src/auth/login.cs
+new file mode 100644
+index 0000000..c733d10
+--- /dev/null
++++ b/src/auth/login.cs
+@@ -0,0 +1 @@
++class Login { }

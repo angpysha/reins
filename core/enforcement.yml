@@ -6,7 +6,8 @@
 #   full         a tool command or hook refuses, exits non-zero, or `verify` FAILS whenever the rule is broken
 #   partial      enforced only in part; `gap:` says in one line what is not covered
 #   instruction  text only (agent, rule or skill wording); no tool or hook checks it
-# A point `verify:<check>` must name a check that `verify` implements (V1-V12, V14-V18, tier, tools, hosts, secrets);
+# A point `verify:<check>` must name a check that `verify` implements (V1-V12, V14-V18, tier, tools, hosts, secrets,
+# speckit-presets, lane-only);
 # any other point names the reins command or host hook that enforces the rule (or, for `instruction`, where
 # the text lives).
 # Increment A lists the rules A introduces; each later increment appends its own (B: the rules from
@@ -235,11 +236,11 @@ rules:
     enforcement: full
     enforced_by: ["verify:V9 (overlays composed onto the base lane)", "reins apply (installs pack overlays into .specify/workflows/overlays/)"]
   - id: lane-chosen-by-human
-    rule: "The lane is named by the human (proposal card, explicit lane id); the agent never confirms a lane on its own"
-    source: "FR-003, lane-proposal-card"
+    rule: "The lane is named by the human (proposal card, explicit lane id); the agent confirms by itself only a lane with self_start: true (micro), says so, and the human approves the finished change"
+    source: "FR-003, lane-proposal-card, spec 025 FR-014, FR-015"
     enforcement: partial
-    gap: "step next only checks that state.json has lane_status=confirmed and a flow; it cannot tell whether the human or the agent wrote it"
-    enforced_by: ["reins step next (refuses a session without lane_status=confirmed)"]
+    gap: "step next reads lane_status, flow and lane_decision_source from state.json, which the agent writes: one that claims a human's decision, or leaves the source out, is not found out, and then the gate does not warn either. Whether the change fits the lane is the agent's judgement; the warning counts files that are new or changed against git since the cards went out, so a file with uncommitted changes from before is not counted, and API, data, infrastructure or auth are not recognised"
+    enforced_by: ["reins step next (refuses a session without lane_status=confirmed, and agent_self_start for a lane without self_start)", "reins step next (the gate card warns when a lane the agent opened changed more than three files outside of tests, _code_agent/ and specs/)", "core/agents/coordinator.md (text)"]
   - id: reviewer-package-only
     rule: "The reviewer sees only the review package, not the implementer's reasoning (brief, handoff, summary)"
     source: "spec 017 FR-003, FR-010, Q-R8"
@@ -247,28 +248,69 @@ rules:
     gap: "the reviewer card names the package as the only input and the package never holds the implementer's summary or brief, but a separate chat can still read the whole repository, so isolation is by package and instruction"
     enforced_by: ["reins review open (builds the package without the summary or brief and prints the card)", "core/skills/review-findings/SKILL.md (text)"]
   - id: review-triage-human-only
-    rule: "Only the human triages review findings (accept, reject, discuss); an agent never runs `reins review triage`"
+    rule: "Only the human triages review findings (accept, reject, discuss) and owner requests; an agent runs nothing of `reins review triage` but its `list`"
     source: "spec 017 FR-005, T014, Q1"
     enforcement: partial
     gap: "the pre-bash hook blocks the command text while an agent-step session is in progress on a host with hooks (Claude Code); the tool itself cannot tell a human from an agent, so on a host without hooks, or through a script the guard does not read, `review triage` runs for whoever calls it; the text of the review-findings skill and the reviewer card says the same"
-    enforced_by: ["reins hook pre-bash (review triage is a human-only command)", "core/skills/review-findings/SKILL.md (text)"]
+    enforced_by: ["reins hook pre-bash (review triage, all but its list, is a human-only command)", "core/skills/review-findings/SKILL.md (text)"]
   - id: review-gate-needs-verdict-file
     rule: "FR-008: a lane's review gate (short, fast, full) passes only when the tool wrote an approved verdict.json for the newest review round; a lane that declares a review gate must read that file"
     source: "spec 017 FR-008, SC-003"
     enforcement: full
     enforced_by: ["reins step done (refuses approve without an approved verdict.json)", "verify:V9 (a review gate declares verdict_file: review, at the top level; short, fast and full have one, spike and micro none)"]
+  - id: review-answer-by-human
+    rule: "An answer given file by file is the human's: in the chat the tool takes only the message the prompt hook recorded, for the round and the list that were shown; `review answer --file` or `-`, and `review more`, are the human's to run"
+    source: "spec 022 FR-003, FR-004, FR-013, FR-014"
+    enforcement: partial
+    gap: "only on a host with our prompt hook (Claude Code) is the message proven to be the human's; elsewhere the answer is stored as unattested, and whoever runs the command there can give it. The Bash check reads the command text: `a=answer; reins review $a s1 -`, `$(echo answer)` or a call from a script is not seen. `reins review verdict` for the whole round has no such proof (row review-verdict-by-human)"
+    enforced_by: ["reins hook prompt-submit (records the answer; one with a fault is not stored)", "reins hook pre-bash (review answer with a file or standard input, and review more, are human-only commands)", "reins review answer (the newest round, and in the chat the list shown last)", "reins hook pre-edit, reins hook pre-bash (a plain shell write) and reins step done (the files of a review round are written only by reins)", "reins review open (an approval is kept only for a file that is unchanged on disk and in the index)"]
+  - id: review-fix-answers-changes
+    rule: "The fix after a review answered by file is a card with the checks of an implement card, and its handoff answers every change: done and where, or not done and why"
+    source: "spec 022 FR-012, FR-014"
+    enforcement: full
+    enforced_by: ["reins step next (one card per repo with a change, while the engine waits at the review gate; none past review_rounds of lane.yml)", "reins step done (change_not_answered)", "reins review open (refused while a fix is not finished)"]
   - id: review-verdict-by-human
     rule: "The review verdict is the human's: arv's verdict or `reins review verdict`, once per round, written to verdict.json only by the tool; nobody self-approves"
     source: "spec 017 FR-008, FR-018, T019, T036"
     enforcement: partial
-    gap: "the tool cannot tell a human from an agent: an agent can run `reins review verdict`, and can post a verdict through arv's local REST API (POST /api/reviews/{id}/rounds/{n}/verdict), which `arv wait` then reports; arv's MCP has no approve tool. The gate still needs the human's own answer in the chat"
-    enforced_by: ["reins review verdict (writes verdict.json once per round, refuses a second)", "reins step done (the gate answer is the human's, gate ledger)"]
+    gap: "the pre-bash hook blocks `review verdict approved | changes_requested` while an agent-step session is in progress on a host with hooks; elsewhere the tool cannot tell a human from an agent, and an agent can post a verdict through arv's local REST API (POST /api/reviews/{id}/rounds/{n}/verdict), which `arv wait` then reports; arv's MCP has no approve tool. The gate still needs the human's own answer in the chat"
+    enforced_by: ["reins hook pre-bash (review verdict with a verdict is a human-only command; --arv only fetches the human's)", "reins review verdict (writes verdict.json once per round, refuses a second)", "reins step done (the gate answer is the human's, gate ledger)"]
+  - id: signed-answers
+    rule: "An answer with --sign is the human's: shown whole in a terminal, signed with a key of `reins key list` that wants a passphrase or Touch ID, checked before anything is stored, and kept with its text; a record is shown as signed only after its signature, key and text were checked again; only the human changes the keys"
+    source: "spec 022 FR-018 to FR-024, FR-026"
+    enforcement: partial
+    gap: "a program of the user can write the per-user state itself, or run `reins key reset` in a terminal it made, and add a key of its own; our hooks stop an agent's edit tools and plain Bash only, and a host without them stops nothing. The change is then seen in the attention list, not prevented. A program that reads the keyboard learns the passphrase. That the system asks for Touch ID is taken from its own list, and a touch of a hardware key is not checked, so such a key needs a passphrase. The Bash check reads the command text: a variable, a link or a script that starts reins is not seen. A record copied whole from another workspace with the same run id counts as signed. The lane, the time, the feature, the task and the recommendations of a record are not signed. A verdict.json that says it is signed and is not valid does not count (no fix, no gate, no kept approval), and nor does one that says something else than the record of its round, nor one without a signature while a signed record of the round is there; a round with a record of an answer stays an answered one that does not count when verdict.json is deleted or broken; but an agent of the same account that also deletes, rewrites or adds the records can make an answer without a signature that counts, never one that counts as signed, and can bring back an older signed one by deleting the newer, or can make the round look unanswered by deleting its records together with verdict.json. A verdict without any record counts at the gate, not for review push, and so does one whose record or list of keys was made unreadable: it is shown as could not be checked. A page that another program left in the browser for the port of the dashboard can be shown before ours"
+    enforced_by: ["reins hook pre-bash (key add, remove, reset and every --sign are human-only) and pre-edit (the per-user state and the decision records)", "reins key (terminal, a signature by an existing key, the fingerprint of a passkey compared by the human)", "reins step done / review answer / review verdict --sign (Signing: terminal, no ssh-agent, no askpass, the subject read again after the signature; the record written before the answer counts)", "GateRecords.signatures (reins gates decisions, runs --report, review parts, the hub)", "ReviewStore.stateOf (not answered, answered, or answered and that does not count: decided from the round and its records; verdict.json is a copy that must agree)", "ReviewParts.provenBefore (in one round an answer without a proof takes no place of one with a signature or from the chat)"]
+  - id: no-code-for-the-chats
+    rule: "While a run is open no agent writes where Claude Code and Copilot take code from that runs in a chat by itself: mods, plugins, skills, extensions, hooks and settings of the user, the folder of the plugin of reins, and .claude/skills/, .claude/plugins/ and .github/extensions/ of the project"
+    source: "spec 022 step 5a (Q25)"
+    enforcement: partial
+    gap: "a check on names and on the text of a command: a script file, a tool of an MCP server, a path made of variables (but for a plain NAME=value in the same command), programs like patch, npx or npm install --prefix, from the workspace the places of its session copies, the folder of another marketplace on this computer or of --plugin-dir, and a host without our hooks are not seen; what was written before the run or after it runs all the same. Such code can send a message as if the human had typed it, and the prompt hook cannot tell; row chat-answer-sender finds it when the answer is used"
+    enforced_by: ["reins hook pre-edit and pre-bash", "reins step done (.claude/skills/ and .github/extensions/ of the project are protected files)", "reins step next (names once what was added or changed there since the session began, by the list the run lock keeps)", "reins verify (the folder of the plugin of reins is what this reins ships)", "tests CodePlacesTests, ChatPluginTests"]
+  - id: chat-answer-sender
+    rule: "An answer in the chat counts only when Claude Code's own file of the chat says that the human sent the message, unchanged. One of a plugin, another session or a notice is refused and taken back. When the sender is not known, it counts only where it approves nothing that is marked, and that is kept as sender-unknown; else, and when the file the hook named is not there any more, the human signs. The answer that was looked up is the one that is stored, or none. While a run is open no agent writes these files"
+    source: "spec 022 step 5a (Q25)"
+    enforcement: partial
+    gap: "the format of the file is not documented and was seen in the desktop app only (2.1.197 to 2.1.354); when it changes, the sender is not known. A plugin that fills the message box, which the human then sends, looks like the human. That a message changed by a plugin is marked so is a guess. Any program of the user can write the file: only the edit tools and the plain forms of Bash are stopped, not a script and not a host without our hooks"
+    enforced_by: ["reins hook prompt-submit (keeps the id of the message and the file of the chat, none of its text)", "reins step done and reins review answer (ChatOrigin: look, rule)", "reins hook pre-edit and pre-bash (CodePlaces.isChat)", "tests ChatOriginTests, CodePlacesTests"]
+  - id: pace-is-the-humans
+    rule: "How fast the human answers, and which approvals looked hurried, is kept on this computer only and is the human's: in no project, report, package or commit; no agent runs `reins pace` or reads the list; a mark never stops or delays an answer. A review says only the path, the session and the date of an earlier hurried approval of one of its files"
+    source: "spec 022 FR-030, FR-031, FR-032, FR-033"
+    enforcement: partial
+    gap: "a check on names: a command that reaches the list through a variable or a script, or searches a folder far above the per-user state, is not seen; a host without our hooks stops nothing. A program can start the clock of a question early by asking the dashboard or `reins review parts` for it, and then haste is not seen. An agent that opens rounds with files of its choice learns from the line about an earlier approval whether each was approved in haste, though not why"
+    enforced_by: ["reins hook pre-bash (every form of reins pace; a command that may read runs/pace/) and pre-read, pre-edit (the folder)", "Pace.record (writes to the per-user state only; what fails is a warning, the answer is stored before)", "tests PaceTests, WayBackTests"]
+  - id: questions-before-the-gate
+    rule: "After a hurried approval in the chat that lets something be destroyed, the agent goes through at most three questions about the consequences before the gate; until step next shows the gate again, or the gate is answered elsewhere, nothing typed in that chat answers a gate, and after it only the option itself answers the review gate, never a yes or a no"
+    source: "spec 022 FR-034, FR-027"
+    enforcement: partial
+    gap: "whether the agent asks, and what, is instruction only (core/agents/coordinator.md): `--asked answered` is its own word, proves nothing and decides nothing. A step next before the questions ends the hold too early; it warns, and `--asked answered` is then kept as not asked, but any word of the human in that chat counts as one to the questions, and an answer in a dialog of the host is not seen. A review after the gate was passed has the text only. On a host without the prompt hook no answer in the chat counts, so there are no questions either"
+    enforced_by: ["reins review answer (the facts and the questions in next:)", "reins hook prompt-submit (RunGuard.decideWhileAsking: no answer to a gate; RunGuard.decidePrompt: only the option itself)", "reins step next (opens the gate anew)", "reins step done --asked (kept in the per-user list; another value is refused)", "tests PaceTests, GateAttestTests"]
   - id: arv-no-init-no-hooks
-    rule: "The pipeline never runs `arv init`, never installs arv's hooks and never reads .arv/arv.db; arv is called only with argument lists: submit, wait, show, and `lesson list` (read-only)"
+    rule: "The pipeline never runs `arv init`, never installs arv's hooks and never reads .arv/arv.db; arv is called only with argument lists: submit, wait, show, gate without an option, and `lesson list` (read-only)"
     source: "spec 017 T036"
     enforcement: partial
-    gap: "ReviewArv.fs refuses any other arv subcommand (`lesson propose` included), but the tool cannot stop a human or an agent from running `arv init` by hand"
-    enforced_by: ["reins review submit / review verdict (call arv only through ReviewArv, which allows submit, wait, show and `lesson list`)"]
+    gap: "ReviewArv.fs refuses any other arv subcommand (`lesson propose`, `gate --hook` and `gate --pre-push` included), but the tool cannot stop a human or an agent from running `arv init` by hand"
+    enforced_by: ["reins review submit / review verdict (call arv only through ReviewArv, which allows submit, wait, show, plain gate and `lesson list`)"]
   - id: arv-lessons-not-reviewed-twice
     rule: "An approved arv lesson becomes a 016 memory entry (`review lessons import`, idempotent, within the 016 limits and the secret check); the must-verify summary and the reviewer package carry it, a changed file it covers is a `[tool]` item, and lessons waiting for a proposal are shown to the human; the pipeline never proposes or approves a lesson"
     source: "spec 017 increment D, arv spec 007"
@@ -280,7 +322,37 @@ rules:
     source: "spec 017 T037"
     enforcement: partial
     gap: "the package builder reads only evidence and map_slice of the implement handoff, but the reviewer's chat can still read the handoff file in the repository (see reviewer-package-only)"
-    enforced_by: ["reins review open (the package never reads outputs.must_verify)", "core/skills/review-request/SKILL.md (text)"]
+    enforced_by: ["reins review open (the package never reads outputs.must_verify and of the marks names only the hash of their file)", "core/skills/review-request/SKILL.md (text)"]
+  - id: marked-files-own-ok
+    rule: "A marked file of a review round is approved only by an ok of its own: rest ok and approved for the whole round are refused while one is open, and the marks and the signed line say why"
+    source: "spec 022 FR-028, FR-029, FR-034"
+    enforcement: partial
+    gap: "the rules read text: a statement put together at run time, SQL that a SELECT hands to a function, a function of the project that deletes, what a library or the tool of a cloud does, a WHERE that holds for every row, a type change that loses data, rm in the image of a container and files that are no text or larger than 2 MB are not found; a deletion or a change of rights in tests is left out. No mark is no promise. Whether an ok was given after reading is not known. An older reins does not know the marks, and its rest ok takes in a marked file. The way back names what was found, not that it works. The marks of an agent are its own word. The rules of the human count as on disk when git does not have the manifest at the start of the work. A round that cannot be listed by file takes a verdict for the whole and says that the marks were not answered. The lanes micro and spike have no round. The reviewer's chat can still read marks.json (see reviewer-package-only)"
+    enforced_by: ["reins review open (MarkRules, ReviewMarks: marks.json, whose hash the package names)", "reins review answer, the prompt hook and the page (ReviewParts: rest ok covers no marked file)", "reins review verdict approved, also with --arv", "reins step done (HandoffRules: at most 5 marks for a card, of known kinds and for files of the change)"]
+  - id: unread-is-no-approval
+    rule: "A file the human calls unread is not approved: the review gate, the step after it and reins review push refuse while one is unread, no agent gets work for it, and the same round takes the next answer"
+    source: "spec 022 FR-029"
+    enforcement: partial
+    gap: "only what the human says is known: an ok without reading looks like any other ok. The gates for spec, plan and tasks have no unread; the prompt hook names reins queue later there, and a host without that hook does not. An older reins reads such an answer as no answer"
+    enforced_by: ["reins review answer, the prompt hook and the page (ReviewParts, ReviewAnswer.verdictOf)", "reins step done and step next (Steps: approve of the review gate and the step after it ask for approved)", "reins review push", "ReviewStore (a verdict file that calls such an answer approved is no verdict)"]
+  - id: review-package-per-repo
+    rule: "In a workspace with a repo table the review package holds one diff per changed repo with its own base and head, names every unchanged repo and what the diff cannot show, and is not built when a repo or the manifest cannot be read; approved is given only for what the package showed, and not for a package that showed only a part"
+    source: "spec 021 FR-014, SC-004"
+    enforcement: partial
+    gap: "commits in between, whose content the last commit no longer has, go out with a push and are not shown: review open names files that came and went and files a merge took back, reins review push refuses the first, and names earlier versions of approved files. Not shown and not named: files a repo ignores, commits and files in linked worktrees or on other branches, host files such as .claude/settings.local.json. Named, not shown: submodules and clones that are not listed (a later edit in one stops approved), binary files, files marked assume-unchanged or skip-worktree, staged content that is not the one on disk, untracked files of the human that were deleted. A clean filter of git (line ends, git-lfs) shows the text git would store, not the bytes on disk. When the first card did not record a repo and its reflog does not reach back, commits of the session may be missing, and the package warns. A commit with an old date of its own can look older than the session in the reflog. Past 2000 changed files of a repo an edit that keeps size and time is not noticed. Without a repo table the package holds commits: approved is refused, also at the gate, while a file the session changed is not committed or was committed after it; a new file in specs/ and an untracked clone are named, not refused. A file reins wrote last counts as its own, also when an agent changed it before. A verdict from arv is checked with arv gate. Work that was not committed in a round that got changes_requested is shown again in the next one; arv cannot show the repos, so the human reads diff.patch"
+    enforced_by: ["reins review open (RepoDiff: base, files on disk, notes; exit 1 with the reason, also while a file is committed with other content than on disk)", "reins review verdict approved and the approve of the review gate (ReviewShown: the files on disk and in the index, also in submodules and clones inside a repo, are what the package showed, no file is committed with other content than on disk, and no given head left work out)", "reins step next (the step after the review gate is not given out for the first time while that does not hold)", "reins step done (RepoChecks: a deleted untracked file is a change)", "reins review findings add (a line must be in the diff, by its path in the workspace)", "reins review submit and verdict --arv (arv is not used for such a round)"]
+  - id: approved-is-what-goes-out
+    rule: "After the review gate the work is pushed with reins review push: every file of each commit is as the human approved it, or on a fixed list of files that reins and closeout write; one refused repository stops all of them"
+    source: "spec 022 FR-037"
+    enforcement: partial
+    gap: "an agent of the same account can push another way: the check before a shell command sees the text git push or gh pr create and no alias, script or other tool; step done notices a branch that is not at the recorded commit, not a push to another branch or remote, and nothing takes back what is out. Earlier versions of an approved file in the commits in between are named, not refused. When a remote refuses after the trial run, the repositories before it are out. A round of an older reins is not compared. A commit after the step is done is compared only in a new round. Messages of commits are not looked at. While the step after the gate is at work an answer typed in a terminal counts and nothing proves who typed it; the push and step done name it when it is not signed. The hook does not see a push inside sh -c or a script. With pr.type manual, and at review open, what a merge brought is judged by what the last fetch left here, which any program of the account can change"
+    enforced_by: ["reins review push (ReviewPush: mode and blob id of every file against approved.json, which the signed package names; pushes the commit id, never with force, never to a main branch)", "reins step done (a step after the review gate needs the record of that push, and the remote branch at that commit)", "reins hook pre-bash (git push and gh pr create point to the command)"]
+  - id: map-evidence-reuse-per-repo
+    rule: "In a workspace with a repo table the code map, the evidence check and the reuse check read the files of every listed repo by its own ignore rules, and say which repo they could not read"
+    source: "spec 021 FR-015"
+    enforcement: partial
+    gap: "the map is as old as its commit: in a file changed since, a symbol cited there or without a file is looked for as a word, so a mention in a comment counts, and the evidence says map_stale; each repo has a map of its own, so callers in another repo are not in a slice, and it says so; a word search reads at most 4000 files, shared by all repos, and names the repos it cut; the semantic index is one for the workspace and may lack a repo its .gitignore names"
+    enforced_by: ["reins step next (CodeMap: one map per repo, slice of the card's repo and of those it depends on)", "reins step done (Evidence)", "reins map build and status"]
   - id: feature-owner-in-lanes
     rule: "The feature owner is mandatory in short, fast and full and absent in spike and micro: `feature_owner` in lane.yml matches core/feature-owner.yml, and a lane with an owner has an owner step (role owner, owner_gate) before each of the spec, plan, tasks and final gates"
     source: "spec 017 FR-017, FR-022, Q-R11, T023, T025"
@@ -308,9 +380,9 @@ rules:
     source: "spec 017 FR-011, SC-006, T031, T034, Q-R7"
     enforcement: partial
     gap: "`review verdict` is a command the tool cannot tie to a run: it takes the runs of the session in progress as the possible writers, and judges them by role (requirements, design, planning, implement, test, infra, docs, security produce the assessed artifacts) and by their closed records, so an agent that runs it outside a recorded run, or after its own run ended, is not seen; provenance is only what a handoff lists in artifacts[], a file a run changed without listing it is not traced to the run; the human can run any verb. The gate still needs the human's own answer"
-    enforced_by: ["reins step done (independence: names the run for an owner run that produced what it assesses, or for a non-owner run whose handoff carries an assessment)", "reins review verdict (independence: refused while a producing run is in progress)"]
+    enforced_by: ["reins step done (independence: names the run for an owner run that produced what it assesses, or for a non-owner run whose handoff carries an assessment)", "reins review verdict and review answer (independence: refused while a producing run is in progress; not for a step after the review gate when the human answers in a terminal, in the chat or with a signature, since that step waits for the answer)"]
   - id: owner-approve-over-not-met-reason
-    rule: "`approve` at an owner gate whose latest assessment marks a scenario `not met` needs the human's reason, given with `reins owner approve-reason` (a file in the run records bound to the assessed run, and a `decision` entry); a newer assessment needs a new reason; `reject` needs none"
+    rule: "`approve` at an owner gate whose latest assessment marks a scenario `not met` needs the human's reason, given with `reins owner approve-reason` (a file in the run records bound to the assessed run, and a `decision` entry); a newer assessment needs a new reason; `reject` needs none. The general rule for every recommendation is gate-answer-against-recommendation-reason"
     source: "spec 017 FR-018, T032, Q-R9"
     enforcement: partial
     gap: "approve-reason is blocked from an agent's Bash by the pre-bash hook while an agent-step session is in progress, on a host with hooks (Claude Code) only; an agent on another host can write the reason. The reason file and the human's own reply at the gate are separate: the reply is still the gate's attested answer"
@@ -325,8 +397,8 @@ rules:
     rule: "The feature owner changes nothing but dossier.md and its own assessment; a change it wants is a finding for the human"
     source: "spec 017 FR-020, T028"
     enforcement: partial
-    gap: "the card declares only dossier.md and step done refuses a diff outside it (file_outside_declared_set, naming the file), but that check reads the git diff since dispatch: with no git, or a file another run changed in the meantime, it is skipped or excused; the owner agent's own text is an instruction. A change the owner wants is a `wanted_changes` row of its assessment (validated, stored, shown on the gate card for the human); it is not a review finding of a round, so `review triage` does not list it"
-    enforced_by: ["reins step done (declared set of the owner card = dossier.md)", "reins step done (outputs.assessment.wanted_changes shape)", "core/agents/feature-owner.md (text)"]
+    gap: "the card declares only dossier.md and step done refuses a diff outside it (file_outside_declared_set, naming the file), but that check reads the git diff since dispatch: with no git, or a file another run changed in the meantime, it is skipped or excused; the owner agent's own text is an instruction. A change the owner wants is a `wanted_changes` row of its assessment (validated, stored, shown on the gate card for the human) and an owner request `OR-<gate>-<n>` in `review triage` (accept makes a fix task, reject needs a reason, discuss keeps a thread; each decision is a 018 record); it is not a diff finding of a round, and the triage is the human's (see review-triage-human-only)"
+    enforced_by: ["reins step done (declared set of the owner card = dossier.md)", "reins step done (outputs.assessment.wanted_changes shape)", "reins review triage (owner requests: list, accept, reject, discuss)", "core/agents/feature-owner.md (text)"]
   - id: review-metrics-in-report
     rule: "FR-021: the run report counts knowledge-check refusals, unknowns found, questions asked of the human, scenarios not met and human overrides, from the session events"
     source: "spec 017 FR-021, T035"
@@ -349,7 +421,7 @@ rules:
     rule: "No push or pull request before the human's final approval"
     source: "human-review rule, lane packages (closeout after review-final)"
     enforcement: partial
-    gap: "a shell step in a project-authored lane package (.agents/workflows/<id>/) before the final gate is not blocked (the run lock compares a project package with itself); nothing blocks a git push or gh/az PR command run from a shell by an agent step before the final gate (implement, fix) or by the human (pre-edit guards edit tools, not shell commands); an agent with a shell can itself run `reins step done <gate> --verdict approve` or edit the per-user ledger and lock, which the tool cannot tell from the human"
+    gap: "a shell step in a project-authored lane package (.agents/workflows/<id>/) before the final gate is not blocked (the run lock compares a project package with itself); in a lane with a review gate the pre-bash hook blocks git push and gh pr create by their text, not an alias, a script or az; in a lane without one nothing blocks them; an agent with a shell can itself run `reins step done <gate> --verdict approve` or edit the per-user ledger and lock, which the tool cannot tell from the human"
     enforced_by:
       - "verify:V9 (lane invariants I1-I4 and D3: an installed catalog lane equals the catalog; overlays insert only agent and gate steps, remove or replace only agent steps and keep every gate with its options, on_reject, verdict_input and container, every edit also checked on its own; a code lane ends with its final gate, then only closeout (role infra) and shell steps; no implement step after it, no infra step before it; each gate has its own verdict input without a default; no anchor, merge key, second document or non-decimal priority; on catalog, composed, installed and project lanes)"
       - "reins apply (a lane package or pack overlay that fails the lane check is not installed; apply exits non-zero)"
@@ -359,12 +431,12 @@ rules:
     rule: "Every gate the engine passes has the human's verdict, given by the human in the chat and recorded by the tool in its per-user gate ledger"
     source: "third fix round of D (D1, Q2); fourth fix round of D (D4, human-attested verdicts)"
     enforcement: partial
-    gap: "hosts other than Claude Code record verdicts `unattested` (verify WARNs); on Claude Code a process that runs the hook command or writes the per-user state in a way the Bash guard does not recognise (variable, alias or encoding indirection, a script file, another tool, a process outside the session, an indirect `claude -p` such as `echo approve | claude`) can still forge an answer; a gate card issued by a step next the pre-bash hook did not see is not bound to a chat, so any chat of the project may answer it with an exact word; a broad gate_words alias is pinned at run start; an `if` result in the engine state is trusted the first time the tool sees it (later changes are caught)"
+    gap: "hosts other than Claude Code record verdicts `unattested` (verify WARNs); on Claude Code a process that runs the hook command or writes the per-user state in a way the Bash guard does not recognise (variable, alias or encoding indirection, a script file, another tool, a process outside the session, a start of claude from another language, behind a wrapper such as nice, or in quoted code) can still forge an answer; any chat that runs reins step next <session> takes the gate over and may answer it; a broad gate_words alias is pinned at run start; an `if` result in the engine state is trusted the first time the tool sees it (later changes are caught)"
     enforced_by:
       - "reins step next (P2: on lane host claude a run starts only with the prompt-submit and pre-bash hooks installed and is pinned attest: hook; a claude run not pinned attest: hook is refused; a run without a lock is legacy only when it existed when this project was updated to agent steps)"
-      - "reins hook prompt-submit (D4/P3: only the human's own message, and only an exact answer: the option word or a built-in or gate_words alias, with at most the open gate's id and session; a later message that is no exact answer withdraws a pending answer; a gate bound to a chat is answered only from it; with several open gates only cards of the last 24 hours take a bare answer)"
+      - "reins hook prompt-submit (D4/P3: only the human's own message, and only an exact answer: the option word or a built-in or gate_words alias, with at most the open gate's id and session; a later message that is no exact answer withdraws a pending answer; a gate is answered only from the chat that runs its session, and one that no chat has shown from none; with several open gates only cards of the last 24 hours take a bare answer)"
       - "reins step done (D4: on a run pinned attest: hook a verdict needs the human's later, not withdrawn answer of the same option, from the bound chat, consumed into the ledger as human-attested, else verdict_unattested and exit 1; refused while the attestation hooks are missing; gate verdict from the locked definition and the paused gate, never from card.json or run.json; ledger written before the resume)"
-      - "reins hook pre-bash (D4, heuristic: blocks a Bash command that runs reins hook, starts claude -p, names the per-user run state, or runs a human-only command while the project has a run lock the tool has not recorded completed, superseded or released (per-user state only; project files cannot switch it off; the human ends an abandoned session with reins step close <session>); quoted text of echo, grep/rg and git commit -m is not counted; binds a session's gate cards to the chat that runs step next)"
+      - "reins hook pre-bash (D4, heuristic: blocks a Bash command that runs reins hook, starts, resumes or feeds a Claude Code session, names the per-user run state, or runs a human-only command while the project has a run lock the tool has not recorded completed, superseded or released (per-user state only; project files cannot switch it off; the human ends an abandoned session with reins step close <session>); one plain search, echo or git commit -m is only text, everything else that holds the words is blocked; a command it could not check in time is blocked in the same states; binds a session's gate cards to the chat that runs step next)"
       - "reins step next (gate_missing: no card while a required gate before it has no proceeding verdict in the ledger, or a gate the engine shows completed has none)"
       - "reins runs --report (Gate ledger section lists each verdict with its source and flags every gate passed without a ledger verdict; a legacy run is reported as not attested)"
       - "reins verify (WARN: gate verdicts are not human-attested on host <x>)"
@@ -484,21 +556,24 @@ rules:
     rule: "The answer to the prior-work gate (stop, extend, proceed) is the human's: `reins prior-work answer` writes the answer file and the decision entry, and is blocked from an agent's Bash"
     source: "spec 016 FR-019, Q-P11"
     enforcement: partial
-    gap: "the pre-bash block exists on Claude Code only; an agent on another host, or a command the Bash guard does not recognise, can write the answer. The gate still needs the human's own reply in the chat (gate ledger), so an answer file alone does not pass the gate"
+    gap: "the pre-bash block exists on Claude Code only; an agent on another host, or a command the Bash guard does not recognise, can write the answer (one put together from shell variables is not recognised, and what the command itself writes is no change past the guard for `step done`). The gate still needs the human's own reply in the chat (gate ledger), so an answer file alone does not pass the gate. A forged file is still accepted when it is written past the text guard while no card is out, or through a link in place of its folder (022, step 5b, limits; planned: it counts only if no link is on its way and the journal's last state for it equals the file now)"
     enforced_by:
-      - "reins hook pre-bash (reins prior-work answer is refused)"
+      - "reins hook pre-bash (reins prior-work answer is refused; so is a write to _code_agent/<session>/prior-work/answer.json while a session is in progress)"
+      - "reins hook pre-edit (the answer file)"
+      - "reins step done (Protected.isHumanAnswer: protected_area_touched for an answer file that reins did not write)"
       - "reins step done (the gate verdict is the human's attested reply; the answer file is checked as well)"
   - id: secret-allowlist-human-only
     rule: "Only the human allowlists a secret finding: every check uses the allowlist snapshot (.gitleaks.toml, .gitleaksignore, orchestration.secrets) in the per-user state that the human accepted with reins secrets accept, never the project files; .gitleaks.toml and .gitleaksignore are protected areas, orchestration.secrets in the manifest is the human's, and a gitleaks:allow comment counts only when the human wrote it"
     source: "spec 019 FR-018..FR-020, FR-023..FR-025"
     enforcement: partial
-    gap: "step done honours a gitleaks:allow comment only on a line already committed at the step's dispatch, and the hooks only on a line already in the file, so a marker the human wrote but did not commit is not honoured by step done and an agent-written marker committed by the human is honoured; at commit time the pre-commit hook honours every marker (gitleaks' own rule); apply/update take the first snapshot from the project files as they are (an allowlist an agent wrote before the first apply is accepted); secrets accept is blocked from Bash on Claude Code only, so an agent on another host can run it; allow.paths silences every built-in hit under the path"
+    gap: "step done honours a gitleaks:allow comment only on a line already committed at the step's dispatch, and the hooks only on a line already in the file, so a marker the human wrote but did not commit is not honoured by step done and an agent-written marker committed by the human is honoured; at commit time the pre-commit hook honours every marker (gitleaks' own rule); apply/update take the first snapshot from the project files as they are (an allowlist an agent wrote before the first apply is accepted); secrets accept is blocked from Bash on Claude Code only, so an agent on another host can run it; a path or command put together from shell variables is not seen; allow.paths silences every built-in hit under the path"
     enforced_by:
       - "reins secrets accept (human-only: the only way to refresh the snapshot; prints what changed by name and count, appends accept.log)"
       - "reins step done / hook git-pre-commit (gitleaks --config and --gitleaks-ignore-path from the snapshot, history and staged scans in an empty folder with GIT_DIR; secret_allowlist_changed when the files differ)"
       - "reins step done (protected_area_touched for .gitleaks.toml and .gitleaksignore; gitleaks runs with --ignore-gitleaks-allow, markers filtered by the committed line)"
-      - "reins hook pre-edit (edits of the allowlist files and of orchestration.secrets are refused)"
-      - "reins hook pre-bash (writes to the allowlist files and reins secrets accept are refused)"
+      - "reins hook pre-edit (edits of the allowlist files, of orchestration.secrets and of runs/ and config.toml in the per-user state are refused, with or without a run)"
+      - "reins hook pre-bash (writes to the allowlist files and to runs/ and config.toml in the per-user state, and reins secrets accept, are refused, with or without a run)"
+      - "reins step next and step done (refused while another folder's accepted allowlist would count than the one named in the run lock)"
       - "verify:secrets"
   # Increment E1 (code map, spec 014 FR-057 to FR-063)
   - id: map-slice-within-budget
@@ -536,21 +611,24 @@ rules:
     rule: "FR-051: a card carries `work_kind` (feature | fix | refactor | docs) from the plan item, a `[fix]` marker in the task line, or the step; an unknown or invalid kind is treated as not `fix` and the card and brief say so"
     source: "spec 014 FR-051, plan E item 6"
     enforcement: partial
-    gap: "the kind is only as good as the plan item or task line that names it: a bug fix written down as `feature` is not checked as a fix, and nothing detects that. The lane workflows do not yet insert a diagnose step: a card is a diagnose run only where a workflow step says `diagnose: true`"
+    gap: "the kind is only as good as the plan item or task line that names it: a bug fix written down as `feature` is not checked as a fix, and nothing detects that. The planning agent is told to write `work_kind` and the `[fix]` marker (module planning-tasks-handoff, required by the tasks step of the short, fast and full lanes), but only text does that: the tool refuses an invalid kind, never a missing one"
     enforced_by:
       - "reins step next (enrichCard: work_kind, work_kind_note, diagnose; brief line `Work kind`)"
+      - "core/skills/planning-tasks-handoff/SKILL.md (text; the tasks step lists it in `modules`, so step done refuses a handoff that did not load it)"
   - id: diagnose-changes-no-tracked-file
-    rule: "FR-051: a diagnose run (`diagnose: true` on the card) is refused when a tracked file differs from its dispatch baseline; untracked files and the session folder are allowed"
-    source: "spec 014 FR-051, plan E Validation 4"
+    rule: "FR-051: a diagnose run (`diagnose: true` on the card) is refused when a tracked file differs from its dispatch baseline; the session folder is allowed, and every other file it creates is judged by the declared-files check like any card's. The fast and full lanes open one diagnose card per `fix` item of the plan before `implement`, and the implement card of the same task names the accepted diagnosis"
+    source: "spec 014 FR-051, plan E Validation 4, T120, T123"
     enforcement: partial
-    gap: "the check needs the dispatch baseline (a git repository) and is skipped, as the declared-files check is, when git or the baseline is missing; a file the run changed and then reverted is not seen"
+    gap: "the check needs the dispatch baseline (a git repository) and is skipped, as the declared-files check is, when git or the baseline is missing; a file the run changed and then reverted is not seen. It uses the declared-files check's filters (host volatile files, files the tool wrote, protected roots, a parallel sibling's paths, generated files). The short and micro lanes have no diagnose step: a `fix` item there is checked for evidence and shallow signals at implement only. The implement run is not required to read the diagnosis it is shown"
     enforced_by:
-      - "reins step done (diagnose_changed_tracked_file)"
+      - "reins step done (diagnose_changed_tracked_file, over the same changed set as file_outside_declared_set)"
+      - "core/workflows/pipeline-{fast,full}/workflow.yml (diagnose fan-out over tasks.fix_tasks, derived by step done from parallel_tasks; `fix_tasks` is a reserved output name)"
+      - "reins step next (card field diagnosis_handoff and brief line `Diagnosis`)"
   - id: fix-evidence-complete
     rule: "FR-052, FR-053, SC-015: a done handoff of a `fix` implement or diagnose card carries the top-level `evidence` with symptom, reproduction, cause as file:line, mechanism, alternatives ruled out (and for implement: blast radius with how it was found, a test or the reason there is none); a missing field is refused and counts as an attempt"
     source: "spec 014 FR-052, FR-053, plan E Validation 1"
     enforcement: partial
-    gap: "checks that the fields exist and cite real places, not that the diagnosis is true (FR-056); the shallow-fix signal list (assertion removed, test skipped, exception swallowed, warning suppressed, only tests changed; Validation 3) is not built; the `step done` path needs a Spec Kit engine run and was tested through its pure check, not end to end"
+    gap: "checks that the fields exist and cite real places, not that the diagnosis is true (FR-056); the shallow-fix signals are the separate row `shallow-fix-signals-justified`. Run end to end through the Spec Kit engine 0.16.4 on a scratch project (opt-in test EngineLaneTests): a fix implement handoff without evidence, and with a refused signal, is refused and then accepted"
     enforced_by:
       - "reins step done (Evidence.check: missing_field, bad_field)"
       - "core/skills/implement-evidence/SKILL.md (text)"
@@ -561,6 +639,14 @@ rules:
     gap: "a symbol is looked up by name, not by type or path, so a same-named symbol elsewhere passes; a symbol the map does not index (for example a let-bound value) is refused under a fresh map; a stale map or no map falls back to a word search of the files; only handoffs of implement and diagnose cards are checked"
     enforced_by:
       - "reins step done (Evidence.check: bad_citation, unknown_symbol)"
+  - id: shallow-fix-signals-justified
+    rule: "FR-053, SC-016: the diff of a `fix` implement run is read for shallow-fix signals (an assertion removed or weakened, a test skipped or deleted, an exception swallowed, a warning or analyzer suppressed, a branch on a test input, only test files changed); a signal with no `evidence.justifications[{signal, reason}]` entry is refused (`shallow_signal:<id>`, one attempt); a justified one is accepted and the justification is stored in the run record (`shallow_signals`)"
+    source: "spec 014 FR-053, SC-016, plan E Validation 3, T122"
+    enforcement: partial
+    gap: "the signals are line patterns over a diff, so they miss a shallow fix written another way and flag a legitimate edit; a justification is free text of at least 12 characters that the tool cannot judge (it makes the shallow fix visible and costly, FR-056); the list is data (`core/shallow-signals.yml`, `packs/<pack>/shallow-signals.yml`, `.agents/shallow-signals.yml`) and a project can switch a signal off; a multi-line `catch` block and a minified file are not seen; only files of the card's own changed set are read, and a file of a parallel sibling is the sibling's"
+    enforced_by:
+      - "reins step done (ShallowFix.compute and judge over git diff since the dispatch baseline; untracked files count as added lines)"
+      - "core/skills/implement-evidence/SKILL.md (text: how to justify)"
   - id: evidence-refusal-cap
     rule: "FR-055, Validation 5: evidence refusals count as attempts; at the cap the run is stopped for the human, the refused evidence stays in the run folder (handoff.json, handoff.rejected.N.json) and no further card is issued"
     source: "spec 014 FR-055, plan E Validation 5"
@@ -610,15 +696,34 @@ rules:
     enforced_by:
       - "reins review open (ReviewPackage: reads only evidence (top-level or outputs.evidence) and outputs.map_slice of the reviewed task's implement run)"
   - id: gate-decision-recorded
-    rule: "Every human gate answer leaves one decision record in the project's git common directory: the gate verdict accepted by `step done` (any lane, any gate), the `prior-work answer` and the `owner approve-reason`, each with gate id and kind, lane, run key, session, feature, task, references and hashes of what the human saw, the agents' recommendations, the answer, the reason, the source (chat or cli), the attestation status and the time"
+    rule: "Every human gate answer leaves one decision record in the project's git common directory: the gate verdict accepted by `step done` (any lane, any gate), the `prior-work answer`, the `owner approve-reason`, and the triage of an owner request, each with gate id and kind, lane, run key, session, feature, task, references and hashes of what the human saw, the agents' recommendations, the answer, the reason, the source (chat or cli), the attestation status and the time"
     source: "spec 018 FR-001, Q5, Q6, Q7 (T004, T005, T006)"
     enforcement: partial
-    gap: "`step done` writes the record right after the gate ledger entry, but no test runs a gate through the spec-kit engine (`specify workflow resume`), so that wiring is tested only up to GateCapture.recordVerdict; a record that cannot be written never blocks the gate (a `gate_decision_record_failed` guard event is logged instead); the source `chat` means the prompt-submit hook attested the word, a CLI answer on a host without the hook is `cli` and cannot be told from a pasted chat word; the references name the files the gate judges, not what the coordinator actually showed; the store is a plain directory the human or an agent with file access can delete or add to"
+    gap: "`step done` writes the record right after the gate ledger entry, but no test runs a gate through the spec-kit engine (`specify workflow resume`), so that wiring is tested only up to GateCapture.recordVerdict; a record that cannot be written never blocks the gate (a `gate_decision_record_failed` guard event is logged instead); the source `chat` means the prompt-submit hook attested the word, a CLI answer on a host without the hook is `cli` and cannot be told from a pasted chat word; the references name the files the gate judges, not what the coordinator actually showed; the store is a plain directory that a program can delete or add to; our hooks close it to an agent's edit tools and plain Bash, a host without them does not"
     enforced_by:
       - "reins step done (GateCapture.recordVerdict after the gate ledger entry)"
       - "reins prior-work answer (one record per answer)"
       - "reins owner approve-reason (one record per answer)"
+      - "reins review triage (accept and reject of an owner request: one record each)"
       - "reins gates decisions (reads them; runs --report counts them per gate)"
+  - id: gate-answer-against-recommendation-reason
+    rule: "`approve` against what the agents recommended needs the human's reason, given with `reins owner approve-reason <session> <gate> --reason TEXT`: over a `not met` scenario of the owner assessment (gate spec, plan, tasks, final), over an open blocker or major finding of the latest review round that the human has not rejected (gate final), over earlier work judged duplicate or conflicts (gate prior-work). The reason file names what it was given for (assessment run, round and finding ids, prior work paths), so changed facts need a new reason; `reject` needs none. The reason becomes one `decision` entry (origin human, scope feature or project) and one decision record"
+    source: "spec 018 FR-002, FR-004 (T012, T013); spec 017 FR-018, Q-R9"
+    enforcement: partial
+    gap: "the refusal is in `step done`; the verb is human-only by the pre-bash hook (reins and agentic-tool, with a path or .exe) while an agent-step session is in progress, on a host with hooks (Claude Code) only, so an agent on another host can give the reason; the reason files, `requests.json` and `accepted-unknown.json` below `review/owner/` are closed to the edit tools and to plain Bash the same way, and a change made past that while a card is out is refused by `step done`; a forged reason is still accepted when it is written past the text guard while no card is out, or through a link in place of the folder (022, step 5b, limits; planned: it counts only if no link is on its way and the journal's last state for it equals the file now), and the gate itself still needs the human's own approve; a finding of an earlier round that nobody triaged is named on the card of the final gate and in the record, and no reason is asked for it, because nothing tells whether it is fixed; `step done` was not run against the spec-kit engine in a test (018 T014, 017 T020 are another session's), the refusal is tested through `Steps.ownerGateRefusal`; the prior-work gate asks the reason for every approve, `extend` and `proceed` alike, because the gate exists only when a verdict is duplicate or conflicts; the memory entry is written when the reason is given, not when the gate is answered, so a human who gives a reason and then rejects leaves an entry that says approve; an open finding is one the human did not reject at triage, whether or not a fix task exists; the answer is judged against the facts at the gate, not against what the coordinator showed"
+    enforced_by:
+      - "reins step done (Steps.ownerGateRefusal, Owner.againstRefusal: the refusal names the command)"
+      - "reins hook pre-bash (owner approve-reason is a human-only command)"
+      - "reins step done (Protected.isHumanAnswer: protected_area_touched)"
+      - "reins owner approve-reason (Owner.approveReason: reason required, something to approve over, entry after the secret scan)"
+  - id: gate-abandoned-recorded
+    rule: "A gate that never got a verdict is recorded as `gate_abandoned`, with its answer saying how it ended (`closed_unanswered`, `closed_answer_not_passed`, `engine_aborted_unanswered`, `engine_aborted_answer_not_passed`), never as approve or reject: a run closed by `step close` with a gate open, and an engine run seen aborted by `step next` or `step done` while a gate had no verdict in the ledger"
+    source: "spec 018 FR-001 (T015)"
+    enforcement: partial
+    gap: "only what reins sees: a gate whose run lock is gone, a run closed or aborted outside reins, an engine that rejects without reins running again, and a session folder deleted before `step close` leave no record; a chat word the hook saw but `step done` never took is kept as a note in the recommendations, not as the answer; a legacy run with no lock is not covered"
+    enforced_by:
+      - "reins step close (GateCapture.recordAbandoned before the answers are cleared)"
+      - "reins step next, reins step done (an aborted engine run with an open gate)"
   - id: gate-decision-store-shared
     rule: "Decision records live in the main checkout through git's common directory (`.git/agentic/gate-decisions/records/`), shared by every worktree of the project, kept when a worktree is removed, and never committed; a project that is not a git repository uses `.agents/gate-decisions/records/`"
     source: "spec 018 FR-003, Q7 (T002)"
@@ -627,13 +732,14 @@ rules:
       - "GateRecords.storeDir (the common directory found through the worktree's `commondir`, as Memory.memoryOwner does)"
       - "tests GateRecordsTests (a linked worktree writes and is removed with `git worktree remove`; git status stays empty)"
   - id: gate-decision-append-only
-    rule: "A decision record is created once and never edited; a corrected prior-work answer or approve-reason is a new record that names the one it supersedes"
+    rule: "A decision record is created once and never edited; a corrected prior-work answer or approve-reason, and an answer to a gate or a review that differs from the record before it, is a new record that names the one it supersedes"
     source: "spec 018 FR-003 (T003)"
     enforcement: partial
     gap: "the tool opens each record file with create-new and never rewrites one; a file can still be edited or deleted by hand, nothing hashes the set"
     enforced_by:
       - "GateRecords.write (FileMode.CreateNew)"
       - "MemoryPrior.runAnswer and Owner.approveReason (supersedes the earlier record of the session and gate)"
+      - "GateRecords.append (gate verdicts and review answers; nothing new only for the same answer, way and signature)"
   - id: gate-decision-no-secrets
     rule: "A decision record holds references and hashes, never chat text, and its reason passes the secret scan before it is written: a hit is replaced by `[redacted:<rule>]`, a reason that still has a hit is dropped"
     source: "spec 018 FR-005 (T007)"
@@ -674,6 +780,30 @@ rules:
       - "scripts/sync-to-host.ps1 + Sync-LinkedEntries (ExcludePrefix speckit-, RecordFile)"
       - "scripts/verify-pipeline.ps1 (copilot host: links into .agents, recorded copies present)"
       - "tests CopilotSkillsTests (projection, speckit and user folders untouched, idempotent update, stale removal, copy fallback)"
+  - id: setup-doctor-read-only
+    rule: "FR-004 (spec 008): on a project that is already set up, the doctor lists only what needs attention, with the exact command for each, and changes nothing that is in order"
+    source: "spec 008 FR-004 (T015)"
+    enforcement: partial
+    gap: "`reins setup doctor` only reads (the probe cache outside the project is its one write), but it does not run `reins verify`, and that nothing is changed after the human's yes is the skill text: the agent has a shell"
+    enforced_by:
+      - "reins setup doctor (SetupDoctor.doctor; tests SetupDoctorTests: a healthy project is reported in order and its tree is byte-identical)"
+      - "core/skills/pipeline-setup/SKILL.md step 0 (text)"
+  - id: setup-prereq-install-lines-human
+    rule: "FR-001, FR-006 (spec 008): prerequisites are reported with the install line of the current OS from core/tools.yml; the human runs the line, the agent does not and installs nothing system-wide"
+    source: "spec 008 FR-001, FR-006 (T015)"
+    enforcement: instruction
+    gap: "`reins setup prereq` runs no install line, but the agent has a shell: that it does not run the line is the skill text"
+    enforced_by:
+      - "core/skills/pipeline-setup/SKILL.md step 1a and modules/prereq-packs-doctor.md (text)"
+      - "reins setup prereq (tools.yml fix of this OS; tests SetupDoctorTests)"
+  - id: setup-failure-summary-written
+    rule: "FR-008 (spec 008): a failed step leaves a written summary (done, failed, command to retry) and a rerun continues from the failed step"
+    source: "spec 008 FR-008 (T015)"
+    enforcement: partial
+    gap: "the summary is written when the agent calls `reins setup summary --write`; a crash of the chat before that call leaves the earlier summary (the doctor still checks the live state of every step)"
+    enforced_by:
+      - "reins setup summary --write (.agents/setup-summary.md, .agents/setup-state.json; merge over the earlier run)"
+      - "reins setup doctor (lists the failure of the last run; tests SetupDoctorTests)"
   - id: setup-install-human-only-in-lane
     rule: "While a lane session is in progress, install and update stay human-only: `reins setup detect` reports the session and marks the command shown-only, and the agent runs none"
     source: "spec 008 FR-010, spec 014 Bash guard (T004)"
@@ -682,3 +812,116 @@ rules:
     enforced_by:
       - "reins hook pre-bash (install and update are blocked while a run lock is open)"
       - "reins setup detect (lane_session.in_progress, install_step.human_only)"
+  - id: speckit-presets-in-host-commands
+    rule: "With tracker beads, the speckit-tasks and speckit-implement command of every host has the text of the beads presets, in their order; with another tracker those presets are not installed"
+    source: "spec 011 contracts/preset-set.md"
+    enforcement: partial
+    gap: "that an agent follows the text is not checked; a text that a preset or an override file of the user replaces is a WARN that names it"
+    enforced_by: ["verify:speckit-presets", "reins install / update / apply (repair: a changed preset is removed and added again, a host without the text gets its commands written again)"]
+  - id: reins-claims-and-closes-issues
+    rule: "With tracker beads, `reins` claims the issue of an implement card before the card goes out, closes it after the handoff is accepted, and renders tasks.md; with a card the agent does none of the three, without a card it does"
+    source: "spec 011 contracts/implement-lifecycle.md"
+    enforcement: partial
+    gap: "nothing stops an agent with a card from writing to br; when br fails the card goes out unclaimed or the issue stays open, with a WARN and a tracker_mirror event, and only the close is tried again; the issue of a diagnose run is claimed and left open for the fix"
+    enforced_by: ["reins step next (claim; held cards, card_not_issued event)", "reins step done (close, tracker_mirror event)", "reins runs <session> --report (section Tracker)"]
+  - id: tasks-step-ids-are-br-ids
+    rule: "With tracker beads, the id of every `parallel_tasks[]` entry of the tasks step is a whole `br` id that `br show` finds, of an issue that is not deleted and not an epic, and a task comes after the ones it waits for"
+    source: "spec 011 contracts/tasks-md-projection.md, spec 014 contracts/agent-step-and-cli.md"
+    enforcement: partial
+    gap: "when br is missing or fails for another reason the ids are not checked: step done prints a WARN and records a task_ids_unchecked event"
+    enforced_by: ["reins step done (unknown_task_id, deleted_task_id, epic_task_id, task_order reasons)", "reins step next (card field task_ids and a brief line)"]
+  - id: repo-table-on-planning-cards
+    rule: "In a workspace with a repo table the requirements, plan and tasks cards and their briefs list every repo: id, path, role, depends_on"
+    source: "spec 021 FR-005"
+    enforcement: partial
+    gap: "role texts are shortened to fit the brief budget, and the brief says so; a table too long even without them refuses the card; that the agent uses the table is not checked"
+    enforced_by: ["reins step next (card field repos and the brief)"]
+  - id: card-repo-from-declared-files
+    rule: "The repo of a card is derived from its declared files and written on the card and in the run record; a repo that a stub, a plan item or a handoff states is ignored"
+    source: "spec 021 FR-006"
+    enforcement: partial
+    gap: "a card without declared files (the fix step of the converge loop, the implement step of the micro lane) has no repo, so it does not get the packs of one; see repo-choice-on-unrouted-cards; a declared file that goes through a link counts for the place the link led to at dispatch (run field dispatch_baseline.declared_on_disk), so a link the step makes or moves widens nothing"
+    enforced_by: ["reins step next (Routing.routeOf; card field repo, run record field repo; a link out of the workspace or into a protected area is refused)", "reins step done (declared files)", "reins runs <session> --json"]
+  - id: one-task-one-repo
+    rule: "A task of the plan names files of one listed repo; files of the workspace itself count as no repo, and a folder or pattern above several repos counts for each of them"
+    source: "spec 021 FR-007, D1"
+    enforcement: full
+    enforced_by: ["reins step done (task_in_two_repos reason on parallel_tasks)", "reins step next (a brief line of the step that cuts the tasks)"]
+  - id: dependency-tasks-first
+    rule: "The tasks of a repo come before those of a repo that depends on it"
+    source: "spec 021 FR-008"
+    enforcement: partial
+    gap: "a warning, never a refusal: the human decides at the tasks gate; the order is the order of the list, and tasks of one batch may still run at the same time; no command redoes only the tasks step, and the gate says what reject does"
+    enforced_by: ["reins step done (WARN line, repo_order_warning event)", "reins step next (text on the tasks gate)"]
+  - id: routed-card-own-stack
+    rule: "A card of a repo gets the skills and modules of the packs its repo names, and of the core; the brief gives the repo's folder, branch, packs and commands; an agent of another stack is not used"
+    source: "spec 021 FR-009"
+    enforcement: partial
+    gap: "modules_loaded is the agent's own word; the module index still lists every module, and the brief names those not to load; which commands the agent runs is not checked (the brief names the gate scripts with -Repo, unless the manifest names a gate script of the user), nor what it says about a command of the workspace that may not cover the repo; a module the step requires is allowed whatever its pack; an agent taken in place of the role's winner has only the skills and modules reins update placed for it"
+    enforced_by: ["reins step next (skills of the card, agent, brief)", "reins step done (module_of_other_stack reason)"]
+  - id: repo-choice-on-unrouted-cards
+    rule: "In a workspace with a repo table the brief of an implement, test or infra card without declared files lists every repo with its folder and its own build and test commands"
+    source: "spec 021 FR-006, FR-009"
+    enforcement: partial
+    gap: "which repo the work is in is the agent's own finding: nothing records it and nothing refuses changes in several repos; commands are left out when the list does not fit the brief budget, and the brief says so"
+    enforced_by: ["reins step next (the brief)"]
+  - id: linked-repo-is-checked
+    rule: "A listed repo that is a link to a repository outside the workspace is checked like a folder: its files are scanned, judged against the declared set and reviewed, and a link that leads elsewhere at step done is refused"
+    source: "spec 021 D6"
+    enforcement: partial
+    gap: "what another setup changes in the shared folder while a card is out counts as the change of the card; a chat opened in the real folder of the repo has no hooks of the workspace; no pre-commit hook is installed there"
+    enforced_by: ["reins repos add, verify:repos (which link may be listed)", "reins step done (the real folder in the baseline; repo_not_checked reason)", "the pre-edit hook (a real path is mapped to the workspace)", "tests LinkedReposTests, ReposTests"]
+  - id: gates-per-repo
+    rule: "The dev and test gate run the command of every listed repo in its folder and the command of the workspace, or one repo with -Repo; one failure fails the gate, and the dev gate scans each repo it covers for secrets"
+    source: "spec 021 FR-009"
+    enforcement: partial
+    gap: "that the agent runs the scripts, and with the right -Repo, is not checked; a workspace command that is no pack script may test another repo and still give OK, and the result line says so; the scripts were not run on Windows"
+    enforced_by: ["core/skills/sdlc-gates/scripts/repo-gate.ps1", "tests RepoGateTests"]
+  - id: pack-script-names-its-repo
+    rule: "In a workspace with a repo table a script of a pack that looks for a project works only in the folder it is given (-Folder, else REINS_REPO_FOLDER) and stops when none is given"
+    source: "spec 021 FR-009"
+    enforcement: partial
+    gap: "a project named by hand (-Workspace, -Project) needs no folder; a script of the user is not checked; the iOS scripts were run only with stand-ins for swift, swiftlint and xcodebuild"
+    enforced_by: ["Resolve-RepoFolder in the scripts of dotnet-minimal and ios-native", "tests RepoGateTests, RoutingTests"]
+  - id: repo-has-own-tests
+    rule: "Every listed repo has a test command of its own"
+    source: "spec 021 FR-009"
+    enforcement: partial
+    gap: "a warning: without one the workspace's command is used, and the brief and the gate say that it may not cover the repo"
+    enforced_by: ["verify:repos (WARN)", "reins repos add and list (WARN)"]
+  - id: repo-packs-installed
+    rule: "Every pack a repo names is installed in the workspace"
+    source: "spec 021 FR-009"
+    enforcement: partial
+    gap: "a card of that repo still goes out, without the skills and modules of the pack; its brief says so"
+    enforced_by: ["verify:repos", "reins step next (WARN)", "reins repos add and list (WARN)"]
+  - id: one-session-per-folder
+    rule: "One session with a run that is not over works in a workspace folder; a second one gets a copy of its own (`reins worktree add`), or the human shares the folder with --share-folder"
+    source: "spec 021 FR-020 to FR-023, SC-006"
+    enforcement: partial
+    gap: "only starting a run is refused: a run that goes on in a shared folder prints a WARN, a session of a lane from before agent steps is not counted, and nobody stops a person or an agent outside a run from switching the branch"
+    enforced_by: ["reins step next (refusal under a lock per folder, folder_shared event; no run starts while a listed repo is missing or cannot be read)", "reins hook pre-bash (--share-folder is human only while the workspace or any copy has an open run)", "reins worktree add"]
+  - id: session-copy-checked-like-workspace
+    rule: "A card in a session copy is checked like one in the workspace: changes outside its files, commits, secrets, hooks and git config, in the copy's root and every listed repo; in a copy that reins worktree add made or completed the allowlist is the one accepted in the workspace"
+    source: "spec 021 FR-026, SC-005"
+    enforcement: partial
+    gap: "hooks, config and info of git are shared by all copies of a repo, so `git sparse-checkout` or a hand-made change there refuses the open cards of every copy; a repo whose git directory lies elsewhere gets no copy; a worktree a host made has the default secret rules until reins worktree add was run in it"
+    enforced_by: ["reins step next and step done in the copy", "tests WorktreeTests (each check, in the workspace next to a copy and in a copy)"]
+  - id: copy-removed-without-loss
+    rule: "`reins worktree remove` moves the session back first, looks at the copy again under another name before it deletes, and is refused while a run is not over or something in the copy would be lost; it never uses --force and never deletes a branch, and deletes a session in one place only when the other holds all of it"
+    source: "spec 021 FR-027, SC-007"
+    enforcement: partial
+    gap: "nothing stops a person or an agent from deleting the folder or running git worktree remove --force; the session folder in it is then lost, and list and the dashboard say that the folder is gone (only --folder-gone, the human's, makes git forget it); what is written into a folder under its new name after the last look goes with it"
+    enforced_by: ["reins worktree remove", "reins hook pre-bash (always blocks reins worktree remove)", "tests WorktreeTests"]
+  - id: no-work-outside-a-lane
+    rule: "With orchestration.lane_only every change of an agent goes through a lane: without a run in progress no agent edits a file of the workspace, its copies or its listed repos"
+    source: "spec 025 FR-001 to FR-006"
+    enforcement: partial
+    gap: "only where the hooks of reins run: not in Gemini, OpenCode, Cursor and Windsurf, in Copilot only in a folder the human trusts, and not tried in the Copilot app; a chat that stands in another folder is not seen; a command is checked by its text, so a script file, a build tool or a path in a variable is not, and git is free to change files (checkout, restore, apply, rm), pipeline.manifest.json among them; .agents/ is free, so an agent could give another lane self_start in .agents/registry.json"
+    enforced_by: ["reins hook pre-edit", "reins hook pre-bash", "verify:lane-only (the value)", "tests LaneOnlyTests"]
+  - id: bypass-is-the-humans
+    rule: "Only the human frees a chat from the lanes, for that chat alone, and what it changed is shown"
+    source: "spec 025 FR-007 to FR-012, FR-016"
+    enforcement: partial
+    gap: "who sent `reins off` is read in the file in which Claude Code keeps the chat, whose format is not documented; what is not known there does not count; only files of the edit tools are noted, not those a command writes, and not what an agent changes with the rule off"
+    enforced_by: ["reins hook prompt-submit and pre-edit (the sender of `reins off`)", "reins hook pre-bash (always blocks reins lane-only on, off, bypass and end)", "reins dashboard (bypasses)", "tests LaneOnlyTests"]

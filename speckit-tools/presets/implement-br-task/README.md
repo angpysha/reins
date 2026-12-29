@@ -1,16 +1,18 @@
 # Preset: `implement-br-task`
 
-Append-only Spec Kit preset for **`speckit.implement`**: claim/start and finish/close
-in **`br`**, then refresh `tasks.md`. Prevents “forgot the tracker” implement runs.
+Append-only Spec Kit preset for **`speckit.implement`**: who claims and closes the issue in **`br`** and renders
+`tasks.md`. With a `reins` card `reins` does it (`step next` claims, `step done` closes and renders), and the agent
+writes nothing to `br`. Without a card the agent does it.
 
 ## Install
 
 ```bash
-specify preset add --dev speckit-tools/presets/implement-br-task
 reins speckit-packages install --id implement-br-task
+# or
+specify preset add --dev speckit-tools/presets/implement-br-task --priority 21
 ```
 
-## Operator steps
+## Steps without a `reins` card
 
 **Start**
 

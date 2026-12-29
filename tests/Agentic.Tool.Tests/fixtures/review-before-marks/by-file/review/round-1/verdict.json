@@ -1,0 +1,53 @@
+{
+  "verdict": "changes_requested",
+  "source": "ssh_key",
+  "review_id": "rev-97f48396",
+  "round": 1,
+  "arv_review": null,
+  "arv_round": null,
+  "head": "4aeb93a65ddce011b43b30cf9cdd0d46f1a6af33",
+  "at": "2026-12-26T09:00:00Z",
+  "origin": "ssh_key",
+  "attestation": "human-attested",
+  "engine_run": "r1",
+  "parts": [
+    {
+      "number": 1,
+      "path": "db/down.sql",
+      "repo": "",
+      "state": "approved",
+      "approved_in": 1
+    },
+    {
+      "number": 2,
+      "path": "src/a.txt",
+      "repo": "",
+      "state": "changes"
+    },
+    {
+      "number": 3,
+      "path": "src/auth/login.cs",
+      "repo": "",
+      "state": "approved",
+      "approved_in": 1,
+      "rest": true
+    }
+  ],
+  "comments": [
+    {
+      "id": "C1",
+      "kind": "change",
+      "path": "src/a.txt",
+      "repo": "",
+      "lines": "1",
+      "text": "say three"
+    },
+    {
+      "id": "R1",
+      "kind": "remark",
+      "path": "",
+      "repo": "",
+      "text": "fine"
+    }
+  ]
+}

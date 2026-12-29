@@ -5,6 +5,7 @@ module Agentic.Tool.Tests.LaneDocsTests
 open System
 open System.IO
 open System.Text.Json.Nodes
+open System.Text.RegularExpressions
 open Xunit
 open Agentic.Tool
 
@@ -130,12 +131,14 @@ let ``catalog and flows show gates, the security if, the converge loop cap and t
         Assert.Contains("security-check: if tasks.touches_security (default true)", flows)
         Assert.Contains("converge-loop: while reconverge.remaining or converge.remaining, max 3", flows)
         Assert.Contains("implement: one run per item of tasks.parallel_tasks, max 3 at once", flows)
+        // T120: the diagnose fan-out of the fast and full lanes, over the fix items the tool derives
+        Assert.Contains("diagnose: one run per item of tasks.fix_tasks (empty when absent), max 3 at once", flows)
         Assert.Contains("{{\"review-final\"}}", flows)
         // Spec 017 T020: the generated flows say which gate needs the tool's verdict file, in short, fast and full only
         let marker = "needs an approved review verdict file"
         let count = flows.Split(marker).Length - 1
         Assert.Equal(3, count)
-        Assert.Contains("| 22.1 | `security` | agent | security |", flows)
+        Assert.Contains("| 24.1 | `security` | agent | security |", flows)
         Assert.DoesNotContain("{{ steps.", flows))
 
 [<Fact>]
@@ -143,6 +146,7 @@ let ``simplifyExpr turns engine expressions into reader text`` () =
     Assert.Equal("tasks.touches_security (default true)", LaneDocs.simplifyExpr "{{ steps.tasks.output.touches_security | default(true) }}")
     Assert.Equal("reconverge.remaining or converge.remaining", LaneDocs.simplifyExpr "{{ steps.reconverge.output.remaining | default(steps.converge.output.remaining) }}")
     Assert.Equal("tasks.parallel_tasks", LaneDocs.simplifyExpr "{{ steps.tasks.output.parallel_tasks }}")
+    Assert.Equal("tasks.fix_tasks (empty when absent)", LaneDocs.simplifyExpr "{{ steps.tasks.output.fix_tasks | default([]) }}")
 
 // ---------------------------------------------------------------------------
 // T097: enforcement values (SC-021)
@@ -347,8 +351,8 @@ let ``session-start and prompt-submit are silent in a project with no session, a
         File.WriteAllText(Path.Combine(dir, "pipeline.manifest.json"), """{"status":"ready","hosts":["claude"]}""")
         Directory.CreateDirectory(Path.Combine(dir, "_code_agent")) |> ignore
         let prompt = ", \"prompt\": \"continue session 20990101-other-thing in /tmp/elsewhere/repo/file.cs\""
-        let p1 = Hooks.handle "prompt-submit" (hookPayload dir prompt) DateTime.UtcNow
-        let s1 = Hooks.handle "session-start" (hookPayload dir ", \"source\": \"startup\"") DateTime.UtcNow
+        let p1 = Hooks.handleIn 60_000 "prompt-submit" (hookPayload dir prompt) DateTime.UtcNow
+        let s1 = Hooks.handleIn 60_000 "session-start" (hookPayload dir ", \"source\": \"startup\"") DateTime.UtcNow
         Assert.Equal("", p1.Out)
         Assert.Equal("", p1.Err)
         Assert.Equal("", s1.Out)
@@ -359,9 +363,45 @@ let ``session-start and prompt-submit are silent in a project with no session, a
         Directory.CreateDirectory(s) |> ignore
         File.WriteAllText(Path.Combine(s, "state.json"), """{"status":"closed"}""")
         Assert.True(Hooks.hasAnySession dir)
-        let p2 = Hooks.handle "prompt-submit" (hookPayload dir ", \"prompt\": \"hello\"") DateTime.UtcNow
-        let s2 = Hooks.handle "session-start" (hookPayload dir ", \"source\": \"startup\"") DateTime.UtcNow
+        let p2 = Hooks.handleIn 60_000 "prompt-submit" (hookPayload dir ", \"prompt\": \"hello\"") DateTime.UtcNow
+        let s2 = Hooks.handleIn 60_000 "session-start" (hookPayload dir ", \"source\": \"startup\"") DateTime.UtcNow
         Assert.NotEqual<string>("", p2.Out)
         Assert.NotEqual<string>("", s2.Out)
     finally
         Directory.Delete(dir, true)
+
+[<Fact>]
+let ``the command reference has a section for every command, and its generator makes it`` () =
+    let read (path: string) = File.ReadAllText(Path.Combine(repoRoot (), path)).Replace("\r\n", "\n")
+    let reference, generator = read "docs/reference/cli.md", read "scripts/gen-cli-docs.ps1"
+    let missing = [ for c in Help.commands do if not (reference.Contains $"\n## {c.Name}\n" && generator.Contains $"'{c.Name}'") then c.Name ]
+    Assert.Equal<string list>([], missing)
+
+[<Fact>]
+let ``no row of a table in our documents has more cells than its head`` () =
+    // what stands in such a cell is shown by no program: a `|` in a cell is written `\|`, also inside a code span
+    let cells (line: string) =
+        let s = line.Trim()
+        let bars = [ for i in 0 .. s.Length - 1 do if s[i] = '|' && (i = 0 || s[i - 1] <> '\\') then i ]
+        bars.Length + 1 - (if s.StartsWith '|' then 1 else 0) - (if s.EndsWith '|' && not (s.EndsWith @"\|") then 1 else 0)
+    let isRule (line: string) = line.Contains '-' && line.Contains '|' && line |> Seq.forall (fun c -> "|-: \t".Contains c)
+    let root = repoRoot ()
+    let files = [ "docs"; "specs"; "core"; "packs" ] |> List.collect (fun d -> Directory.GetFiles(Path.Combine(root, d), "*.md", SearchOption.AllDirectories) |> Array.toList)
+    let tooMany =
+        [ for file in files do
+              let mutable fenced, head = false, 0
+              let lines = File.ReadAllLines file
+              for i in 0 .. lines.Length - 1 do
+                  let line = lines[i]
+                  if line.TrimStart().StartsWith "```" then fenced <- not fenced
+                  if fenced || not (line.Contains '|') then head <- 0
+                  elif isRule line && i > 0 && cells lines[i - 1] = cells line then head <- cells line
+                  elif head > 0 && cells line > head then $"{Path.GetRelativePath(root, file)}:{i + 1}" ]
+    Assert.True(files.Length > 200)
+    Assert.Equal<string list>([], tooMany)
+
+[<Fact>]
+let ``a pattern or a placeholder in the command reference stands in code`` () =
+    // outside of code Markdown takes the signs of `*.key, id_rsa*` for emphasis and `<session>` for HTML, and shows neither
+    let text = Regex.Replace((File.ReadAllText(Path.Combine(repoRoot (), "docs/reference/cli.md"))).Replace("\r\n", "\n"), "(?ms)^```.*?^```|`[^`\n]*`|^<!--.*?-->$|^\\*\\*Examples\\*\\*$", "")
+    Assert.Equal<string list>([], [ for m in Regex.Matches(text, @"\S*(?:\*|<[a-z])\S*") -> m.Value ])

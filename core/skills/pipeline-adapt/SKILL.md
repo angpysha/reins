@@ -95,7 +95,7 @@ replacements and/or extract rules into `.agents/instructions/`.
 - [ ] PROJECT.md passes Step 0
 - [ ] `.agents/pipeline.recommendation.json` written by `reins recommend` (exit 0)
 - [ ] `reins update` exit 0 (`verify` PASS)
-- [ ] manifest `status: ready`, `hosts` = requested hosts, `catalog_version` = `reins version`
+- [ ] manifest `status: ready`, `hosts` = requested hosts, `catalog_version` = the first number of `reins version`
 - [ ] `.agents/install-report.md` has a Detection table (packs, scores, signals, source)
 
 ## Constraints

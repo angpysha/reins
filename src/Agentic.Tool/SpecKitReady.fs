@@ -84,26 +84,26 @@ let cliVersion () : string option =
         | null -> None
         | proc ->
             use p = proc
-            let out = p.StandardOutput.ReadToEndAsync()
-            let err = p.StandardError.ReadToEndAsync()
+            let out = Piped.text p.StandardOutput
+            let err = Piped.text p.StandardError
             if not (p.WaitForExit(15000)) then
                 (try p.Kill(true) with _ -> ())
                 None
             else
-                (out.Result + "\n" + err.Result)
+                ([ out; err ] |> List.choose (Piped.within 5_000) |> String.concat "\n")
                 |> parseVersion
                 |> Option.map (fun parts -> String.Join(".", parts))
     with _ ->
         None
 
-let private isInitialized (target: string) =
+let isInitialized (target: string) =
     let specifyDir = Path.Combine(target, ".specify")
     Directory.Exists(specifyDir)
     && (Directory.Exists(Path.Combine(specifyDir, "templates"))
         || Directory.Exists(Path.Combine(specifyDir, "workflows"))
         || File.Exists(Path.Combine(specifyDir, "memory", "constitution.md")))
 
-let private specKitEnabled (target: string) =
+let specKitEnabled (target: string) =
     let manifest = Path.Combine(target, "pipeline.manifest.json")
     if not (File.Exists(manifest)) then
         true
@@ -122,15 +122,18 @@ let private specKitEnabled (target: string) =
         with _ ->
             true
 
-let probe (target: string) : Readiness =
+/// Readiness of `target`, given how to find out whether the CLI is there (the dashboard starts no process for it).
+let probeWith (cliPresent: unit -> bool) (target: string) : Readiness =
     if not (specKitEnabled target) then
         DegradedDisabled
-    elif not (trySpecifyVersion ()) then
+    elif not (cliPresent ()) then
         CliMissing
     elif not (isInitialized target) then
         NotInitialized
     else
         Ok
+
+let probe (target: string) : Readiness = probeWith trySpecifyVersion target
 
 let integrationFromManifest (target: string) (fallback: string) =
     let manifest = Path.Combine(target, "pipeline.manifest.json")
@@ -164,6 +167,39 @@ let integrationKey (host: string) =
     | "cursor" -> "cursor-agent"
     | other -> other
 
+type Runner = SpecKitBackup.Runner
+
+let specifyRunner (target: string) : Runner =
+    fun args ->
+        try
+            let psi =
+                ProcessStartInfo(
+                    FileName = "specify",
+                    WorkingDirectory = target,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                )
+            for a in args do psi.ArgumentList.Add a
+            // One message per line: rich wraps at the terminal width otherwise.
+            psi.Environment["NO_COLOR"] <- "1"
+            psi.Environment["COLUMNS"] <- "240"
+            match Process.Start(psi) with
+            | null -> false, "failed to start specify"
+            | proc ->
+                use p = proc
+                let out = Piped.text p.StandardOutput
+                let err = Piped.text p.StandardError
+                if not (p.WaitForExit(180_000)) then
+                    (try p.Kill(true) with _ -> ())
+                    false, "specify timed out after 180 s"
+                else
+                    let text = ([ out; err ] |> List.choose (Piped.within 5_000) |> List.map (fun s -> s.Trim()) |> String.concat "\n").Trim()
+                    p.ExitCode = 0, (if text = "" && p.ExitCode <> 0 then $"specify exit {p.ExitCode}" else text)
+        with ex ->
+            false, ex.Message
+
 /// Attempt specify init when enabled and not initialized. Returns 0 on success/skip, non-zero on hard failure.
 let tryInit (target: string) (integration: string) =
     match probe target with
@@ -177,80 +213,117 @@ let tryInit (target: string) (integration: string) =
         eprintfn "ERROR Spec Kit CLI not installed (cli_missing). Install specify-cli, then re-run."
         2
     | NotInitialized ->
-        try
-            let psi =
-                ProcessStartInfo(
-                    FileName = "specify",
-                    // --force: our scaffold already created files; init merges (settings are guarded by the caller)
-                    Arguments = $"init --here --force --integration {integrationKey integration}",
-                    WorkingDirectory = target,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                )
-            use proc = Process.Start(psi)
-            if isNull proc then
-                eprintfn "ERROR failed to start specify init"
-                2
-            else
-                let stdout = proc.StandardOutput.ReadToEnd()
-                let stderr = proc.StandardError.ReadToEnd()
-                proc.WaitForExit()
-                if not (String.IsNullOrWhiteSpace(stdout)) then printfn "%s" stdout
-                if not (String.IsNullOrWhiteSpace(stderr)) then eprintfn "%s" stderr
-                if proc.ExitCode = 0 then
-                    printfn "OK Spec Kit initialized (integration=%s)" integration
-                    0
-                else
-                    eprintfn "ERROR specify init failed (exit %d). Initialize manually: specify init --here --force --integration %s" proc.ExitCode (integrationKey integration)
-                    proc.ExitCode
-        with ex ->
-            eprintfn "ERROR specify init: %s" ex.Message
+        // --force: our scaffold already created files; init merges (settings are guarded by the caller, `speckit` files of
+        // an earlier Spec Kit by the copy).
+        match SpecKitBackup.guarded target (specifyRunner target) (fun run -> run [ "init"; "--here"; "--force"; "--integration"; integrationKey integration ]) with
+        | true, output ->
+            if output <> "" then printfn "%s" output
+            printfn "OK Spec Kit initialized (integration=%s)" integration
+            0
+        | false, output ->
+            eprintfn "ERROR specify init failed. Initialize manually: specify init --here --force --integration %s\n%s" (integrationKey integration) output
             2
 
-let private installedIntegrations (target: string) =
+let private integrationState (target: string) : (string list * string option) =
     let path = Path.Combine(target, ".specify", "integration.json")
     if not (File.Exists(path)) then
-        []
+        [], None
     else
         try
             use doc = JsonDocument.Parse(File.ReadAllText(path))
+            let active =
+                match doc.RootElement.TryGetProperty("integration") with
+                | true, v when v.ValueKind = JsonValueKind.String -> Option.ofObj (v.GetString())
+                | _ -> None
             match doc.RootElement.TryGetProperty("installed_integrations") with
             | true, arr when arr.ValueKind = JsonValueKind.Array ->
-                arr.EnumerateArray() |> Seq.choose (fun e -> e.GetString() |> Option.ofObj) |> Seq.toList
-            | _ ->
-                match doc.RootElement.TryGetProperty("integration") with
-                | true, v when v.ValueKind = JsonValueKind.String -> [ v.GetString() ]
-                | _ -> []
+                (arr.EnumerateArray() |> Seq.choose (fun e -> e.GetString() |> Option.ofObj) |> Seq.toList), active
+            | _ -> Option.toList active, active
         with _ ->
-            []
+            [], None
 
-/// Multi-IDE: install a Spec Kit integration per host (additive; never switches the default).
+let installedIntegrations (target: string) = fst (integrationState target)
+
+/// The one integration Spec Kit registers presets for (its "default").
+let activeIntegration (target: string) = snd (integrationState target)
+
+/// Hosts Spec Kit has no integration for: they read `.agents/` or AGENTS.md and get no `speckit` command files.
+let private withoutIntegration = set [ "manual"; "agents-md"; "windsurf" ]
+
+let hasIntegration (host: string) = not (withoutIntegration.Contains(host.ToLowerInvariant()))
+
+/// The files Spec Kit recorded for an integration, relative to the project, `/` separated.
+let integrationFiles (target: string) (key: string) : string list =
+    let path = Path.Combine(target, ".specify", "integrations", key + ".manifest.json")
+    try
+        use doc = JsonDocument.Parse(File.ReadAllText(path))
+        [ for f in doc.RootElement.GetProperty("files").EnumerateObject() do
+              yield f.Name.Replace('\\', '/') ]
+    with _ ->
+        []
+
+/// Folders `specify integration install <key>` writes `speckit` commands to, for the hosts reins knows.
+let commandFolders (key: string) =
+    match key with
+    | "claude" -> [ ".claude/skills"; ".claude/commands" ]
+    | "cursor-agent" -> [ ".cursor/skills"; ".cursor/commands" ]
+    | "codex" -> [ ".agents/skills" ]
+    | "copilot" -> [ ".github/skills"; ".github/agents"; ".github/prompts" ]
+    | "gemini" -> [ ".gemini/commands" ]
+    | "opencode" -> [ ".opencode/commands"; ".opencode/command" ]
+    | _ -> []
+
+/// `speckit` command files that are already in the folders of an integration that is not installed.
+let private leftovers (target: string) (key: string) =
+    [ for folder in commandFolders key do
+          let dir = Path.Combine(target, folder)
+          if Directory.Exists dir then
+              for e in Directory.GetFileSystemEntries dir do
+                  let name = Path.GetFileName e
+                  if name.StartsWith("speckit-", StringComparison.Ordinal) || name.StartsWith("speckit.", StringComparison.Ordinal) then
+                      yield folder + "/" + name ]
+
+/// Lines of a `specify` message on one line, without the list of customised shared files it repeats on every call.
+let oneLine (message: string) =
+    let text = String.Join(" ", message.Split('\n') |> Array.map (fun l -> l.Trim()) |> Array.filter (fun l -> l <> ""))
+    if text.Length > 700 then text.Substring(0, 700) + " ..." else text
+
+/// Install a Spec Kit integration for each host that has none, and bring back the files of a host whose `speckit`
+/// commands were all deleted. Additive: the active integration stays.
+///
+/// `integration install K --force` skips one check only, "all integrations are multi-install safe" (specify 0.16.4,
+/// `_install_commands.py`): shared files are kept, the host's own files are written. Those are written over existing
+/// ones with and without the option, so the call is made only when the host has no `speckit` files yet. `integration
+/// upgrade K` never gets `--force`: with it Spec Kit overwrites shared templates and scripts the user changed.
+let ensureIntegrationsWith (run: Runner) (target: string) (hosts: string list) : unit =
+    SpecKitBackup.guarded target run
+    <| fun run ->
+    let installed = installedIntegrations target
+    for key in hosts |> List.filter (fun h -> h <> "manual" && h <> "agents-md") |> List.map integrationKey |> List.distinct do
+        if not (List.contains key installed) then
+            match leftovers target key with
+            | first :: _ as found ->
+                eprintfn
+                    "WARN Spec Kit integration %s not installed: %d `speckit` file(s) are already there (%s, ...) and the install would overwrite them. Move them away if you do not need them, or accept that and run: specify integration install %s --force"
+                    key found.Length first key
+            | [] ->
+                match run [ "integration"; "install"; key ] with
+                | true, _ -> printfn "OK Spec Kit integration installed: %s" key
+                | false, refusal when refusal.Contains("--force", StringComparison.Ordinal) ->
+                    match run [ "integration"; "install"; key; "--force" ] with
+                    | true, _ -> printfn "OK Spec Kit integration installed: %s (next to %s)" key (String.Join(", ", installed))
+                    | false, message -> eprintfn "WARN specify integration install %s --force failed: %s" key (oneLine message)
+                | false, message -> eprintfn "WARN specify integration install %s failed: %s" key (oneLine message)
+        else
+            let files = integrationFiles target key
+            let missing = files |> List.filter (fun f -> not (File.Exists(Path.Combine(target, f))))
+            if not missing.IsEmpty then
+                match run [ "integration"; "upgrade"; key ] with
+                | true, _ -> printfn "OK Spec Kit integration %s: restored %d missing file(s)" key missing.Length
+                | false, message ->
+                    eprintfn
+                        "WARN Spec Kit integration %s: %d file(s) are missing (%s, ...) and `specify integration upgrade %s` refused to restore them: %s"
+                        key missing.Length missing.Head key (oneLine message)
+
 let ensureIntegrations (target: string) (hosts: string list) =
-    if probe target = Ok then
-        let installed = installedIntegrations target
-        for host in hosts |> List.filter (fun h -> h <> "manual" && h <> "agents-md") do
-            let key = integrationKey host
-            if not (List.contains key installed || List.contains host installed) then
-                try
-                    let psi =
-                        ProcessStartInfo(
-                            FileName = "specify",
-                            Arguments = $"integration install {key}",
-                            WorkingDirectory = target,
-                            RedirectStandardOutput = true,
-                            RedirectStandardError = true,
-                            UseShellExecute = false,
-                            CreateNoWindow = true
-                        )
-                    use proc = Process.Start(psi)
-                    let _ = proc.StandardOutput.ReadToEnd()
-                    let err = proc.StandardError.ReadToEnd()
-                    proc.WaitForExit()
-                    if proc.ExitCode = 0 then
-                        printfn "OK Spec Kit integration installed: %s" key
-                    else
-                        eprintfn "WARN specify integration install %s failed (exit %d): %s" key proc.ExitCode (err.Trim())
-                with ex ->
-                    eprintfn "WARN specify integration install %s: %s" key ex.Message
+    if probe target = Ok then ensureIntegrationsWith (specifyRunner target) target hosts

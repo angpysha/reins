@@ -175,7 +175,7 @@ let ``a lane session in progress: the command is shown, human only, not run`` ()
         install fx "0.1.0"
         let lock: RunGuard.RunLock =
             { ProjectRoot = RunGuard.canonicalRoot fx.Project; Session = "s1"; RunId = "r1"; WorkflowId = "pipeline-micro"; Status = "locked"; Reason = None; Hash = "h"
-              Gates = [ "review-spec" ]; Conditions = []; Ledger = []; CreatedAt = "t"; Attest = RunGuard.attestHook; GateWords = []; OpenGates = [] }
+              Gates = [ "review-spec" ]; Conditions = []; Ledger = []; CreatedAt = "t"; Attest = RunGuard.attestHook; GateWords = []; OpenGates = []; AllowlistOwner = None; OtherCode = None }
         Assert.Equal(Ok(), RunGuard.write fx.Project lock)
         let d = detect fx None
         Assert.Equal<(string * string) list>([ "s1", "r1" ], d.LaneSessions)

@@ -285,7 +285,8 @@ let consoleTerminal () : Terminal =
 
 type GitOutput = { Exit: int; Out: string; Err: string }
 
-/// Run `git` with an argument list (no shell). Never prompts for credentials.
+/// Run `git` with an argument list (no shell). Never prompts for credentials. Not in the repository of a hook that started
+/// `reins`; the settings of the person stay, since a server can need them.
 let runGit (cwd: string option) (args: string list) : GitOutput =
     try
         let psi = Diagnostics.ProcessStartInfo("git")
@@ -293,6 +294,8 @@ let runGit (cwd: string option) (args: string list) : GitOutput =
         psi.RedirectStandardOutput <- true
         psi.RedirectStandardError <- true
         psi.UseShellExecute <- false
+        GitEnv.cleanGit psi
+        for k, v in GitEnv.gitConfigVariables (GitEnv.givenGitConfig ()) do psi.Environment[k] <- v
         psi.Environment["GIT_TERMINAL_PROMPT"] <- "0"
         match cwd with
         | Some d -> psi.WorkingDirectory <- d

@@ -256,7 +256,7 @@ Each increment ships on its own. Existing lanes keep running unchanged until D r
 | Cursor adapter | not built: waived by the owner (Q4); a Cursor-only project gets a refusal |
 | Tracker mirror for AzDO/GitHub | deferred (Q3) |
 | Tune `budgets` from B metrics | not done: budgets are estimates, flagged in each `lane.yml` |
-| Enforcement listing for all mandatory rules (SC-021) | shipped: each rule in `core/enforcement.yml` has `enforcement: full|partial|instruction` (and `gap` for `partial`) |
+| Enforcement listing for all mandatory rules (SC-021) | shipped: each rule in `core/enforcement.yml` has `enforcement: full\|partial\|instruction` (and `gap` for `partial`) |
 | V13 (gate set against the previous catalog) | dropped: there is no V13 in `Verify.fs` and no row in `contracts/registries.md` (its `verify:<id>` names are V1–V12, V14–V18, `tier`, `tools`, `hosts`). V9 protects gates from overlays and lane packages; nothing compares with the previous catalog. The lane-doc drift check is V12 (shipped) |
 | Validation 7 ("Cursor runs micro and short") | waived with Q4 |
 | Validation 6 (same brief on a second host) | not run live (T101) |

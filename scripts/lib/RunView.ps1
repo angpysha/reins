@@ -1,10 +1,10 @@
-# RunView.ps1 - read-only run data for dashboard.ps1 and session-ui.ps1 (spec 014, agent steps).
+# RunView.ps1 - read-only run data for session-ui.ps1 (spec 014, agent steps), and how both scripts find the tool.
 #
 # The data comes from `reins runs --snapshot --target <project>`: one JSON document with every session's run
 # status, open cards, steps, gates and secret events. That command takes no session lock, never persists `stale` and
 # writes nothing (not in the project, not in the per-user state). This file writes nothing either.
 #
-# The dashboard is read-only with respect to runs: it never resumes an engine run and never supplies a gate verdict.
+# The session UI is read-only with respect to runs: it never resumes an engine run and never supplies a gate verdict.
 # A gate is answered by the human in the host chat with the gate word; the run is advanced by
 # `reins step next <session>`.
 #
@@ -12,7 +12,7 @@
 # file and line only (the tool copies no other field); a secret value is never read or shown.
 
 function Get-AgenticToolCommand {
-    # The binary that launched the dashboard (AGENTIC_TOOL_EXE, plus AGENTIC_TOOL_DLL under the dotnet host), else
+    # The binary named by the caller (AGENTIC_TOOL_EXE, plus AGENTIC_TOOL_DLL under the dotnet host), else
     # reins on PATH. $null when there is none.
     if ($env:AGENTIC_TOOL_EXE -and (Test-Path -LiteralPath $env:AGENTIC_TOOL_EXE)) {
         $prefix = @()
@@ -30,7 +30,7 @@ function Get-RunSnapshot {
     $result = @{ ok = $false; error = $null; sessions = @{} }
     $tool = Get-AgenticToolCommand
     if (-not $tool) {
-        $result.error = 'reins not found (run the dashboard through reins dashboard, or put reins on PATH)'
+        $result.error = 'reins not found (put reins on PATH)'
         return $result
     }
     $toolArgs = @($tool.Prefix) + @('runs', '--snapshot')
@@ -75,27 +75,6 @@ function Get-RunStatusLabel {
         'superseded'      { return @{ text = 'superseded (restarted)'; cls = 'meta' } }
         default           { return @{ text = '—'; cls = 'meta' } }
     }
-}
-
-function Get-RunCurrentText {
-    param($Snap)
-    if (-not $Snap) { return '' }
-    $parts = @(@($Snap.current) | Where-Object { $_ } | ForEach-Object {
-        $role = if ($_.role) { " ($($_.role))" } else { '' }
-        "$($_.key)$role"
-    })
-    return ($parts -join ', ')
-}
-
-function Get-RunSummaryText {
-    # One line for the hub: "<session>: <status> · <current card(s)>", or '—'.
-    param($Snap)
-    if (-not $Snap -or -not $Snap.status -or $Snap.status -eq 'none') { return '—' }
-    $label = (Get-RunStatusLabel ([string]$Snap.status)).text
-    $line = "$($Snap.session): $label"
-    $cur = Get-RunCurrentText $Snap
-    if ($cur) { $line += " · $cur" }
-    return $line
 }
 
 function Format-RunDuration {

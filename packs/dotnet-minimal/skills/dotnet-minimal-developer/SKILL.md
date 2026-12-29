@@ -18,6 +18,12 @@ Also honour `.agents/instructions/` (see core **Project instructions** /
 - Memory: `Span`/`Memory`, pooled buffers where it matters; `unsafe` only with justification.
 - CQRS where it adds clarity.
 
+## Card of a repo
+
+With a `Repo:` line in the brief the build, test and format commands of the brief replace the ones named here
+(`build.command` too). For a script of this pack that the brief does not name, give the repo:
+`-Folder <folder of the repo>`; without it the script stops, because it does not guess which repo is meant.
+
 ## After 7.4 — dotnet format (mandatory)
 
 Immediately after **7.4 Write code**, run the **`dotnet-format`** skill:
@@ -51,7 +57,7 @@ Produces `TestResults/test-results.trx`, `TestResults/coverage/cobertura.xml`, a
 
 ## 7.7 polish
 
-Re-run `dotnet-format --verify` if needed; resolve remaining analyzer warnings.
+Re-run `dotnet-format` with `-Verify` if needed; resolve remaining analyzer warnings.
 
 ## Internal NuGet package graphs (dotgraph)
 

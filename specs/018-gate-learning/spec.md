@@ -50,15 +50,15 @@ flowchart LR
 ## Stage 3: Automation gate by gate
 
 - **FR-012**: A gate kind may be set to `auto` for a lane only by a human-only verb (`reins gates automate <lane> <gate>`, proposed), refused for an agent run the same way `review verdict` is. The tool refuses it unless the evidence thresholds are met (FR-013).
-- **FR-013**: Thresholds are catalog data, not code: a minimum number of shadow decisions for that gate kind and lane, a minimum agreement rate over the last N, and no `agent approve, human reject` disagreement among the last K. The values are owner decisions (open question).
+- **FR-013**: Thresholds are catalog data, not code: a minimum number of shadow decisions for that gate kind and lane, a minimum agreement rate over the last N, and no `agent approve, human reject` disagreement among the last K. The values are owner decisions (open question). A decision marked as hurried or `unread` (022 FR-029, FR-030) does not count towards them, so that approving without reading never teaches the pipeline to pass a gate; one that was read and confirmed later counts. The same holds for one whose questions were skipped or not asked (022 FR-034), and that they were answered is a word of the agent and no evidence.
 - **FR-014**: In `auto` mode the tool passes the gate by itself only on a `high` confidence `approve` prediction and only when no recommendation is against it (no `not met` scenario, no open `blocker` or `major` finding, no `duplicate` or `conflicts` prior work). Every other case goes to the human as before. An auto pass writes a decision record with source `auto`.
-- **FR-015**: Some gates never become `auto` regardless of evidence (the list is an owner decision; proposed: the final review gate of 017 FR-008 and any gate touching protected files or secrets).
+- **FR-015**: Some gates never become `auto` regardless of evidence (the list is an owner decision; proposed: the final review gate of 017 FR-008, any gate touching protected files or secrets, and any gate of a change with a destructive operation, 022 FR-034).
 - **FR-016**: Auto decisions are audited: a share of them (catalog data) is queued for the human to confirm after the fact. A human overrule of an auto decision writes a disagreement record and sets that gate kind of that lane back to `shadow` at once.
 - **FR-017**: `reins gates manual <lane> <gate>` (human-only) sets a gate back to `shadow` or `human` at any time.
 
 ## Later: dashboard for all projects
 
-Planned as its own session, with no spec yet (owner, 2026-12-17): a new interface for the 007 dashboard (`reins dashboard`) built with React, Vite and Tailwind, the same stack as `arv`'s web UI, across all registered projects. Its requirements, including what it shows from this spec, are written when that work starts.
+Specified in [020](../020-project-dashboard/spec.md). It shows the decision counts of stage 1; agreement (stage 2) is added there when it exists.
 
 ## Success criteria
 

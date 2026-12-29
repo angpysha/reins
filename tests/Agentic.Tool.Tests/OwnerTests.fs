@@ -322,6 +322,11 @@ let ``T026 the kernel line cap holds for the coordinator`` () =
 [<Fact>]
 let ``T014 review triage is a human-only command: the Bash guard blocks it for an agent run`` () =
     Assert.True((Hooks.bashGuardHit [] "reins review triage F-1 reject --reason because").IsSome)
+    // the list decides nothing
+    for free in [ "reins review triage s1 list"; "reins review triage s1 list | head"; "reins review triage s1 list; ls" ] do
+        Assert.True((Hooks.bashGuardHit [] free).IsNone, free)
+    for closed in [ "reins review triage s1 list; reins review triage s1 F-1 accept"; "reins review triage s1 list\nreins review triage s1 OR-final-1 accept"; "reins review triage s1 list accept"; "reins review triage list F-1 accept" ] do
+        Assert.True((Hooks.bashGuardHit [] closed).IsSome, closed)
     Assert.True((Hooks.bashGuardHit [] "reins review findings list s1").IsNone)
 
 [<Fact>]

@@ -6,7 +6,8 @@ adapters. Cursor, Windsurf and Codex get the skills and rules only: `reins step 
 refuses to run a lane there.
 
 **Spec-Driven backbone:** [GitHub Spec Kit](https://github.github.com/spec-kit/) — every phase
-drives a `/speckit.*` command; `spec.md` / `plan.md` / `tasks.md` are canonical. Playbook:
+drives a `/speckit.*` command; `spec.md` / `plan.md` are canonical, and so is the task list: the `br` issues
+with tracker `beads` (`tasks.md` is rendered from them), `tasks.md` with any other tracker. Playbook:
 `core/skills/spec-kit/SKILL.md` (agent-folder skill) · **Checkpoints:** [reference/agent-checkpoints.md](reference/agent-checkpoints.md)
 
 ---
@@ -41,6 +42,7 @@ Day-to-day commands (all print examples with `reins help <command>`):
 | Something looks off | `reins verify` |
 | Resume a session in a new chat | `reins checkpoint resume <session>` |
 | All repos at a glance | `reins dashboard` |
+| What a session cost | `reins usage show <session>` |
 
 Full reference with examples: [reference/cli.md](reference/cli.md).
 
@@ -62,10 +64,10 @@ these pass, in order: **ready manifest → session bound → lane confirmed**.
 | Failure | What you see / next action |
 |---------|----------------------------|
 | Manifest missing or `status` ≠ `ready` (e.g. `needs_adapt`) | Stop. Run `reins install` if needed, then **`/pipeline-adapt mode=init`**. Re-check `pipeline.manifest.json`. |
-| `catalog_version` ≠ `reins version` | Stop. Run `reins update` (keeps your settings, re-links IDEs, verifies). |
+| `catalog_version` ≠ the first number of `reins version` | Stop. Run `reins update` (keeps your settings, re-links IDEs, verifies). |
 | `spec_kit.enabled` but `.specify/` missing | Stop. Run `reins update` (initializes Spec Kit + one integration per IDE). |
 | No `_code_agent/{session}/` or incomplete `state.json` | Stop. Coordinator **creates/resumes** the session and binds Spec Kit twin ids (`feature_directory` + `.specify/feature.json`) before specialists. |
-| `lane_status=pending_human_decision` / no `flow` | Stop. Reply with an explicit lane id from `reins lanes`. Vague “just do it” is not enough — coordinator re-asks; `step next` refuses a session without a confirmed lane. |
+| `lane_status=pending_human_decision` / no `flow` | A small change that fits a lane with `self_start` (`micro`): the coordinator opens it by itself and says so. Else stop. Reply with an explicit lane id from `reins lanes`. Vague “just do it” is not enough — coordinator re-asks; `step next` refuses a session without a confirmed lane. |
 | Verify named MISS (pack skill, beads rule, host projection) | Fix the named gap, re-run verify, then restart SDLC. |
 
 Entry skill: `core/skills/sdlc-orchestrator/SKILL.md` · Agent (preflight):
@@ -85,12 +87,12 @@ Or invoke the **`sdlc-orchestrator`** skill / **`coordinator`** agent.
 
 The coordinator will:
 
-1. **Preflight** — refuse start until manifest is ready, session is bound, and you confirm
-   a lane (see table above).
+1. **Preflight** — refuse start until manifest is ready, session is bound, and the lane is
+   confirmed (see table above).
 2. **Create or resume** `_code_agent/{YYYYMMDD-slug}/` and bind `state.json` to the Spec Kit
    `feature_directory` (and `.specify/feature.json`) **before** any specialist runs.
 3. Propose the **cheapest safe lane** (from `reins lanes`) and wait for your
-   explicit lane id — never silent `flow`.
+   explicit lane id. Only `micro` it opens by itself, for a small change, and tells you in one line.
 4. After confirm: create/switch the **git branch** with the always-on **branch-format**
    skill (`{type}/{ISO-week}-{slug}` when the Spec Kit branch-format preset is installed;
    Spec Kit feature dirs stay `specs/NNN-slug`) and drive the matching **`/speckit.*`**
@@ -99,7 +101,7 @@ The coordinator will:
    run of the role's agent; you approve at each gate.
 6. In lanes with a converge step: review (`/speckit.converge`), then fix + re-review while
    findings remain (cap 3 rounds); an escalation gate appears only when findings remain at the cap.
-7. The `closeout` step (tracker close, PR per manifest `pr.type`) comes after the final gate.
+7. The `closeout` step (the epic in the tracker, PR per manifest `pr.type`) comes after the final gate.
 
 **Session + Spec Kit bind is mandatory on every SDLC start** (including micro/spike), even in
 SPEC-KIT DEGRADED mode. See [lanes-and-checkpoints.md](lanes-and-checkpoints.md) and
@@ -117,11 +119,27 @@ flowchart and step table are **generated from the lane packages** in
 lists the lanes of your install (packs and project lanes included).
 
 The coordinator **proposes** the **cheapest safe lane** and waits for your explicit lane id.
+A lane with `self_start: true` (`micro`) it opens without asking when the change fits: no API, data,
+infrastructure or auth change, and not more than three files expected. You then approve once, the finished change.
 If you ask for a heavier lane than needed, it **warns you** to save tokens; you can override.
 
 **Practical guide:** [lanes-and-checkpoints.md](lanes-and-checkpoints.md)
 
 Tag: `flow: <lane id>` on the tracker issue + `state.json`.
+
+### No agent work outside a lane
+
+`reins lane-only on` (in a terminal) switches a rule on for a workspace and its session copies: without a run in
+progress no agent changes a file there or in a listed repo. An edit is blocked, and the message says how to go on: the
+agent opens a `micro` session itself for a small change, and proposes a lane for a larger one. Files git ignores,
+`_code_agent/`, `specs/` and `.agents/` stay free.
+
+Only you free a chat, one at a time: type `reins off` as a whole message in Claude Code (`reins on` ends it), or run
+`reins lane-only bypass --chat ID` in a terminal, which is the only way for Copilot. The block names the command with the
+id. A new chat is under the rule again. The files a freed chat changed are kept for the dashboard, without their content.
+
+The rule works through the hooks of `reins`, so a host without them does not have it, and a command is checked by its text
+alone: a script or a build tool that writes files is not seen.
 
 ---
 
@@ -169,7 +187,7 @@ flowchart LR
 | 4 | **Requirements** | BA | `/speckit.specify` (finalize) | `spec.md` (canonical) + `REQ-NNNN-*.md` supplement + mermaid |
 | 5 | **Design** | Architect | `/speckit.plan` + `/speckit.checklist` | `plan.md` (canonical) + SDD, TDD, optional ADR + mermaid |
 | 5→6 | **Design context** | Architect (hub: design-context) | optional `/speckit.design-context.critique` then `/speckit.design-context.scan` if thin | `design-context.md`, ADRs/RFCs, task-split hints (supplements; critique is readonly) |
-| 6 | **Planning** | Team Lead + DevOps | `/speckit.tasks` → `/speckit.analyze` → `/speckit.taskstoissues` | `tasks.md` (canonical) + `br` tasks, implementation plan, infra |
+| 6 | **Planning** | Team Lead + DevOps | `/speckit.tasks` → `/speckit.analyze` | `br` issues (canonical) + rendered `tasks.md`, implementation plan, infra; without `beads`: `tasks.md` (canonical) |
 | 7 | **Implementation** | Developer | `/speckit.implement` (one card per parallel task) | Code (steps 7.1–7.9) |
 | 8 | **Testing** | Tester | — (one `test` step for the whole batch) | Adversarial tests + `TEST-NNNN-*.md` |
 | 8→9 | **Converge** | Team Lead (review role) | `/speckit.converge`; fix with `/speckit.implement` while findings remain (cap 3) | Findings list; escalation gate only if findings remain at the cap |
@@ -190,7 +208,7 @@ The **constitution** (`.specify/memory/constitution.md`, seeded from `PROJECT.md
 | Phase 5 | **Grill** — design alternatives | `architect` | `/speckit.plan` |
 | Phase 5→6 | **Critique** — architecture sufficiency (readonly) | `design-context` | `/speckit.design-context.critique`; scan if recommended |
 | Phase 6 | **Critique** — plan + DoR | `team-lead` + human | `/speckit.analyze` before gate |
-| Phase 7.1–7.3 | **Grill** — code plan + mermaid (session artifact) | `developer` | reads `tasks.md` |
+| Phase 7.1–7.3 | **Grill** — code plan + mermaid (session artifact) | `developer` | reads the card's task (`br show`, or `tasks.md`) |
 | Phase 8 | **Critique** — adversarial tests | `tester` | — |
 | Phase 8→9 | **Critique** — converge review | `team-lead` | `/speckit.converge` |
 
@@ -228,9 +246,24 @@ The coordinator gives each agent a **small brief** (file paths, not full chat hi
 The **team-lead** splits work so **one tracker task = one developer assignment**. The plan
 includes **parallel tracks** (disjoint file ownership) and mermaid DAG + workflow diagrams.
 
-The planning handoff lists `parallel_tasks` (each with its files); the lane's `implement`
+The planning handoff lists `parallel_tasks` (each with its files). With tracker `beads` the `id` of each is
+its `br` id, and `reins step done` refuses an id `br show` does not find, and a task listed before one it waits
+for. The lane's `implement`
 fan-out gives **one card and one developer run per task** — never two tasks in one brief.
 Tasks whose files overlap get sequential cards.
+
+### Workspace with several repositories
+
+`reins` is installed once, in the folder above the repositories, and `reins repos` lists them. Then:
+
+- The requirements, plan and tasks briefs list the repos with their role and what each depends on.
+- A task changes files of **one repo**. `step done` refuses a task with files in two, or with a folder above several (`apps/`).
+- Tasks of a repo come before those of a repo that depends on it. The other order is a warning at `step done` and on the tasks gate. Tasks of one batch can still run at the same time, and `reject` at that gate ends the run in the shipped lanes: no command redoes only the tasks.
+- A card that declares no files (a fix after the review, a test step, the micro lane) gets the list of repos with their commands, and the agent finds out which one the work is in.
+- `reins` takes the repo of a card from its files. The brief names its folder, branch, packs, and build, test and format commands; skills and modules of other stacks are left out. A pack that is not installed in the workspace is a WARN with the fix (a FAIL in `reins verify`); the card still goes out.
+- Give each repo its own test command. Without one its cards and the test gate use the workspace's: a script of a pack then works on that repo, any other command may not cover it, and `reins verify`, the brief and the gate say so.
+- A listed repo may be a link to a repository outside the workspace, for example while an older setup still uses it: `ln -s ../old/api api`, then `reins repos add api`. Put `/api` in `.gitignore`, without a slash at the end. What the older setup changes there while a card is out counts as the change of the card, so work in a session copy when both are in use. Run `reins` commands in the workspace folder, or with `--target`: from inside a linked repo the workspace is not found.
+- Two sessions at the same time need a folder each: `reins worktree add <session>` makes a copy with a worktree of every repo ([install.md](install.md#two-sessions-at-the-same-time)).
 
 ## Developer steps (Phase 7)
 
@@ -246,7 +279,7 @@ Tasks whose files overlap get sequential cards.
 | 7.6 | Integration tests *(if API/DB/blob touched)* |
 | 7.7 | Polish — warnings, analyzers, format |
 | 7.8 | Dev gate + tests |
-| 7.9 | Handoff (`reins step done`) → the lane's next step (`test` for the batch, then converge review) |
+| 7.9 | Handoff (`reins step done`; with tracker `beads` it closes the issue) → the lane's next step (`test` for the batch, then converge review) |
 
 Code must follow [dotnet-code-style.mdc](dotnet-code-style.mdc).
 
@@ -256,8 +289,15 @@ Code must follow [dotnet-code-style.mdc](dotnet-code-style.mdc).
 
 ## Planning with beads (`br`)
 
-Work items live in **beads_rust** (`br`), not in checkpoints. **Never use `bd`** — legacy CLI;
+With tracker `beads` (the default) work items live in **beads_rust** (`br`), not in checkpoints or `tasks.md`. **Never use `bd`** — legacy CLI;
 hard lock: `rules/beads.mdc`.
+
+With an implement card `reins` does the bookkeeping: `reins step next` claims the issue, `reins step done` closes it after it
+accepted the handoff, and both render `tasks.md` again. A card whose issue waits for another card of the batch is held
+and offered when that one is closed. An issue blocked from outside the batch, or assigned to somebody else, is not handed
+out; `step next` says what the human can do. When `br` fails the work goes on, with a `WARN`, and the next command
+tries the close again. The agent writes to `br` only without a card (`/speckit.implement` called by hand). Closeout
+closes the epic and runs `br sync --flush-only`. The commands, for work without a card:
 
 ```bash
 bv --robot-triage          # what to work on next
@@ -324,6 +364,10 @@ pwsh .agents/scripts/sdlc-gates/run-dev-gate.ps1
 pwsh .agents/scripts/sdlc-gates/run-test-gate.ps1
 ```
 
+In a workspace of several repositories the dev and test gates run every listed repo and then the workspace's own command
+(a script of a pack as that command runs for each repo without its own instead);
+`-Repo <id>` runs one repo, and the brief of a card of a repo names it so.
+
 Agents self-check; the **coordinator re-runs** the gate authoritatively before advancing.
 
 ---
@@ -332,7 +376,7 @@ Agents self-check; the **coordinator re-runs** the gate authoritatively before a
 
 | Layer | Path | Role |
 |-------|------|------|
-| **Spec Kit (canonical)** | `specs/NNN-slug/{spec,plan,tasks}.md` | SDD backbone — keyed via `.specify/feature.json` / session; git branch may use `{type}/{week}-{slug}` |
+| **Spec Kit (canonical)** | `specs/NNN-slug/{spec,plan}.md`; `tasks.md` is rendered from `br` with tracker `beads` | SDD backbone — keyed via `.specify/feature.json` / session; git branch may use `{type}/{week}-{slug}` |
 | **Session (working)** | `_code_agent/{session}/artifacts/sdlc/…` | REQ/SDD/TDD supplements, code plans, gate logs |
 | **Published (final)** | `docs/sdlc/…` | After Phase 9 approval (`publish-sdlc.ps1`) |
 
@@ -429,10 +473,10 @@ Coordinator tags `flow: short` → spec → plan → tasks (one card per paralle
 ### Trivial one-file change (micro)
 
 ```text
-Run SDLC for: fix typo in log message in RateLimitService (micro lane)
+Run SDLC for: fix typo in log message in RateLimitService
 ```
 
-Coordinator tags `flow: micro` → minimal spec → your approval → implement (code plan in `_code_agent/.../artifacts/tasks/`, unit tests) → your approval → closeout/PR. No plan, tasks, test or review step.
+Coordinator opens `micro` by itself, says so and tags `flow: micro` → minimal spec → implement (code plan in `_code_agent/.../artifacts/tasks/`, unit tests) → your approval of the short spec and the change → closeout/PR. No plan, tasks, test or review step. When more than three files changed (tests, `_code_agent/` and `specs/` not counted), the gate says so in a `WARN`; reject when the work needs a larger lane.
 
 ### Exploration (spike)
 

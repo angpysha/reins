@@ -18,4 +18,19 @@ applies_to: [implement]
 | **7.8 Dev gate** | `.agents/scripts/sdlc-gates/run-dev-gate.ps1` + tests | All green or loop to 7.4 |
 | **7.9 Handoff** | Update `br` issue; return to coordinator | Issue updated, **not** closed |
 
+**Card of a repo** (the brief has a `Repo:` line): the code is in that folder, a git repository of its own.
+
+- Run `git` and search for code there. Paths in the handoff stay relative to the workspace.
+- Build, test and format with the commands of the brief, each in the folder it names. They replace `build.command`,
+  `test.command` and `format.command`, and the scripts, wherever a module names those.
+- A command marked as one that may not cover this repo is the workspace's: look at what it built or tested, and say in the
+  summary of the handoff whether that was this repo.
+- 7.8 is both gate scripts with `-Repo <id>`, as the brief names them, run in the workspace folder: they run that repo's
+  build and tests and scan that repo for secrets.
+- Load only modules of the packs the brief names and of the core; a module of another stack is refused at `step done`.
+- Do not change another repo: `step done` refuses it. Say in the handoff what is needed there.
+
+**Card that declares no files** (the brief lists the repos to choose from): find out from the task and the findings which
+repo the work is in, then work by the rules above with that id. Prefer one repo; name in the handoff each repo you changed.
+
 **Short / micro flow:** 7.1–7.4 + 7.5 (required) + 7.7 + 7.8 + 7.9 — skip 7.6.

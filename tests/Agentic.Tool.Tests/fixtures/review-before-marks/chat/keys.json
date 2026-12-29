@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "port": null,
+  "keys": [
+    {
+      "name": "mine",
+      "kind": "ssh_key",
+      "added": "2026-12-24T12:00:00Z",
+      "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN\u002BQwwTfms9Vo4tOpawb/886jWTe\u002BuQEKfKSiW1qWP83",
+      "file": "mine"
+    }
+  ],
+  "events": [
+    {
+      "at": "2026-12-24T12:00:00Z",
+      "what": "added",
+      "name": "mine",
+      "kind": "ssh_key",
+      "by": "",
+      "fingerprint": "SHA256:ZsOsdEIeEB3czJ82XEVX1E2JNIStyQ4hlZ9gux5ChWc",
+      "public": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN\u002BQwwTfms9Vo4tOpawb/886jWTe\u002BuQEKfKSiW1qWP83"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+diff --git a/src/a.txt b/src/a.txt
+index f719efd..2bdf67a 100644
+--- a/src/a.txt
++++ b/src/a.txt
+@@ -1 +1 @@
+-two
++three

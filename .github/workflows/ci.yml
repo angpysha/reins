@@ -18,12 +18,32 @@ env:
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
 
 jobs:
+  # The test suite is run in parts, a job each. The parts are named in one place, .github/scripts/test-parts.sh.
+  plan:
+    name: test parts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.parts.outputs.matrix }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: parts
+        run: |
+          matrix="$(bash .github/scripts/test-parts.sh matrix)"
+          echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
+
   test:
-    name: test (${{ matrix.os }})
+    name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
+    needs: plan
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -53,12 +73,74 @@ jobs:
       - name: Build
         run: dotnet build tests/Agentic.Tool.Tests/Agentic.Tool.Tests.fsproj --configuration Release --no-restore
 
+      # Every test is in exactly one part of this OS; asked once per OS, before its tests.
+      - name: The parts hold every test once
+        if: matrix.part == matrix.parts
+        env:
+          OS: ${{ matrix.os }}
+        run: bash .github/scripts/test-parts.sh check "$OS"
+
       - name: Test
-        run: dotnet test tests/Agentic.Tool.Tests/Agentic.Tool.Tests.fsproj --configuration Release --no-build --logger "console;verbosity=normal"
+        env:
+          OS: ${{ matrix.os }}
+          PART: ${{ matrix.part }}
+        # the filter on a line of its own: a failure of the script stops the step, and no empty filter runs everything
+        run: |
+          filter="$(bash .github/scripts/test-parts.sh filter "$OS" "$PART")"
+          dotnet test tests/Agentic.Tool.Tests/Agentic.Tool.Tests.fsproj --configuration Release --no-build --logger "console;verbosity=normal" --filter "$filter"
 
       - name: Release version rules (table test)
+        if: matrix.part == matrix.parts
         shell: pwsh
         run: ./.github/scripts/test-validate-release-version.ps1
+
+  web:
+    name: dashboard page and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install
+        working-directory: web
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: web
+        run: npm run typecheck
+
+      - name: Test
+        working-directory: web
+        run: npm test
+
+      - name: Build
+        working-directory: web
+        run: npm run build
+
+      # The way the release packs: the package must hold the page.
+      - name: Pack
+        shell: pwsh
+        run: ./scripts/build-tool.ps1 -Pack -ArtifactsDir (Join-Path $env:RUNNER_TEMP 'nupkg')
+
+      - name: The package holds the page
+        run: |
+          for package in "${RUNNER_TEMP}"/nupkg/Reins.*.nupkg; do
+            unzip -l "$package" | grep -E '/webui/index\.html$'
+          done
 
   secret-scan:
     name: secret scan (gitleaks)

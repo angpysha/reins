@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "id": "gd-20261226T090000000Z-91a9dcf6",
+  "record": "review_answer",
+  "gate": "review-impl",
+  "gate_kind": "review",
+  "lane": "pipeline-micro",
+  "run_key": "",
+  "engine_run": "r1",
+  "session": "s1",
+  "feature": "",
+  "task": "",
+  "saw": [
+    {
+      "ref": "_code_agent/s1/review/round-1/package.md",
+      "sha256": "dd24b0e5635982211ce72a0ad523aba0c06ef9d9230650da4efb8d941442ea62"
+    },
+    {
+      "ref": "_code_agent/s1/review/round-1/diff.patch",
+      "sha256": "d5baf94544e12f1e8eb36c649a5cd0868c1020a72ff22ceabbcb643180d9876b"
+    }
+  ],
+  "recommendations": [],
+  "answer": "approved",
+  "reason": "",
+  "reason_redacted": false,
+  "source": "ssh_key",
+  "attestation": "human-attested",
+  "at": "2026-12-26T09:00:00Z",
+  "supersedes": "",
+  "review": {
+    "round": 1,
+    "review_id": "rev-a3d0c620"
+  },
+  "proof": {
+    "way": "ssh_key",
+    "name": "mine",
+    "verify_with": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILW1iv4jM6RV3m1TJqObKnfi0sOaRuOSmRjFE3Bkyzdx",
+    "text": "reins answer, version 1\nnumber:    9f9f251f7c498be5c9f36f929a9767eb9bd53ad1f0bee9c62995e665f87dd21c\nfor:       round 1 of the review rev-a3d0c620, for the gate review-impl\nworkspace: shop (e8f063391ee0c536)\nsession:   s1\nrun:       r1\nanswer:\n  verdict: approved, for the whole round\nshown (sha256, file):\n  dd24b0e5635982211ce72a0ad523aba0c06ef9d9230650da4efb8d941442ea62  _code_agent/s1/review/round-1/package.md\n  d5baf94544e12f1e8eb36c649a5cd0868c1020a72ff22ceabbcb643180d9876b  _code_agent/s1/review/round-1/diff.patch\n",
+    "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgtbWK/iMzpFXebVMmo5sqd+LSw5\npG45KZGMUTcGTLN3EAAAAMcmVpbnMtYW5zd2VyAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQA5+xDUmXq1uKrZhpm45jEcDu2W6ip5xJ28Nu315paGzJl55HWnTJA\nDDO03FjIU0W/IC/FXJO0qTyVT8YmAZXgA=\n-----END SSH SIGNATURE-----\n"
+  }
+}

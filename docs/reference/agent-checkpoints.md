@@ -58,7 +58,7 @@ _code_agent/
 
 | Location | When | Contents |
 |----------|------|----------|
-| `specs/NNN-slug/` | Per feature branch (Spec Kit) | **Canonical** `spec.md`, `plan.md`, `tasks.md` |
+| `specs/NNN-slug/` | Per feature branch (Spec Kit) | **Canonical** `spec.md`, `plan.md`; `tasks.md` (rendered from `br` with tracker `beads`) |
 | `.specify/memory/constitution.md` | Long-lived (adapt) | Project principles (from `PROJECT.md`) |
 | `_code_agent/{session}/artifacts/sdlc/` | Phases 1–8 (working) | REQ/SDD/TDD supplements, API contracts, TEST, ADR, closeout drafts |
 | `docs/sdlc/` | After Phase 9 approval | **Final** published docs only (`publish-sdlc.ps1`) |
@@ -108,7 +108,8 @@ why those commands emit TOON while writes stay JSON.
 ```
 
 After human lane confirm, also set `lane_status`, `flow`, and `lane_decision_source`
-(never set `flow` without confirmation). Checkpoint step commands may also maintain
+(never set `flow` without confirmation). A lane with `self_start: true` (`micro`) the coordinator
+confirms itself, with `lane_decision_source=agent_self_start`; `step next` refuses that value for any other lane. Checkpoint step commands may also maintain
 legacy keys (`session_code`, `lane`, `current_phase`, `linked_req`) — keep them in sync
 with the contract fields when both are present.
 

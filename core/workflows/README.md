@@ -18,7 +18,10 @@ Or manually:
 specify workflow add --dev /path/to/ai-dev-pipeline/core/workflows/pipeline-short
 ```
 
-## Run after human lane confirm
+## Run after the lane is confirmed
+
+The human names the lane. Only a lane with `self_start: true` in `lane.yml` (`micro`) may be confirmed by
+the agent itself (`lane_decision_source=agent_self_start`); `step next` refuses that for any other.
 
 A lane run is started and advanced only through the tool. Do not call
 `specify workflow run` or `specify workflow resume` directly: that skips the run

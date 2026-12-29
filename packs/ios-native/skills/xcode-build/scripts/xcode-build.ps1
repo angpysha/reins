@@ -23,7 +23,8 @@ param(
     [string]$SigningIdentity = $env:APPLE_CERTIFICATE_SIGNING_IDENTITY,
     [string]$ProvisioningProfileUuid = $env:APPLE_PROV_PROFILE_UUID,
     [string]$ProvisioningProfileName = '',
-    [string]$ExportOptionsPlist = ''
+    [string]$ExportOptionsPlist = '',
+    [string]$Folder = ''   # the repo to build (else REINS_REPO_FOLDER), in a workspace that lists several
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,7 +40,8 @@ if ($Action -eq 'archive') {
         -Configuration $Configuration -Platform $Platform -Destination $Destination `
         -OutputDir $OutputDir -SigningStyle Manual `
         -TeamId $TeamId -SigningIdentity $SigningIdentity `
-        -ProvisioningProfileUuid $ProvisioningProfileUuid -ProvisioningProfileName $ProvisioningProfileName
+        -ProvisioningProfileUuid $ProvisioningProfileUuid -ProvisioningProfileName $ProvisioningProfileName `
+        -Folder $Folder
     exit $LASTEXITCODE
 }
 
@@ -47,10 +49,15 @@ if ($Action -eq 'export') {
     Write-Warning 'xcode-build -Action export is deprecated — use skills/xc-export instead.'
     $exportScript = Join-Path $PSScriptRoot '..' '..' 'xc-export' 'scripts' 'xc-export.ps1'
     & pwsh -NoProfile -File $exportScript `
-        -Scheme $Scheme -OutputDir $OutputDir -Method $Method -ExportOptionsPlist $ExportOptionsPlist
+        -Scheme $Scheme -OutputDir $OutputDir -Method $Method -ExportOptionsPlist $ExportOptionsPlist `
+        -Folder $Folder
     exit $LASTEXITCODE
 }
 
+if ($Folder -or (-not $Workspace -and -not $Project)) {
+    $repoFolder = Resolve-RepoFolder $Folder
+    if ($repoFolder) { Set-Location $repoFolder; Write-Host ">> folder: $repoFolder" }
+}
 $container = Resolve-XcodeContainer -Workspace $Workspace -Project $Project
 $Scheme = Resolve-XcodeScheme -ContainerArgs $container.Args -Scheme $Scheme
 if (-not $Destination) {

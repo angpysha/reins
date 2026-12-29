@@ -10,3 +10,12 @@ core/skills/domain-modeling/ADR-FORMAT.md eol=lf -text
 
 # Git hooks run through sh (Git for Windows too): keep LF so the shebang and lines parse.
 .githooks/* text eol=lf
+
+# Stored rounds of a review: their packages, records and signatures name the sha256 of these bytes.
+tests/Agentic.Tool.Tests/fixtures/review-before-marks/** eol=lf -text
+
+# F# texts of several lines hold the line ends of their file: a build on Windows has the same texts as the package, which is built on Linux.
+*.fs text eol=lf
+
+# CI runs these with bash, on Windows too.
+.github/scripts/*.sh text eol=lf

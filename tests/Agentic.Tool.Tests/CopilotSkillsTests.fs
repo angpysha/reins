@@ -45,16 +45,18 @@ let private withProject (body: string -> unit) =
         deleteTree root
 
 /// Runs sync-to-host.ps1 for the copilot host; `noLinks` simulates a machine that cannot create links (REINS_NO_LINKS).
-let private sync (root: string) (noLinks: bool) : string =
+let private syncHost (host: string) (root: string) (noLinks: bool) : string =
     match Tools.resolveExecutable "pwsh" with
     | None -> failwith "pwsh missing"
     | Some pwsh ->
         let script = Path.Combine(checkout (), "scripts", "sync-to-host.ps1")
         let env = if noLinks then "$env:REINS_NO_LINKS='1'; " else "$env:REINS_NO_LINKS=''; "
-        let cmd = env + "& '" + script.Replace("'", "''") + "' -Target '" + root.Replace("'", "''") + "' -AgentHost copilot; exit $LASTEXITCODE"
+        let cmd = env + "& '" + script.Replace("'", "''") + "' -Target '" + root.Replace("'", "''") + "' -AgentHost " + host + "; exit $LASTEXITCODE"
         let r = Tools.runArgv pwsh [ "-NoProfile"; "-NonInteractive"; "-Command"; cmd ] root 120000
         Assert.True((r.ExitCode = Some 0), $"sync failed: {r.Output}")
         r.Output
+
+let private sync = syncHost "copilot"
 
 let private whenPwsh (body: unit -> unit) =
     match Tools.resolveExecutable "pwsh" with
@@ -146,3 +148,30 @@ let ``the copy fallback projects, refreshes and removes copies when links are un
 let ``agent edits of .github/skills stay guarded and verify scans the folder`` () =
     Assert.Equal(Some ".github/skills/", Hooks.guardedArea ".github/skills/pipeline-setup/SKILL.md")
     Assert.Contains(".github/skills", Verify.hostSkillDirs)
+
+[<Fact>]
+let ``the sync of a host with a folder of its own raises no error`` () =
+    whenPwsh (fun () -> withProject (fun root -> Assert.DoesNotContain("Exception", syncHost "claude" root false)))
+
+/// Runs sync-to-host.ps1 for an arbitrary host; returns exit code and output.
+let private syncFor (root: string) (hostName: string) : int option * string =
+    match Tools.resolveExecutable "pwsh" with
+    | None -> failwith "pwsh missing"
+    | Some pwsh ->
+        let script = Path.Combine(checkout (), "scripts", "sync-to-host.ps1")
+        let cmd = "& '" + script.Replace("'", "''") + "' -Target '" + root.Replace("'", "''") + "' -AgentHost " + hostName + "; exit $LASTEXITCODE"
+        let r = Tools.runArgv pwsh [ "-NoProfile"; "-NonInteractive"; "-Command"; cmd ] root 120000
+        r.ExitCode, r.Output
+
+// First end-to-end run (014 E2 tails): a host layout without a `shared` key (every host but copilot) made the script read a missing
+// hashtable key under StrictMode: "PropertyNotFoundException ... 'shared'" three times per host on every install and update.
+[<Fact>]
+let ``claude sync runs without a PropertyNotFoundException for the shared key`` () =
+    whenPwsh (fun () ->
+        withProject (fun root ->
+            let code, out = syncFor root "claude"
+            Assert.Equal(Some 0, code)
+            Assert.DoesNotContain("PropertyNotFoundException", out)
+            Assert.DoesNotContain("'shared'", out)
+            Assert.Contains("sync complete (claude)", out)
+            Assert.True(isLinkAt root ".claude/skills/checkpoint" || File.Exists(Path.Combine(root, ".claude", "skills", "checkpoint", "SKILL.md")))))

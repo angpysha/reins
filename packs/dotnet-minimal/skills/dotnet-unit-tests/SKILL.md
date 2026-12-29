@@ -38,6 +38,10 @@ pwsh $Tests -Filter "FullyQualifiedName~RateLimit"
 pwsh $Tests -NoCoverage
 ```
 
+In a workspace that lists several repos the script needs the one to work on: `-Folder <folder of the repo>` (or the
+variable `REINS_REPO_FOLDER`); it does not guess. The results are then in
+`TestResults/<folder of the repo>/` of the workspace.
+
 ## Outputs (Azure DevOps)
 
 All paths are **repo-relative** — stable for CI and `Publish*@2` tasks.

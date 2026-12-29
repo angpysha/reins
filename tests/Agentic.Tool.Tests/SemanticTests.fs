@@ -611,7 +611,8 @@ let ``the setup skill keeps its size, names the step and its module`` () =
 
 let private json (out: string) = JsonNode.Parse(out).AsObject()
 let private jstr (o: JsonObject) (k: string) = o[k].GetValue<string>()
-let private now = DateTimeOffset.UtcNow
+/// Read at each use: a time taken once, when the run starts, is older than the commits of a test that runs a minute later.
+let private now () = DateTimeOffset.UtcNow
 let private never (fake: Fake) =
     // status and print never build
     Assert.DoesNotContain(fake.Calls, fun (a, _) -> a |> List.contains "index" || a.Head = "mcp-codebase-ingest")
@@ -632,13 +633,13 @@ let ``codesearch status: absent, fresh, stale, partial and unknown, each with it
     withProject (manifestWith "codesearch") (fun dir ->
         let fake = Fake("codesearch")
         fake.StatsNoDb <- true
-        writeDb dir (now.AddMinutes 1.0) false
+        writeDb dir ((now ()).AddMinutes 1.0) false
         Semantic.withProvider fake.Provider (fun () ->
             Assert.Contains("semantic index: absent", (let _, o, _ = runCli dir [ "status" ] in o))))
     // fresh by the provider's timestamp: built outside reins, no stamp yet
     withProject (manifestWith "codesearch") (fun dir ->
         let fake = Fake("codesearch")
-        writeDb dir (now.AddMinutes 1.0) false
+        writeDb dir ((now ()).AddMinutes 1.0) false
         Semantic.withProvider fake.Provider (fun () ->
             let _, out, _ = runCli dir [ "status" ]
             Assert.Contains("semantic index: fresh", out)
@@ -660,7 +661,7 @@ let ``codesearch status: absent, fresh, stale, partial and unknown, each with it
     // stale: the provider marks the index partial, whatever its time
     withProject (manifestWith "codesearch") (fun dir ->
         let fake = Fake("codesearch")
-        writeDb dir (now.AddMinutes 1.0) true
+        writeDb dir ((now ()).AddMinutes 1.0) true
         Semantic.withProvider fake.Provider (fun () ->
             let _, out, _ = runCli dir [ "status" ]
             Assert.Contains("semantic index: stale", out)
@@ -695,7 +696,7 @@ let ``mcp-codebase-search status: absent, fresh by path under another name, stal
     // absent: the list holds only another project
     withProject (manifestWith "mcp-codebase-search") (fun dir ->
         let fake = Fake("mcp-codebase-search")
-        fake.Codebases <- [ "other-proj", "/somewhere/else", iso now ]
+        fake.Codebases <- [ "other-proj", "/somewhere/else", iso (now ()) ]
         Semantic.withProvider fake.Provider (fun () ->
             let _, out, _ = runCli dir [ "status" ]
             Assert.Contains("semantic index: absent", out)
@@ -705,7 +706,7 @@ let ``mcp-codebase-search status: absent, fresh by path under another name, stal
     // fresh: ingested earlier under the human's own name, matched by path; the stamp is written with that name
     withProject (manifestWith "mcp-codebase-search") (fun dir ->
         let fake = Fake("mcp-codebase-search")
-        fake.Codebases <- [ "my-old-name", me dir, iso (now.AddMinutes 1.0) ]
+        fake.Codebases <- [ "my-old-name", me dir, iso ((now ()).AddMinutes 1.0) ]
         Semantic.withProvider fake.Provider (fun () ->
             let _, out, _ = runCli dir [ "status" ]
             Assert.Contains("semantic index: fresh", out)
@@ -724,7 +725,7 @@ let ``mcp-codebase-search status: absent, fresh by path under another name, stal
     // fresh, matched by the worktree name when the path differs
     withProject (manifestWith "mcp-codebase-search") (fun dir ->
         let fake = Fake("mcp-codebase-search")
-        fake.Codebases <- [ Semantic.indexName dir, "/moved/away", iso (now.AddMinutes 1.0) ]
+        fake.Codebases <- [ Semantic.indexName dir, "/moved/away", iso ((now ()).AddMinutes 1.0) ]
         Semantic.withProvider fake.Provider (fun () ->
             Assert.Contains("semantic index: fresh", (let _, o, _ = runCli dir [ "status" ] in o))))
     // stale: the provider's own time is older than the last change
@@ -769,7 +770,7 @@ let ``status of none and of a provider that is not installed says so in json too
 let ``an index built outside reins gets the reins stamp from the status check, and the leads work`` () =
     withProject (manifestWith "codesearch") (fun dir ->
         let fake = Fake("codesearch")
-        writeDb dir (now.AddMinutes 1.0) false
+        writeDb dir ((now ()).AddMinutes 1.0) false
         Semantic.withProvider fake.Provider (fun () ->
             Assert.Equal("not-built", (Semantic.leads dir "invoice" 5).State)
             let _, out, _ = runCli dir [ "status" ]
@@ -864,7 +865,7 @@ let ``setup branch: a fresh index skips the build, every other state shows the m
         setup dir
         Semantic.withProvider (Fake("codesearch")).Provider (fun () ->
             jstr (json (let _, o, _ = runCli dir [ "status"; "--json" ] in o)) "setup_action")
-    withProject (manifestWith "codesearch") (fun dir -> Assert.Equal("skip-existing", actionFor (fun d -> writeDb d (now.AddMinutes 1.0) false) dir))
+    withProject (manifestWith "codesearch") (fun dir -> Assert.Equal("skip-existing", actionFor (fun d -> writeDb d ((now ()).AddMinutes 1.0) false) dir))
     withProject (manifestWith "codesearch") (fun dir -> Assert.Equal("manual-build", actionFor (fun d -> writeDb d (DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero)) false) dir))
     withProject (manifestWith "codesearch") (fun dir -> Assert.Equal("manual-build", actionFor (fun d -> Directory.CreateDirectory(Path.Combine(d, ".codesearch.db")) |> ignore) dir))
     withProject (manifestWith "codesearch") (fun dir -> Assert.Equal("manual-build", actionFor ignore dir))

@@ -5,27 +5,42 @@ version: 1
 speckit_verified:
   min: "0.15.1"
   max: "0.16.4"
+# Per package:
+#   priority    presets only: Spec Kit's resolution priority (a lower number has precedence; a user's preset has 10 by
+#               default and so comes after ours in a command). Of the presets that append to one command, the higher
+#               number comes first in the installed text: br-task-graph, render-tasks, grill-tasks.
+#   applies_if  optional manifest condition "<manifest.path>=<value>", as in core/tools.yml. Where it does not hold the
+#               package is not installed, and an installed one is removed (another tracker than beads).
 packages:
   - id: branch-format
     kind: preset
     source: local
     path: presets/branch-format
+    priority: 20
   - id: br-task-graph
     kind: preset
     source: local
     path: presets/br-task-graph
-  - id: grill-tasks
-    kind: preset
-    source: local
-    path: presets/grill-tasks
+    priority: 23
+    applies_if: "tracker.type=beads"
   - id: render-tasks
     kind: preset
     source: local
     path: presets/render-tasks
+    priority: 22
+    applies_if: "tracker.type=beads"
+  - id: grill-tasks
+    kind: preset
+    source: local
+    path: presets/grill-tasks
+    priority: 21
+    applies_if: "tracker.type=beads"
   - id: implement-br-task
     kind: preset
     source: local
     path: presets/implement-br-task
+    priority: 21
+    applies_if: "tracker.type=beads"
   - id: design-context
     kind: extension
     source: local

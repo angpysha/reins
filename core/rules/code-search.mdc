@@ -12,6 +12,8 @@ Explore the repo in this order (spec 014 FR-057..063; playbook `skills/code-sear
 3. **structural** — ast-grep; 4. **fallback** — Grep, Glob, Read
 5. **semantic** (codesearch, mcp-codebase-search; the human picks one, default none: `code_intel.semantic.provider`) — leads only, listed `[semantic]` in the brief; confirm with 2–4
 
+Several repositories (`workspace.repos`): search in each repo's folder; a search from the workspace folder skips repos its `.gitignore` names.
+
 Before changing a public signature or deleting a symbol, confirm callers with a live `query` or `structural` lookup and
 name it; a slice alone is not enough. Config: `code_intel.map.*`, `code_search.primary` (the `query` provider).
 

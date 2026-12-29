@@ -3,8 +3,16 @@
   Render specs/<feature>/tasks.md as a projection of the canonical br task graph.
 
 .DESCRIPTION
-  Contract: specs/011-speckit-tasks-beads/contracts/tasks-md-projection.md
   Asserts beads readiness first. Never imports markdown into br. Never uses bd.
+
+  One line per issue with the feature label, epics aside, in dependency order:
+    - [ ] T001 [P] `<br id>` Title - first line of the description (files: a, b)
+  `T001` is a label for people. An issue keeps the label it has in the present OutFile; a new issue gets the next
+  free number, so on the first run the numbers follow the dependency order. The file keeps the highest number given so
+  far, so the label of a deleted issue is not used again. A `T001` in an issue's title is ignored.
+
+  An OutFile that this script did not write (it lacks the authority notice) is not lost: it is copied to
+  <name>.handmade.md first (.handmade.2.md and so on when that name is taken).
 
 .PARAMETER FeatureLabel
   Label scoping feature issues (e.g. speckit:011-speckit-tasks-beads).
@@ -39,200 +47,203 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-function Get-AssertScriptPath {
-    $here = $PSScriptRoot
-    return (Join-Path $here 'Assert-BeadsReady.ps1')
+function Invoke-BrJson {
+    # stdout as JSON; stderr goes into the error text only, so a warning never breaks the parse.
+    param([string[]]$Arguments)
+    $all = @(& br @Arguments 2>&1)
+    $code = $LASTEXITCODE
+    $err = (@($all | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }) | Out-String).Trim()
+    $out = (@($all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) | Out-String).Trim()
+    if ($code -ne 0) { throw "br $($Arguments -join ' ') failed (exit $code): $out $err" }
+    if (-not $out) { return $null }
+    return ($out | ConvertFrom-Json)
 }
 
-function ConvertFrom-BrJson {
-    param([string]$Text)
-    if ([string]::IsNullOrWhiteSpace($Text)) { return $null }
-    return ($Text | ConvertFrom-Json)
+function Get-Items {
+    # br 0.2.10 answers `list` with { "issues": [...] } and `ready` with a plain array.
+    param($Parsed)
+    if ($null -eq $Parsed) { return @() }
+    if ($Parsed -isnot [System.Array] -and $Parsed.PSObject.Properties.Name -contains 'issues') { return @($Parsed.issues) }
+    return @($Parsed)
 }
 
-function Get-IssueList {
-    param([string]$Label)
-    # Include closed so projection reflects completion state
-    $raw = & br list -l $Label -a --limit 0 --json 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) {
-        throw "br list failed for label '$Label': $raw"
-    }
-    $parsed = ConvertFrom-BrJson $raw
-    if ($null -eq $parsed) { return @() }
-    if ($parsed.PSObject.Properties.Name -contains 'issues') {
-        return @($parsed.issues)
-    }
-    if ($parsed -is [System.Array]) { return @($parsed) }
-    return @($parsed)
+function Get-Field {
+    param($Item, [string]$Name)
+    if ($Item.PSObject.Properties.Name -contains $Name -and $null -ne $Item.$Name) { return $Item.$Name }
+    return ''
 }
 
-function Get-ReadyIdSet {
-    $raw = & br ready --limit 0 --json 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) {
-        return [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    }
-    $parsed = ConvertFrom-BrJson $raw
-    $set = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    $items = @()
-    if ($null -eq $parsed) { return $set }
-    if ($parsed -is [System.Array]) { $items = @($parsed) }
-    elseif ($parsed.PSObject.Properties.Name -contains 'issues') { $items = @($parsed.issues) }
-    else { $items = @($parsed) }
-    foreach ($i in $items) {
-        if ($i.id) { [void]$set.Add([string]$i.id) }
-    }
-    return $set
+function New-IdSet {
+    param([string[]]$Ids = @())
+    $set = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($i in $Ids) { [void]$set.Add($i) }
+    return , $set
 }
 
-function Get-DependsOnIds {
-    param([string]$IssueId)
-    $raw = & br dep list $IssueId --direction down --format json 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) { return @() }
-    try {
-        $parsed = ConvertFrom-BrJson $raw
-    } catch {
-        return @()
+function Test-Rendered {
+    # The authority notice of this script, in its present and its earlier wording.
+    param([string]$Path)
+    foreach ($line in [System.IO.File]::ReadAllLines($Path)) {
+        if ($line -cmatch '^> \*\*Authority:\*\* beads rust \(`br`\)') { return $true }
     }
-    if ($null -eq $parsed) { return @() }
-    $rows = if ($parsed -is [System.Array]) { @($parsed) } else { @($parsed) }
-    $ids = @()
-    foreach ($r in $rows) {
-        $depType = ''
-        if ($r.PSObject.Properties.Name -contains 'type') { $depType = [string]$r.type }
-        # Skip pure parent-child for Mermaid blockers; keep blocking deps
-        if ($depType -eq 'parent-child') { continue }
-        if ($r.PSObject.Properties.Name -contains 'depends_on_id' -and $r.depends_on_id) {
-            $ids += [string]$r.depends_on_id
+    return $false
+}
+
+function Save-Handmade {
+    # Copy a file people wrote next to itself; never over another copy.
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path) -or (Test-Rendered $Path) -or -not ([System.IO.File]::ReadAllText($Path)).Trim()) { return }
+    $folder = Split-Path -Parent $Path
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($Path)
+    $ext = [System.IO.Path]::GetExtension($Path)
+    $copy = Join-Path $folder "$name.handmade$ext"
+    for ($k = 2; Test-Path -LiteralPath $copy; $k++) { $copy = Join-Path $folder "$name.handmade.$k$ext" }
+    [System.IO.File]::Copy($Path, $copy, $false)
+    Write-Host "$Path was not written by this script, so it was copied to $copy before the file is rendered from br. Its done marks and notes are only there: move what still counts into the issues."
+}
+
+function Get-LastLabel {
+    # The highest number given so far, as the file records it; 0 when it does not.
+    param([string]$Path)
+    if (Test-Path -LiteralPath $Path) {
+        foreach ($line in [System.IO.File]::ReadAllLines($Path)) {
+            if ($line -cmatch '^> Last label: `T(\d+)`') { return [int]$Matches[1] }
         }
     }
-    return $ids
+    return 0
 }
 
-function Get-FriendlyId {
-    param([string]$Title, [int]$Index)
-    if ($Title -match '\b(T\d{3})\b') { return $Matches[1] }
-    return ('T{0:D3}' -f $Index)
+function Get-OldLabels {
+    # br id -> label of the lines this script wrote before; the first use of a label counts. Its earlier version put
+    # `[P]` before the label.
+    param([string]$Path)
+    $labels = @{}
+    $used = New-IdSet
+    if (Test-Path -LiteralPath $Path) {
+        foreach ($line in [System.IO.File]::ReadAllLines($Path)) {
+            if ($line -cmatch '^- \[[ xX]\] (?:\[P\] )?(T\d+)(?: \[P\])? `([^`]+)`' -and -not $labels.ContainsKey($Matches[2]) -and $used.Add($Matches[1])) {
+                $labels[$Matches[2]] = $Matches[1]
+            }
+        }
+    }
+    return $labels
+}
+
+function Get-Summary {
+    param($Issue)
+    $text = ([string]$Issue.title -replace '\s+', ' ').Trim()
+    $lines = @(([string](Get-Field $Issue 'description')) -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $files = @($lines | Where-Object { $_ -match '^files?\s*:' } | Select-Object -First 1)
+    $first = @($lines | Where-Object { $_ -notmatch '^files?\s*:' } | Select-Object -First 1)
+    if ($first.Count -gt 0 -and $first[0] -ne $text) { $text = "$text - $($first[0])" }
+    if ($files.Count -gt 0) { $text = "$text (files: $(($files[0] -replace '^files?\s*:\s*', '').Trim()))" }
+    return $text
 }
 
 Push-Location $WorkingDirectory
 try {
     if (-not $SkipReadyAssert) {
-        $assert = Get-AssertScriptPath
-        & pwsh -NoProfile -File $assert -WorkingDirectory $WorkingDirectory
+        & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Assert-BeadsReady.ps1') -WorkingDirectory $WorkingDirectory
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
 
-    $issues = @(Get-IssueList -Label $FeatureLabel)
+    # Closed issues too, so that the file shows what is done.
+    $all = @(Get-Items (Invoke-BrJson @('list', '-l', $FeatureLabel, '-a', '--limit', '0', '--json')))
+    $epics = @($all | Where-Object { (Get-Field $_ 'issue_type') -eq 'epic' })
+    $issues = @($all | Where-Object { (Get-Field $_ 'issue_type') -ne 'epic' })
     if ($issues.Count -eq 0) {
-        Write-Error "No br issues found with label '$FeatureLabel'. Create the graph before rendering."
+        Write-Error "No br tasks found with label '$FeatureLabel'. Create the graph before rendering."
         exit 2
     }
 
-    $ready = Get-ReadyIdSet
-    $sorted = $issues | Sort-Object { $_.id }
-
+    $byId = @{}
+    foreach ($i in $issues) { $byId[[string]$i.id] = $i }
     $depsById = @{}
-    $allIds = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($iss in $sorted) {
-        [void]$allIds.Add([string]$iss.id)
-        $depsById[[string]$iss.id] = @(Get-DependsOnIds -IssueId ([string]$iss.id))
+    foreach ($id in $byId.Keys) {
+        # `parent-child` puts a task under its epic; it is not an order between tasks.
+        $rows = @(Get-Items (Invoke-BrJson @('dep', 'list', $id, '--direction', 'down', '--format', 'json')))
+        $depsById[$id] = @($rows | Where-Object { (Get-Field $_ 'type') -ne 'parent-child' } |
+                ForEach-Object { [string](Get-Field $_ 'depends_on_id') } | Where-Object { $byId.ContainsKey($_) } | Sort-Object -Unique -CaseSensitive)
     }
 
-    # Parallel batch: ready issues that do not depend on another ready in-scope issue
-    $parallelIds = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($iss in $sorted) {
-        $id = [string]$iss.id
-        $st = [string]$iss.status
-        if ($st -eq 'closed') { continue }
-        if (-not $ready.Contains($id)) { continue }
-        $blockedByPeer = $false
-        foreach ($d in $depsById[$id]) {
-            if ($allIds.Contains($d) -and $ready.Contains($d)) { $blockedByPeer = $true; break }
-        }
-        if (-not $blockedByPeer) { [void]$parallelIds.Add($id) }
+    # Dependency order; tasks that are free at the same moment go by creation time, then id.
+    $rank = @{}
+    $n = 0
+    foreach ($id in ($byId.Keys | Sort-Object { ([datetime](Get-Field $byId[$_] 'created_at')).ToUniversalTime() }, { $_ })) { $rank[$id] = $n++ }
+    $order = [System.Collections.Generic.List[string]]::new()
+    $left = [System.Collections.Generic.List[string]]::new([string[]]@($byId.Keys | Sort-Object { $rank[$_] }))
+    while ($left.Count -gt 0) {
+        $next = $left | Where-Object { -not @($depsById[$_] | Where-Object { $left.Contains($_) }) } | Select-Object -First 1
+        if (-not $next) { throw "the dependencies between these issues form a cycle: $($left -join ', ')" }
+        $order.Add($next)
+        [void]$left.Remove($next)
+    }
+
+    # Parallel: more than one task that may start now.
+    $readyNow = New-IdSet @(Get-Items (Invoke-BrJson @('ready', '--limit', '0', '--json')) | ForEach-Object { [string]$_.id })
+    $parallel = New-IdSet @($order | Where-Object { $readyNow.Contains($_) -and (Get-Field $byId[$_] 'status') -ne 'closed' })
+    if ($parallel.Count -lt 2) { $parallel.Clear() }
+
+    $absOut = if ([System.IO.Path]::IsPathRooted($OutFile)) { $OutFile } else { Join-Path $WorkingDirectory $OutFile }
+    $labels = Get-OldLabels $absOut
+    $last = Get-LastLabel $absOut
+    foreach ($l in $labels.Values) { $last = [Math]::Max($last, [int]$l.Substring(1)) }
+    foreach ($id in $order) {
+        if (-not $labels.ContainsKey($id)) { $last++; $labels[$id] = 'T{0:D3}' -f $last }
     }
 
     $sb = [System.Text.StringBuilder]::new()
     [void]$sb.AppendLine("# Tasks: $FeatureTitle")
     [void]$sb.AppendLine()
-    [void]$sb.AppendLine('> **Authority:** beads rust (`br`) is the canonical task graph. This file is a **generated projection**. Do not reverse-sync silent markdown edits into `br`. Never use `bd`.')
-    [void]$sb.AppendLine(">")
+    [void]$sb.AppendLine('> **Authority:** beads rust (`br`) holds the task graph. This file is **rendered** from it: do not edit it, change the issue in `br` and render again. A task is found by its `br` id; `T001` is a label. Never use `bd`.')
+    [void]$sb.AppendLine('>')
     [void]$sb.AppendLine("> Feature label: ``$FeatureLabel``")
+    [void]$sb.AppendLine(('> Last label: `T{0:D3}` (the next new task gets the number after it; a label is never used again)' -f $last))
+    foreach ($e in $epics) { [void]$sb.AppendLine("> Epic: ``$($e.id)`` $($e.title)") }
     [void]$sb.AppendLine()
     [void]$sb.AppendLine('## Parallel execution')
     [void]$sb.AppendLine()
-    if ($parallelIds.Count -eq 0) {
-        [void]$sb.AppendLine('_No parallel-ready batch right now (check `br ready`)._')
-    } else {
-        [void]$sb.AppendLine('Tasks marked `[P]` are currently ready and mutually unblocked per `br`:')
+    if ($parallel.Count -eq 0) {
+        [void]$sb.AppendLine('_Fewer than two tasks may start now (see `br ready`)._')
+    }
+    else {
+        [void]$sb.AppendLine('Tasks marked `[P]` may start now, at the same time:')
         [void]$sb.AppendLine()
-        foreach ($readyId in ($parallelIds | Sort-Object)) {
-            [void]$sb.AppendLine("- ``$readyId``")
-        }
+        # The id first: a list item that starts with `T001` is read as a task line.
+        foreach ($id in ($order | Where-Object { $parallel.Contains($_) })) { [void]$sb.AppendLine("- ``$id`` ($($labels[$id]))") }
     }
     [void]$sb.AppendLine()
     [void]$sb.AppendLine('## Task checklist')
     [void]$sb.AppendLine()
-
-    $idx = 1
-    foreach ($iss in $sorted) {
-        $id = [string]$iss.id
-        $title = [string]$iss.title
-        $status = [string]$iss.status
-        $checked = if ($status -eq 'closed') { 'x' } else { ' ' }
-        $p = if ($parallelIds.Contains($id)) { ' [P]' } else { '' }
-        $friendly = Get-FriendlyId -Title $title -Index $idx
-        $desc = $title
-        if ($iss.description) {
-            $first = ([string]$iss.description -split "`n")[0].Trim()
-            if ($first -and $first -ne $title) { $desc = "$title — $first" }
-        }
-        [void]$sb.AppendLine("- [$checked]$p $friendly ``$id`` $desc")
-        $idx++
+    foreach ($id in $order) {
+        $done = if ((Get-Field $byId[$id] 'status') -eq 'closed') { 'x' } else { ' ' }
+        $p = if ($parallel.Contains($id)) { ' [P]' } else { '' }
+        [void]$sb.AppendLine("- [$done] $($labels[$id])$p ``$id`` $(Get-Summary $byId[$id])")
     }
 
     [void]$sb.AppendLine()
     [void]$sb.AppendLine('## Dependency graph')
     [void]$sb.AppendLine()
+    [void]$sb.AppendLine('An arrow goes from a task to the one that waits for it.')
+    [void]$sb.AppendLine()
     [void]$sb.AppendLine('```mermaid')
     [void]$sb.AppendLine('flowchart TD')
-
-    function Escape-MermaidLabel([string]$s) {
-        return ($s -replace '["\[\]]', '' -replace '\s+', ' ').Trim()
+    foreach ($id in $order) {
+        $text = ("{0} {1}: {2}" -f $labels[$id], $id, $byId[$id].title) -replace '["\[\]`]', '' -replace '\s+', ' '
+        [void]$sb.AppendLine("  $($labels[$id])[`"$($text.Trim())`"]")
     }
-
-    $nodeKeys = @{}
-    $n = 0
-    foreach ($iss in $sorted) {
-        $n++
-        $key = "N$n"
-        $nodeKeys[[string]$iss.id] = $key
-        $label = Escape-MermaidLabel ("{0}: {1}" -f $iss.id, $iss.title)
-        [void]$sb.AppendLine("  $key[`"$label`"]")
+    foreach ($id in $order) {
+        foreach ($dep in ($order | Where-Object { $depsById[$id] -ccontains $_ })) { [void]$sb.AppendLine("  $($labels[$dep]) --> $($labels[$id])") }
     }
-
-    foreach ($iss in $sorted) {
-        $id = [string]$iss.id
-        $toKey = $nodeKeys[$id]
-        foreach ($dep in $depsById[$id]) {
-            if (-not $nodeKeys.ContainsKey($dep)) { continue }
-            # dep --> id  means id depends on dep (dep must finish first)
-            $fromKey = $nodeKeys[$dep]
-            [void]$sb.AppendLine("  $fromKey --> $toKey")
-        }
-    }
-
     [void]$sb.AppendLine('```')
     [void]$sb.AppendLine()
-    [void]$sb.AppendLine('_Generated by core/skills/tasks-beads/scripts/Render-TasksFromBr.ps1_')
+    [void]$sb.AppendLine('_Rendered by Render-TasksFromBr.ps1 (skill tasks-beads)._')
 
-    $absOut = if ([System.IO.Path]::IsPathRooted($OutFile)) { $OutFile } else { Join-Path $WorkingDirectory $OutFile }
     $parent = Split-Path -Parent $absOut
-    if ($parent -and -not (Test-Path -LiteralPath $parent)) {
-        New-Item -ItemType Directory -Path $parent -Force | Out-Null
-    }
+    if ($parent -and -not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+    Save-Handmade $absOut
     [System.IO.File]::WriteAllText($absOut, $sb.ToString())
-    Write-Host "Wrote projection: $absOut ($($sorted.Count) issues)"
+    Write-Host "Wrote projection: $absOut ($($order.Count) tasks)"
     exit 0
 }
 finally {

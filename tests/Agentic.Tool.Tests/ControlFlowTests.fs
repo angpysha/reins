@@ -284,6 +284,7 @@ let private enrichment (config: StepConfig) : Enrichment =
       Host = "claude"
       ProjectRoot = "/p"
       ExtraArgs = []
+      Tag = HostAdapters.noTag
       Entry = (roleEntry registry "implement").Value
       Tier = "simple"
       Model = None
@@ -371,7 +372,7 @@ let ``SC-027: two tasks with overlapping files are never offered together`` () =
     let h = Assert.Single(held)
     Assert.Equal("fan__impl__1", h.Key)
     Assert.Equal("T1", h.HeldBy)
-    Assert.Equal(("src/", "src/a.ts"), h.Overlap)
+    Assert.Equal(Some("src/", "src/a.ts"), h.Overlap)
 
 [<Fact>]
 let ``three tasks where two overlap give two offered cards and one held`` () =

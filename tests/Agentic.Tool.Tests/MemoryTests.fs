@@ -270,7 +270,8 @@ let ``entries are shared between the main checkout and a linked worktree`` () =
     let wt = Path.Combine(tmp (), "wt")
     runGit main [ "worktree"; "add"; "-q"; "-b"; "side"; wt ] |> ignore
     Assert.True(File.Exists(Path.Combine(wt, ".git")))
-    let fromWt = add wt [ "--type"; "fact"; "--body"; "Added from the worktree." ]
+    // as the command runs: only the worktree is open to it, and the memory lies outside
+    let fromWt = PathSafety.withRoot wt (fun () -> add wt [ "--type"; "fact"; "--body"; "Added from the worktree." ])
     let fromMain = add main [ "--type"; "fact"; "--body"; "Added from the main checkout." ]
     Assert.False(Directory.Exists(Path.Combine(wt, ".agents")))
     let _, lm, _ = mem main [ "list" ]

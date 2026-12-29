@@ -1,8 +1,42 @@
 # sdlc-session.ps1 — session artifact paths and publish to docs/sdlc
 $ErrorActionPreference = 'Stop'
 
+# The workspace whose manifest lists the repository we stand in (spec 021), else ''. A listed repo has a .git of its own, but
+# the manifest, the sessions and everything these scripts write belong to the workspace folder above it. A folder that is not
+# in a listed repo, and a manifest or a list that cannot be read, give '': the script looks for its root as before.
+# The same text stands in six scripts, each of which must work alone; a test compares them.
+function Find-ListingWorkspace {
+    param([string]$Start)
+    $dir = (Resolve-Path -LiteralPath $Start).ProviderPath
+    $here = $dir.TrimEnd('/', '\') + [IO.Path]::DirectorySeparatorChar
+    while ($dir) {
+        $file = Join-Path $dir 'pipeline.manifest.json'
+        if (Test-Path -LiteralPath $file) {
+            try {
+                $manifest = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+                $repos = $manifest.workspace.repos
+                if ($repos -isnot [array]) { return '' }
+                $case = if ($env:OS -eq 'Windows_NT' -or $IsMacOS) { 'OrdinalIgnoreCase' } else { 'Ordinal' }
+                $sep = [IO.Path]::DirectorySeparatorChar
+                $found = $false
+                foreach ($repo in $repos) {
+                    if ($repo.path -isnot [string] -or -not $repo.path.Trim()) { return '' }
+                    $folder = [IO.Path]::GetFullPath([IO.Path]::Combine($dir, $repo.path.Trim())).TrimEnd('/', '\') + $sep
+                    if ($here.StartsWith($folder, [StringComparison]$case)) { $found = $true }
+                }
+                if ($found) { return $dir }
+            } catch { }
+            return ''
+        }
+        $dir = Split-Path $dir -Parent
+    }
+    return ''
+}
+
 function Find-RepoRoot {
     $cwd = (Get-Location).Path
+    $workspace = Find-ListingWorkspace -Start $cwd
+    if ($workspace) { return $workspace }
     if ((Test-Path (Join-Path $cwd 'pipeline.manifest.json')) -or
         (Test-Path (Join-Path $cwd '.git')) -or
         (Test-Path (Join-Path $cwd '.agents/pipeline.home'))) {

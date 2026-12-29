@@ -4,7 +4,7 @@
 
 **Created**: 2026-07-19
 
-**Status**: Draft — **DEFERRED EPIC** (not in current delivery; human will prioritize later)
+**Status**: Taken over by [020 stage 2](../020-project-dashboard/spec.md) (2026-12-23): usage is read from the logs of the hosts instead of an event contract for every agent. FR-003, FR-005 and SC-002 hold there; the rest of this text is kept as history
 
 **Parent / depends on**: [`../005-stable-flow-observability/spec.md`](../005-stable-flow-observability/spec.md)
 (sessions bound to Spec Kit MUST exist first)
@@ -101,6 +101,6 @@ honest provenance.
 
 ## Open Questions (when activated)
 
-1. Token source — host measured vs heuristic vs manual?  
+1. Token source: decided, the local logs of the hosts ([020 stage 2](../020-project-dashboard/spec.md)).  
 2. Hook mechanism — Cursor hooks / agentic-tool hooks / skill wrappers?  
 3. Minimum agent set for v1 hooks?

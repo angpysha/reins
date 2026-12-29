@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <RunConfiguration>
+    <EnvironmentVariables>
+      <!-- a name of no file: git reads it as an empty config on every system -->
+      <GIT_CONFIG_GLOBAL>no-global-gitconfig</GIT_CONFIG_GLOBAL>
+      <GIT_CONFIG_NOSYSTEM>1</GIT_CONFIG_NOSYSTEM>
+      <!-- spec 020: no test reads the chats of the machine it runs on (a test names its own folders and chats) -->
+      <CLAUDE_CONFIG_DIR>no-claude-folder</CLAUDE_CONFIG_DIR>
+      <COPILOT_HOME>no-copilot-folder</COPILOT_HOME>
+      <CLAUDE_CODE_SESSION_ID>none</CLAUDE_CODE_SESSION_ID>
+      <COPILOT_AGENT_SESSION_ID>none</COPILOT_AGENT_SESSION_ID>
+    </EnvironmentVariables>
+  </RunConfiguration>
+</RunSettings>

@@ -15,7 +15,7 @@ type Arv =
       Run: string list -> int -> int option * string }
 
 /// The subcommands this tool calls. Anything else is refused before it reaches the program.
-let allowedCommands = [ "submit"; "wait"; "show"; "lesson" ]
+let allowedCommands = [ "submit"; "wait"; "show"; "gate"; "lesson" ]
 
 /// `arv lesson` is allowed only as `lesson list` (a read of the approved lessons). `lesson propose` is the agent's
 /// call in arv's own review, never this tool's: the pipeline proposes and approves no lesson (spec 017 increment D).
@@ -35,21 +35,22 @@ let real (cwd: string) : Arv =
     | Some exe -> { Installed = true; Run = fun argv timeoutMs -> Tools.runArgvStdoutLenient exe argv cwd timeoutMs }
     | None -> { Installed = false; Run = fun _ _ -> None, "" }
 
-let private isLessonRead (argv: string list) : bool =
-    let rec go (xs: string list) =
-        match xs with
-        | "--format" :: _ :: r -> go r
-        | "lesson" :: "list" :: [] -> true
-        | _ -> false
-    go argv
+/// `argv` is these words and nothing else, but for the format of the output.
+let private isJust (words: string list) (argv: string list) : bool =
+    match argv with
+    | "--format" :: _ :: rest -> rest = words
+    | _ -> argv = words
 
-let private call (a: Arv) (argv: string list) (timeoutMs: int) : Result<int option * string, string> =
+/// The only way to the program.
+let call (a: Arv) (argv: string list) (timeoutMs: int) : Result<int option * string, string> =
     match commandOf argv with
-    | Some "lesson" when not (isLessonRead argv) -> Error "arv lesson is called by this tool only as 'lesson list'"
+    | Some "lesson" when not (isJust [ "lesson"; "list" ] argv) -> Error "arv lesson is called by this tool only as 'lesson list'"
+    // `--hook` and `--pre-push` are for the hooks that this tool never installs
+    | Some "gate" when not (isJust [ "gate" ] argv) -> Error "arv gate is called by this tool only without an option"
     | Some c when List.contains c allowedCommands -> Ok(a.Run argv timeoutMs)
     | other ->
         let shown = defaultArg other ""
-        Error $"arv {shown} is not called by this tool (only submit, wait, show, lesson list)"
+        Error $"arv {shown} is not called by this tool (only submit, wait, show, gate, lesson list)"
 
 /// `arv submit -m <summary>`: opens the review round the human works in. Ok: arv's own output line.
 let submit (a: Arv) (summary: string) : Result<string, string> =
@@ -83,6 +84,31 @@ let wait (a: Arv) (timeoutSeconds: int option) : Waited =
         | Ok(Some code, out) -> Failed $"arv wait exited {code}: {out.Trim()}"
         | Ok(None, _) -> Failed "arv wait did not start or timed out"
 
+let private strOfNode (n: JsonNode | null) : string option =
+    match n with
+    | :? JsonValue as v -> (match v.TryGetValue<string>() with | true, s -> Some s | _ -> Some(v.ToJsonString().Trim('"')))
+    | _ -> None
+
+/// `arv gate`: Ok when the files on disk are those the human approved in arv, else why not. Everything but exit 0 is a no.
+let gate (a: Arv) : Result<unit, string> =
+    if not a.Installed then
+        Error "arv is not installed, so whether the files are still those approved in it is not known"
+    else
+        match call a [ "--format"; "json"; "gate" ] 120_000 with
+        | Error e -> Error e
+        | Ok(Some 0, _) -> Ok()
+        | Ok(code, out) ->
+            let reason =
+                try
+                    match JsonNode.Parse out with
+                    | :? JsonObject as o -> strOfNode o["reason"]
+                    | _ -> None
+                with _ -> None
+            match code, reason with
+            | _, Some why -> Error $"arv says: {(HandoffRules.oneLine why).TrimEnd '.'}"
+            | Some code, None -> Error $"arv gate ended with {code} and gave no reason, so whether the files are still those approved in it is not known"
+            | None, None -> Error "arv gate did not start or timed out, so whether the files are still those approved in it is not known"
+
 /// A thread the human marked as a lesson, waiting for a lesson proposal (arv 007 `lessons` table of show and wait).
 type LessonRequest =
     { Thread: string
@@ -97,11 +123,6 @@ type Shown =
       Verdict: string option
       /// Empty when the output has no `lessons` key (arv older than 007, or nothing waiting).
       Lessons: LessonRequest list }
-
-let private strOfNode (n: JsonNode | null) : string option =
-    match n with
-    | :? JsonValue as v -> (match v.TryGetValue<string>() with | true, s -> Some s | _ -> Some(v.ToJsonString().Trim('"')))
-    | _ -> None
 
 /// The `lessons` array of an arv JSON object. A missing key, or entries that are not objects with a thread, give nothing;
 /// `lines` may be a number or a string; `note` is a string or null.

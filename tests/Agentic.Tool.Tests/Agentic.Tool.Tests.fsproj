@@ -5,10 +5,15 @@
     <ImplicitUsings>false</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- The git settings of the developer do not reach the tests. -->
+    <RunSettingsFilePath>$(MSBuildThisFileDirectory)test.runsettings</RunSettingsFilePath>
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="ChatRows.fs" />
     <Compile Include="TestHelpers.fs" />
+    <Compile Include="ProofTests.fs" />
+    <Compile Include="KeysTests.fs" />
     <Compile Include="BudgetTests.fs" />
     <Compile Include="HandoffRulesTests.fs" />
     <Compile Include="RunStateTests.fs" />
@@ -19,6 +24,8 @@
     <Compile Include="StepsTests.fs" />
     <Compile Include="ControlFlowTests.fs" />
     <Compile Include="WorkspaceTests.fs" />
+    <Compile Include="PipedTests.fs" />
+    <Compile Include="ReposTests.fs" />
     <Compile Include="HooksTests.fs" />
     <Compile Include="VerifyTests.fs" />
     <Compile Include="ReportTests.fs" />
@@ -39,7 +46,28 @@
     <Compile Include="WriteScanTests.fs" />
     <Compile Include="ToolsCacheTests.fs" />
     <Compile Include="SecretsTests.fs" />
+    <Compile Include="RepoChecksTests.fs" />
+    <Compile Include="MicroLaneTests.fs" />
+    <Compile Include="RoutingTests.fs" />
+    <Compile Include="RepoReviewTests.fs" />
+    <Compile Include="RepoGateTests.fs" />
+    <Compile Include="ReviewPartsTests.fs" />
+    <Compile Include="ReviewSinceTests.fs" />
+    <Compile Include="CommittedOtherwiseTests.fs" />
+    <Compile Include="ReviewPushTests.fs" />
+    <Compile Include="ReviewGitTests.fs" />
+    <Compile Include="ReviewFixTests.fs" />
     <Compile Include="RunViewTests.fs" />
+    <Compile Include="HubDataTests.fs" />
+    <Compile Include="QueueTests.fs" />
+    <Compile Include="SignedAnswerTests.fs" />
+    <Compile Include="ReviewMarksTests.fs" />
+    <Compile Include="StoredRoundTests.fs" />
+    <Compile Include="UnreadTests.fs" />
+    <Compile Include="AnswerRecordTests.fs" />
+    <Compile Include="UsageTests.fs" />
+    <Compile Include="WorktreeTests.fs" />
+    <Compile Include="DashboardTests.fs" />
     <Compile Include="ChatTranscriptsTests.fs" />
     <Compile Include="MemoryTests.fs" />
     <Compile Include="MemoryCaptureTests.fs" />
@@ -56,13 +84,33 @@
     <Compile Include="ReviewLessonsTests.fs" />
     <Compile Include="MemoryPriorTests.fs" />
     <Compile Include="GateRecordsTests.fs" />
+    <Compile Include="GateTailsTests.fs" />
     <Compile Include="MemoryImportTests.fs" />
     <Compile Include="ReuseCheckTests.fs" />
     <Compile Include="EvidenceTests.fs" />
     <Compile Include="RenameTests.fs" />
     <Compile Include="SetupTests.fs" />
+    <Compile Include="SetupDoctorTests.fs" />
     <Compile Include="CopilotSkillsTests.fs" />
+    <Compile Include="CopilotHostTests.fs" />
+    <Compile Include="StepSessionsTests.fs" />
+    <Compile Include="CopilotSessionsTests.fs" />
+    <Compile Include="CodePlacesTests.fs" />
+    <Compile Include="ChatPluginTests.fs" />
+    <Compile Include="BrokenFilesTests.fs" />
+    <Compile Include="HomeTests.fs" />
     <Compile Include="SetupHistoryStyleTests.fs" />
+    <Compile Include="SpecKitTasksTests.fs" />
+    <Compile Include="WindowTests.fs" />
+    <Compile Include="DiagramTests.fs" />
+    <Compile Include="PaceTests.fs" />
+    <Compile Include="ChatOriginTests.fs" />
+    <Compile Include="WayBackTests.fs" />
+    <Compile Include="LinkedReposTests.fs" />
+    <Compile Include="LaneOnlyTests.fs" />
+    <Compile Include="PanelTests.fs" />
+    <Compile Include="ShallowFixTests.fs" />
+    <Compile Include="EngineLaneTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

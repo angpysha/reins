@@ -63,6 +63,7 @@ let private git (project: string) (args: string list) : string option =
         try
             let psi = ProcessStartInfo(FileName = exe, WorkingDirectory = project, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false)
             for a in args do psi.ArgumentList.Add a
+            GitEnv.cleanGit psi
             use p = Process.Start psi
             let out = p.StandardOutput.ReadToEnd()
             if p.WaitForExit 5000 && p.ExitCode = 0 then Some(out.Trim()) else None
@@ -153,15 +154,24 @@ and private blockCore (check: Check) (room: int) : string * Shown list =
 /// FR-017/FR-020: the check. Recall over every source (FR-014) with the request text; one hit per path, best first; the
 /// session's own handoffs are not prior work. Only the `fulltext` provider exists today; `semantic` is reported only
 /// when a provider returns candidates, which none does yet.
-let run (project: string) (session: string) (inputs: string list) : Check =
+let rec run (project: string) (session: string) (inputs: string list) : Check = runExcluding project session inputs []
+
+/// `run` without the files the step itself wrote in an earlier attempt (`excluded`, project-relative): on a retry the brief must
+/// not offer the run's own spec as "prior work" (the agent could judge it a duplicate of itself and stop the lane).
+and runExcluding (project: string) (session: string) (inputs: string list) (excluded: string list) : Check =
     let query = queryOf project inputs
     let own = $"_code_agent/{session}/"
+    let excludedSet = excluded |> List.map (fun p -> p.Replace('\\', '/').TrimStart('.', '/')) |> Set.ofList
     let found =
         try
             if query.Trim() = "" then []
             else Memory.recallSources project None (Some session) false None query None None false candidateCap
         with _ -> []
-    let found = found |> List.filter (fun f -> not (f.Path.Replace('\\', '/').StartsWith(own, StringComparison.Ordinal)))
+    let found =
+        found
+        |> List.filter (fun f ->
+            let p = f.Path.Replace('\\', '/')
+            not (p.StartsWith(own, StringComparison.Ordinal)) && not (excludedSet.Contains(p.TrimStart('.', '/'))))
     let shown =
         found
         |> List.map (shownOf project)
@@ -253,6 +263,12 @@ let gateRefusal (project: string) (session: string) (key: string) : string optio
     | Some a when a.Answer = "stop" ->
         Some $"prior-work gate '{key}': the human answered stop, so approve is refused; answer reject to end the lane (or the human gives a new answer: reins prior-work answer {session} extend|proceed)"
     | Some _ -> None
+
+/// Those of `artifacts` that the earlier card of the step did not list as prior work: a step may name an old file it only read.
+let notListedBefore (card: JsonObject option) (artifacts: string list) : string list =
+    let plain (p: string) = (HandoffRules.pathKey p)
+    let listed = set [ for s in card |> Option.bind shownOnCard |> Option.defaultValue [] -> plain s.Path ]
+    artifacts |> List.filter (fun a -> not (listed.Contains(plain a)))
 
 /// The hits the gate shows the human: those of the newest requirements card that carries a prior-work check.
 let shownOfSession (project: string) (session: string) : Shown list =
