@@ -98,10 +98,28 @@ interface Session extends SnapshotSession {
   copy: string | null          // the folder of its session copy; null: it works in the workspace folder
   review: Review | null        // the newest review round (022); null: no review yet
   usage: SessionUsage
+  tasks: Task[] | null         // the tasks of the accepted plan, in its order; null: no plan of tasks was accepted yet, or it cannot be read
   // and on every entry of `steps` (in the snapshot too): way: 'subagent' | 'session' | null (null for a gate and a run of an older tool); session: CardSession | null; older_sessions: CardSession[] (of older attempts, or after the card was done, that still work)
   // and on every entry of `steps`: usage: AttemptUsage[] | null (the attempts of the card; null for a gate)
   // and on every entry of `steps` and `current`: repo: string | null (the repo its card was routed to, else the one its
   // declared files lie in; null for files of the workspace itself and for files in several repos)
+}
+
+// One item of `outputs.parallel_tasks` of the accepted tasks handoff of the current engine run.
+interface Task {
+  id: string
+  title: string                // '' when the plan gives none
+  files: string[]              // what the plan lets it change
+  repo: string | null          // as for a step
+  work_kind: 'feature' | 'fix' | 'refactor' | 'docs' | null
+  state: 'waiting' | 'ready' | 'in_progress' | 'failed' | 'in_review' | 'done'
+                               // in_progress: a card of it is out. in_review: its implement card was accepted and the lane has a review the human has not
+                               // approved. done: accepted, and the review is approved, the run completed, or the lane has no review.
+                               // waiting: not started, and something in `waits_for` is open. ready: not started, nothing in `waits_for` is open
+  waits_for: { id: string; why: 'tracker' | 'files'; open: boolean }[]
+                               // other tasks of the plan only. tracker: the exported issues of beads (`.beads/issues.jsonl`) say so; files: `step next` held its card
+                               // back for the other one (`batch_serialized`). open: that task has no accepted implement card. Nothing is guessed: [] can also mean that nobody wrote an order down
+  keys: string[]               // keys of its entries in `steps`, in their order
 }
 
 // What is written down about the newest review round (022). No file is looked at and no git is run, so a file that changed
@@ -196,8 +214,20 @@ interface AttemptUsage {
   agent: string
   dispatched_at: string | null
   link: 'exact' | 'by_time' | 'none' // none: unavailable, never to be shown as zero
-  why: string | null                // for `none`, a text for people
+  why: string | null                // for `none`, a text for people; exactly "not collected yet" when no collection has this attempt
   from: string | null               // first and last model call
+  to: string | null
+  amounts: UsageAmount[]
+  agents: AgentUsage[]              // who made the calls of this attempt, by start; empty: not known (an older usage.json, a host that does not tell)
+}
+
+// An agent that worked on an attempt: the card's own (`parent` null), and the ones it started. Their amounts are parts of the attempt's.
+interface AgentUsage {
+  id: string                        // the same in all attempts of the session; says nothing about the host's own id
+  parent: string | null             // `id` of the agent of the same attempt that started it
+  agent: string                     // its type; '' when the host does not tell
+  title: string | null              // the short name it was started with; null: none, or left out because it looked like a secret
+  from: string | null               // its first message, and its last model call
   to: string | null
   amounts: UsageAmount[]
 }

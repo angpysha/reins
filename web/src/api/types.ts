@@ -336,6 +336,33 @@ export interface Session extends SnapshotSession {
   /** The newest review round; null: no review yet. */
   review: Review | null
   usage: SessionUsage
+  /** The tasks of the accepted plan, in its order. Null: no plan of tasks was accepted yet, or it cannot be read. */
+  tasks: Task[] | null
+}
+
+/** One task of the plan. */
+export interface Task {
+  id: string
+  /** Empty when the plan gives none. */
+  title: string
+  /** What the plan lets it change. */
+  files: string[]
+  repo: string | null
+  work_kind: Open<'feature' | 'fix' | 'refactor' | 'docs'> | null
+  state: Open<TaskState>
+  /** Other tasks of the plan. Empty can also mean that nobody wrote an order down. */
+  waits_for: TaskWait[]
+  /** Keys of its entries in `steps`, in their order. */
+  keys: string[]
+}
+export type TaskState = 'waiting' | 'ready' | 'in_progress' | 'failed' | 'in_review' | 'done'
+
+export interface TaskWait {
+  id: string
+  /** `tracker`: its issues say so. `files`: the card was held back for the other one. */
+  why: Open<'tracker' | 'files'>
+  /** That task has no accepted implement card yet. */
+  open: boolean
 }
 
 export interface Attention {
@@ -405,6 +432,23 @@ export interface AttemptUsage {
   /** `none`: not available, never to be shown as zero. */
   link: Open<UsageLink>
   why: string | null
+  from: string | null
+  to: string | null
+  amounts: UsageAmount[]
+  /** Who made the calls, by start. Empty: not known. */
+  agents: AgentUsage[]
+}
+
+/** An agent that worked on an attempt: the card's own, or one that was started. Its amounts are parts of the attempt's. */
+export interface AgentUsage {
+  /** The same in all attempts of the session. */
+  id: string
+  /** The agent of the same attempt that started it. */
+  parent: string | null
+  /** Its type; empty when the host does not tell. */
+  agent: string
+  /** The short name it was started with. */
+  title: string | null
   from: string | null
   to: string | null
   amounts: UsageAmount[]

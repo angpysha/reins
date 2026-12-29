@@ -2,8 +2,8 @@ module Agentic.Tool.UsageLogs
 
 // Spec 020 FR-027, FR-028: what the logs of a host say about its model calls.
 //
-// Only numbers, model names, times and ids leave this file. The text of a line is looked at for one thing, the mark of an
-// attempt (Attempts.fs), and is then gone. An exception of the JSON reader or the file system quotes a line or a path, so
+// Only numbers, model names, times and ids leave this file, and the short name an agent was started with (FR-038, `titleOf`).
+// The text of a line is looked at for one thing, the mark of an attempt (Attempts.fs), and is then gone. An exception of the JSON reader or the file system quotes a line or a path, so
 // none of its text is passed on: a problem here is a count or a fixed sentence.
 //
 // Claude Code: `<config>/projects/<folder>/<chat>.jsonl`, its subagents in `<chat>/subagents/agent-<id>.jsonl` with
@@ -61,6 +61,8 @@ type Log =
       /// Of a subagent: its type, and the agent that started it.
       AgentType: string
       Parent: string option
+      /// The short name it was started with (`titleOf`).
+      Title: string option
       /// Started by another agent, whether or not the log says by which one.
       Nested: bool
       /// Time of the first message, else of the first record. Claude Code puts records before the message that can be hours
@@ -110,13 +112,39 @@ let private subfolders (dir: string) : string list =
     with _ -> []
 
 let private notRead (host: string) (chat: string) (folder: string) (file: string) : Log =
-    { Host = host; Chat = chat; Folder = folder; File = file; Size = 0L; ReadTo = 0L; HeadLength = 0; Head = ""; Tail = ""; AgentType = ""; Parent = None; Nested = false
+    { Host = host; Chat = chat; Folder = folder; File = file; Size = 0L; ReadTo = 0L; HeadLength = 0; Head = ""; Tail = ""; AgentType = ""; Parent = None; Title = None; Nested = false
       First = None; HasSubagents = false; Damaged = 0; Unreadable = 0; Marks = []; Rows = []; Gone = false }
 
-/// Type and parent of a subagent, and whether another agent started it. What is not a plain name is left out.
-let private metaOf (path: string) : string * string option * bool =
+/// What names an agent in our files: a hash, so that no id of the host is shown.
+let agentId (name: string) : string = (shaOf (ReadOnlySpan(Encoding.UTF8.GetBytes name))).Substring(0, 12)
+
+let maxTitleChars = 120
+
+/// FR-038: the short name an agent was started with, as one line in which nothing hides. None: it is empty, or it looks like a
+/// secret, as it is written or as it would be shown.
+let titleOf (raw: string) : string option =
+    let sb = StringBuilder()
+    for r in raw.EnumerateRunes() do
+        match Rune.GetUnicodeCategory r with
+        | UnicodeCategory.Control | UnicodeCategory.LineSeparator | UnicodeCategory.ParagraphSeparator | UnicodeCategory.SpaceSeparator -> sb.Append ' ' |> ignore
+        | UnicodeCategory.Format | UnicodeCategory.OtherNotAssigned | UnicodeCategory.PrivateUse -> ()
+        | _ -> if not (Proof.looksBlank r) then sb.Append(r.ToString()) |> ignore
+    let line = String.Join(' ', sb.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries))
+    if line = "" || not (Secrets.scan raw).IsEmpty || not (Secrets.scan line).IsEmpty then None
+    elif line.Length <= maxTitleChars then Some line
+    else Some((line.Substring(0, (if Char.IsHighSurrogate line[maxTitleChars - 1] then maxTitleChars - 1 else maxTitleChars))).TrimEnd())
+
+type private Meta =
+    { Kind: string
+      StartedBy: string option
+      Name: string option
+      IsNested: bool }
+
+/// Type, parent and short name of a subagent, and whether another agent started it. A type or parent that is no plain name is
+/// left out.
+let private metaOf (path: string) : Meta =
     try
-        if not (File.Exists path) || PathSafety.isLink path || FileInfo(path).Length > 1_000_000L then "", None, false
+        if not (File.Exists path) || PathSafety.isLink path || FileInfo(path).Length > 1_000_000L then { Kind = ""; StartedBy = None; Name = None; IsNested = false }
         else
             use stream = Registry.openShared path
             use doc = JsonDocument.Parse stream
@@ -129,8 +157,15 @@ let private metaOf (path: string) : string * string option * bool =
                 | true, v when v.ValueKind = JsonValueKind.Number -> (match v.TryGetInt32() with | true, n -> n | _ -> 0)
                 | _ -> 0
             let parent = text "parentAgentId"
-            text "agentType" |> Option.defaultValue "", parent, (parent.IsSome || depth > 1)
-    with _ -> "", None, false
+            let name =
+                // half a character is an error of its own, and costs only the name
+                try
+                    match doc.RootElement.TryGetProperty "description" with
+                    | true, v when v.ValueKind = JsonValueKind.String -> v.GetString() |> Option.ofObj |> Option.bind titleOf
+                    | _ -> None
+                with _ -> None
+            { Kind = text "agentType" |> Option.defaultValue ""; StartedBy = parent; Name = name; IsNested = parent.IsSome || depth > 1 }
+    with _ -> { Kind = ""; StartedBy = None; Name = None; IsNested = false }
 
 /// The logs of one chat on disk: (path, log as not read yet). The chat id has passed `Attempts.isChatId`.
 let filesOf (chat: Attempts.Chat) : (string * Log) list =
@@ -147,8 +182,8 @@ let filesOf (chat: Attempts.Chat) : (string * Log) list =
                   for file in (try Directory.GetFiles(agents, "agent-*.jsonl") |> Array.sort with _ -> [||]) do
                       let name = string (Path.GetFileName file)
                       if agentFile.IsMatch name && isLogFile root file then
-                          let kind, parent, nested = metaOf (Path.ChangeExtension(file, ".meta.json"))
-                          yield file, { notRead chat.Host chat.Id folder name with AgentType = kind; Parent = parent; Nested = nested } ]
+                          let meta = metaOf (Path.ChangeExtension(file, ".meta.json"))
+                          yield file, { notRead chat.Host chat.Id folder name with AgentType = meta.Kind; Parent = meta.StartedBy; Title = meta.Name; Nested = meta.IsNested } ]
     elif chat.Host = Attempts.copilot then
         let root = (roots ()).Copilot
         let own = Path.Combine(root, chat.Id)
@@ -369,6 +404,9 @@ let better (a: Row list) (b: Row list) : Row list =
     let at = min a.Head.At b.Head.At
     best |> List.map (fun r -> { r with At = at })
 
+/// The name found now, else the one known before: a host deletes what it wrote about an agent too.
+let withTitle (found: Log) (before: Log) : Log = { before with Title = found.Title |> Option.orElse before.Title }
+
 let private chunk = 1 <<< 20
 
 /// A longer line is no record of a model call: it is stepped over.
@@ -523,6 +561,7 @@ let readOn (path: string) (found: Log) (before: Log option) (late: unit -> bool)
         Tail = hashAt stream (readTo - int64 (tailOf readTo)) (tailOf readTo)
         AgentType = (if found.AgentType = "" then old.AgentType else found.AgentType)
         Parent = found.Parent |> Option.orElse old.Parent
+        Title = found.Title |> Option.orElse old.Title
         Nested = found.Nested || old.Nested
         First = first |> Option.orElse old.First
         HasSubagents = subagents
@@ -573,6 +612,7 @@ let writeLog (w: Utf8JsonWriter) (l: Log) : unit =
     w.WriteString("tail", l.Tail)
     w.WriteString("agent_type", l.AgentType)
     l.Parent |> Option.iter (fun p -> w.WriteString("parent", p))
+    l.Title |> Option.iter (fun t -> w.WriteString("title", t))
     l.First |> Option.iter (fun t -> w.WriteString("first", ms t))
     w.WriteBoolean("has_subagents", l.HasSubagents)
     w.WriteNumber("damaged", l.Damaged)
@@ -601,6 +641,7 @@ let readLog (e: JsonElement) : Log =
       Tail = text "tail"
       AgentType = text "agent_type"
       Parent = str "parent" e
+      Title = str "title" e
       First = str "first" e |> Option.map ofMs
       HasSubagents = isTrue "has_subagents" e
       Damaged = int (count "damaged" e)

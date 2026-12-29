@@ -50,7 +50,7 @@ describe('periods', () => {
     expect(tokens[1]).toBe(tokens[0]! + workspaceNamed('platform').usage.total.tokens)
     expect(tokens[2]).toBe(tokens[1]! + workspaceNamed('inventory').usage.total.tokens)
     expect((['7d', '30d', 'all'] as const).map((p) => slice(p).total.sum.credits)).toEqual([null, 45.89, 45.89])
-    expect((['7d', '30d', 'all'] as const).map((p) => slice(p).total.cards)).toEqual([17, 21, 23])
+    expect((['7d', '30d', 'all'] as const).map((p) => slice(p).total.cards)).toEqual([27, 31, 33])
   })
 })
 
@@ -98,8 +98,8 @@ describe('sums', () => {
 
 test('a later attempt without data is counted in its period', () => {
   const sessions = all.flatMap((w) => w.sessions)
-  expect(laterWithoutData(sessions, rangeOf('7d', madeAt))).toBe(1)
-  expect(laterWithoutData(sessions, { from: '2026-12-20', to: '2026-12-22' })).toBe(0)
+  expect(laterWithoutData(sessions, rangeOf('7d', madeAt))).toBe(2)
+  expect(laterWithoutData(sessions, { from: '2026-12-20', to: '2026-12-22' })).toBe(1)
 })
 
 describe('splits', () => {
@@ -217,7 +217,7 @@ test('100 sessions with 1,200 cards are added up quickly', () => {
       ...step,
       key: `k${c}`,
       usage: [1, 2, 3].map((n): AttemptUsage => ({
-        attempt: n, agent: `agent-${c % 4}`, dispatched_at: `${day(s + c)}T10:00:00Z`, link: 'exact', why: null, from: null, to: null,
+        attempt: n, agent: `agent-${c % 4}`, dispatched_at: `${day(s + c)}T10:00:00Z`, link: 'exact', why: null, from: null, to: null, agents: [],
         amounts: [amount({ day: day(s + c), model: `m${n}`, usd: 1 }), amount({ day: day(s + c), host: 'copilot', credits: 1 })],
       })),
     })),

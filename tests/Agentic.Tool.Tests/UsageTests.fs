@@ -82,11 +82,16 @@ type private Host =
 let private lines (path: string) (xs: string list) = write path (String.Join("\n", xs) + "\n")
 let private append (path: string) (xs: string list) = File.AppendAllText(path, String.Join("\n", xs) + "\n")
 
+let private metaFile (h: Host) (chat: string) (id: string) = h.Agent(chat, id).Replace(".jsonl", ".meta.json")
+
+let private writeMeta (h: Host) (chat: string) (id: string) (kind: string) (parent: string option) (description: string) =
+    let meta = json [ "agentType" => kind; "description" => description ]
+    parent |> Option.iter (fun p -> meta["parentAgentId"] <- JsonValue.Create p)
+    write (metaFile h chat id) (meta.ToJsonString())
+
 let private agentLog (h: Host) (chat: string) (id: string) (kind: string) (parent: string option) (xs: string list) =
     lines (h.Agent(chat, id)) xs
-    let meta = json [ "agentType" => kind; "description" => "a task" ]
-    parent |> Option.iter (fun p -> meta["parentAgentId"] <- JsonValue.Create p)
-    write (h.Agent(chat, id).Replace(".jsonl", ".meta.json")) (meta.ToJsonString())
+    writeMeta h chat id kind parent "a task"
 
 let private withHost (f: Host -> string -> unit) =
     withRoot (fun root ->
@@ -221,7 +226,7 @@ let private cli (ws: string) (args: string list) : int * string =
     code, out.ToString()
 
 [<Fact>]
-let ``SC-008 no sentence of a chat is in usage.json, the per-user state, the hub document or any output`` () =
+let ``SC-008 but for the short name of an agent no sentence of a chat is in usage.json, the per-user state, the hub document or any output`` () =
     withHost (fun h ws ->
         let secret = "The owner said: zebra lamp"
         let known = [ "zebra"; "owner said" ]
@@ -238,13 +243,15 @@ let ``SC-008 no sentence of a chat is in usage.json, the per-user state, the hub
         let damaged = """{"type":"assistant","message":{"usage":{},"content":"The owner said: zebra lamp" """
         let result = json [ "type" => "user"; "timestamp" => iso (at 5.0); "toolUseResult" => secret; "message" => json [ "content" => JsonArray(json [ "type" => "tool_result"; "content" => secret + Attempts.markText m1 ]) ] ]
         for (file, id) in [ chat, secret; agent, secret + "2" ] do append file [ (odd id).ToJsonString(); damaged; result.ToJsonString(); userText (at 5.0) secret; queued (at 5.0) secret; secret ]
-        write (agent.Replace(".jsonl", ".meta.json")) (json [ "agentType" => secret; "description" => secret; "name" => secret; "parentAgentId" => secret ] |> string)
+        write (agent.Replace(".jsonl", ".meta.json")) (json [ "agentType" => secret; "description" => "Write the plan"; "prompt" => secret; "name" => secret; "parentAgentId" => secret ] |> string)
         // a file that is no log at all, named like one
         write (Path.Combine(project, chatA, "subagents", "agent-zebra lamp.jsonl")) secret
         setManifest ws """{"host":"claude","hosts":["claude"],"project":{"name":"shop"},"usage":{"limits":{"session_tokens":1,"session_usd":0.0001}}}"""
         let d = collect ws "s1"
         Assert.Equal<int64 list>([ 19L; 5L ], outputs d "plan")
         Assert.Contains(d.Problems, fun p -> p.StartsWith "2 damaged line(s)")
+        // what is no type and no parent does not cost the agent its name
+        Assert.Contains((attemptsOf d "plan").Head.Agents, fun a -> a.Title = Some "Write the plan" && a.Agent = "" && a.Parent.IsNone)
         let hub = build [ ws ]
         let _, collected = cli ws [ "collect" ]
         let _, table = cli ws [ "show"; "s1" ]
@@ -407,7 +414,12 @@ let ``a session from before attempts were recorded is found by the chat in the p
         Assert.Equal(16L, main d)
         let again = collect ws "s1"
         Assert.Equal((d.Runs, d.Orchestration), (again.Runs, again.Orchestration))
-        Assert.Equal<string array>(before, records ()))
+        Assert.Equal<string array>(before, records ())
+        // the page and `usage show` have both attempts of the card that was refused once
+        let sdir = Runs.sessionDir ws "s1"
+        let shown = (UsageView.sessionUsage sdir (fst (Runs.listRuns sdir))).Document
+        Assert.Equal<string list>([ "by_time"; "by_time" ], links shown "plan")
+        Assert.Equal(d.Runs.Length, shown.Runs.Length))
 
 [<Fact>]
 let ``an old agent is found by the folder of its card in the prompt, and a long time in the first line changes nothing`` () =
@@ -1409,6 +1421,178 @@ let ``the run records of other sessions are read while somebody writes them`` ()
         Assert.Equal(1792L, main (collect ws "s1")))
 
 // ---------------------------------------------------------------------------
+// The agents of an attempt (FR-038)
+// ---------------------------------------------------------------------------
+
+let private agentsIn (d: Usage.Document) (key: string) (attempt: int) = (attemptsOf d key |> List.item (attempt - 1)).Agents
+
+/// Title, type, title of the parent, output.
+let private shownAgents (agents: Usage.AgentUsage list) =
+    let titleOf (id: string) = (agents |> List.find (fun a -> a.Id = id)).Title |> Option.defaultValue "-"
+    agents |> List.map (fun a -> Option.defaultValue "-" a.Title, a.Agent, a.Parent |> Option.map titleOf, a.Amounts |> List.sumBy (fun x -> x.Output))
+
+/// The amounts of the agents of every attempt make up those of the attempt.
+let private addsUp (d: Usage.Document) =
+    for r in d.Runs do
+        for a in r.Attempts do
+            let sum (xs: Usage.Amount list) =
+                xs
+                |> List.groupBy (fun x -> x.Day, x.Host, x.Model)
+                |> List.map (fun (place, xs) ->
+                    let n (f: Usage.Amount -> int64) = xs |> List.sumBy f
+                    place, n (fun x -> x.Calls), n (fun x -> x.Input), n (fun x -> x.CacheRead), n (fun x -> x.CacheWrite), n (fun x -> x.Output), xs |> List.sumBy (fun x -> defaultArg x.Usd 0m), xs |> List.sumBy (fun x -> defaultArg x.Credits 0m))
+                |> List.sort
+            Assert.Equal<_ list>(sum a.Amounts, sum (a.Agents |> List.collect (fun g -> g.Amounts)))
+            Assert.Equal<string list>(List.distinct (a.Agents |> List.map (fun g -> g.Id)), a.Agents |> List.map (fun g -> g.Id))
+            for g in a.Agents do Assert.True(g.Parent |> Option.forall (fun p -> a.Agents |> List.exists (fun x -> x.Id = p)))
+
+[<Fact>]
+let ``the name of an agent is one short line in which nothing hides, and none when it looks like a secret`` () =
+    let secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    let some (s: string) = Some s
+    let emoji = "\U0001F600"
+    for raw, expected in
+        [ "Write the plan", some "Write the plan"
+          "  two\r\n\tlines \u2028 here ", some "two lines here"
+          "bell\u0007 esc\u001b[31m", some "bell esc [31m"
+          "a\u202Eb\u200Bc\u3164d\uFEFF", some "abcd"
+          "", None
+          " \n\u200B ", None
+          "use " + secret, None
+          // cut in two by a sign nobody sees, and beyond what is kept
+          "use " + secret.Insert(12, "\u200B"), None
+          String('x', 200) + " " + secret, None
+          String('x', 120), some (String('x', 120))
+          String('x', 121), some (String('x', 120))
+          String('x', 119) + emoji, some (String('x', 119)) ] do
+        Assert.Equal<string option>(expected, UsageLogs.titleOf raw)
+
+[<Fact>]
+let ``the agents of an attempt: who started whom, since when, and amounts that make up the attempt's`` () =
+    withHost (fun h ws ->
+        busy h ws
+        writeMeta h chatA "a1" "developer" None "Plan it"
+        writeMeta h chatA "a3" "Explore" (Some "a1") "Read\nthe tests"
+        // a3 starts one that makes no call, which starts one that does, and one that starts nobody and makes none
+        agentLog h chatA "b1" "Middle" (Some "a3") [ userText (at 5.5) "Go on" ]
+        agentLog h chatA "b2" "Last" (Some "b1") [ userText (at 5.6) "Go on"; answerWith "msg_l" (at 5.7) "claude-haiku-4-5" (numbers (3, 5, 7, 11, 8192)) ]
+        agentLog h chatA "b3" "Idle" (Some "a3") [ userText (at 5.6) "Go on" ]
+        writeMeta h chatA "b1" "Middle" (Some "a3") "middle"
+        writeMeta h chatA "b2" "Last" (Some "b1") "last"
+        let d = collect ws "s1"
+        addsUp d
+        Assert.Equal<(string * string * string option * int64) list>(
+            [ "Plan it", "developer", None, 3L; "Read the tests", "Explore", Some "Plan it", 16L; "middle", "Middle", Some "Read the tests", 0L; "last", "Last", Some "middle", 8192L ],
+            shownAgents (agentsIn d "plan" 1))
+        let first, again = agentsIn d "plan" 1, agentsIn d "plan" 2
+        let times (a: Usage.AgentUsage) = Option.map iso a.From, Option.map iso a.To
+        Assert.Equal<(string option * string option) list>(
+            [ Some(iso (at 2.1)), Some(iso (at 9.0)); Some(iso (at 5.0)), Some(iso (at 5.1)); Some(iso (at 5.5)), None; Some(iso (at 5.6)), Some(iso (at 5.7)) ],
+            first |> List.map times)
+        // the retry in the same agent: the same id, since the message that brought it
+        Assert.Equal<(string * string * string option * int64) list>([ "Plan it", "developer", None, 4L ], shownAgents again)
+        Assert.Equal((first.Head.Id, (Some(iso (at 11.1)), Some(iso (at 12.0)))), (again.Head.Id, times again.Head))
+        Assert.Matches("^[0-9a-f]{12}$", first.Head.Id))
+
+[<Fact>]
+let ``a parent that worked on another attempt, or that started itself, is none`` () =
+    withHost (fun h ws ->
+        sessionAt ws "s1" (at 0.0)
+        card (inChat chatA) ws "s1" "one" "developer" [ { Mark = m1; Out = at 1.0; Done = Some(at 9.0) } ]
+        card (inChat chatA) ws "s1" "two" "developer" [ { Mark = m2; Out = at 1.0; Done = Some(at 9.0) } ]
+        agentLog h chatA "a1" "developer" None [ userText (at 1.1) (prompt m1); answer "msg_1" (at 3.0) 1 ]
+        // the agent of one card started the one of the other
+        agentLog h chatA "a2" "developer" (Some "a1") [ userText (at 2.0) (prompt m2); answer "msg_2" (at 3.0) 2 ]
+        // a broken pair that names each other
+        agentLog h chatA "a3" "developer" (Some "a4") [ userText (at 2.0) (prompt m2); answer "msg_3" (at 4.0) 4 ]
+        agentLog h chatA "a4" "developer" (Some "a3") [ userText (at 2.1) (prompt m2); answer "msg_4" (at 4.0) 8 ]
+        let d = collect ws "s1"
+        addsUp d
+        Assert.Equal<string option list>([ None ], agentsIn d "one" 1 |> List.map (fun a -> a.Parent))
+        Assert.Equal<string option list>([ None; None; None ], agentsIn d "two" 1 |> List.map (fun a -> a.Parent)))
+
+[<Fact>]
+let ``an answer in the logs of two agents is the one's whose card is known, and counts once`` () =
+    withHost (fun h ws ->
+        sessionAt ws "s1" (at 0.0)
+        card (inChat chatA) ws "s1" "one" "developer" [ { Mark = m1; Out = at 1.0; Done = Some(at 9.0) } ]
+        agentLog h chatA "a1" "developer" None [ userText (at 1.0) "something"; answer "msg_1" (at 3.0) 1 ]
+        agentLog h chatA "a2" "developer" None [ userText (at 1.1) (prompt m1); answer "msg_1" (at 3.0) 1; answer "msg_2" (at 4.0) 2 ]
+        writeMeta h chatA "a2" "developer" None "mine"
+        let d = collect ws "s1"
+        addsUp d
+        Assert.Equal<(string * string * string option * int64) list>([ "mine", "developer", None, 3L ], shownAgents (agentsIn d "one" 1)))
+
+[<Fact>]
+let ``a card in a session of its own: its main chat is its agent, and what that started hangs below it`` () =
+    withHost (fun h ws ->
+        sessionAt ws "s1" (at 0.0)
+        cardOn "claude" (Some chatB) (inChat chatA) ws "s1" "one" "developer" [ { Mark = m1; Out = at 1.0; Done = Some(at 9.0) } ]
+        lines (h.Chat chatB) [ userText (at 1.1) (prompt m1); answer "msg_1" (at 2.0) 1 ]
+        agentLog h chatB "c1" "Explore" None [ userText (at 3.0) "look"; answer "msg_2" (at 3.5) 2 ]
+        agentLog h chatB "c2" "Explore" (Some "c1") [ userText (at 4.0) "look"; answer "msg_3" (at 4.5) 4 ]
+        writeMeta h chatB "c1" "Explore" None "first"
+        writeMeta h chatB "c2" "Explore" (Some "c1") "second"
+        // the log says that another agent started it, and not which one
+        agentLog h chatB "c3" "Explore" None [ userText (at 5.0) "look"; answer "msg_4" (at 5.5) 8 ]
+        write (metaFile h chatB "c3") """{"agentType":"Explore","spawnDepth":2}"""
+        let d = collect ws "s1"
+        addsUp d
+        let agents = agentsIn d "one" 1
+        Assert.Equal<(string * string * int64) list>([ "-", "developer", 1L; "first", "Explore", 2L; "second", "Explore", 4L; "-", "Explore", 8L ], shownAgents agents |> List.map (fun (t, k, _, n) -> t, k, n))
+        Assert.Equal<string option list>([ None; Some agents[0].Id; Some agents[1].Id; None ], agents |> List.map (fun a -> a.Parent))
+        Assert.Equal((Some(iso (at 1.1)), Some(iso (at 2.0))), (Option.map iso agents[0].From, Option.map iso agents[0].To))
+        // the id of the chat is nowhere in it
+        Assert.DoesNotContain(chatB, (build [ ws ]).ToJsonString()))
+
+[<Fact>]
+let ``two Copilot chats are two agents, one each, and an attempt without data has none`` () =
+    withHost (fun h ws ->
+        sessionAt ws "s1" (at 0.0)
+        for (key, chat, mark) in [ "one", chatA, m1; "two", chatB, m2 ] do
+            cardOn "copilot" (Some chat) None ws "s1" key "developer" [ { Mark = mark; Out = at 1.0; Done = Some(at 9.0) } ]
+            lines (h.Events chat) [ record ("u" + key) (at 2.0) 100 60 10 5 1_000_000_000L ]
+        card None ws "s1" "none" "developer" [ { Mark = m3; Out = at 1.0; Done = None } ]
+        let d = collect ws "s1"
+        addsUp d
+        let one, two = List.exactlyOne (agentsIn d "one" 1), List.exactlyOne (agentsIn d "two" 1)
+        Assert.Equal(("developer", None, None), (one.Agent, one.Title, one.Parent))
+        Assert.NotEqual<string>(one.Id, two.Id)
+        Assert.Empty(agentsIn d "none" 1))
+
+[<Fact>]
+let ``a log that did not grow gets the name of its agent, and keeps it when the host deletes it`` () =
+    withHost (fun h ws ->
+        busy h ws
+        collect ws "s1" |> ignore
+        let titles () = agentsIn (collect ws "s1") "plan" 1 |> List.map (fun a -> a.Title)
+        Assert.Equal<string option list>([ Some "a task"; Some "a task" ], titles ())
+        // the state and the file as a reins from before the names wrote them
+        let path = (Usage.statePath ws "s1").Value
+        let state = JsonNode.Parse(File.ReadAllText path).AsObject()
+        for l in items state "logs" do l.Remove "title" |> ignore
+        File.WriteAllText(path, state.ToJsonString())
+        let file = Usage.usagePath (Runs.sessionDir ws "s1")
+        let usage = JsonNode.Parse(File.ReadAllText file).AsObject()
+        for r in items usage "runs" do for a in items r "attempts" do a.Remove "agents" |> ignore
+        File.WriteAllText(file, usage.ToJsonString())
+        match Usage.read (Runs.sessionDir ws "s1") with
+        | Usage.Collected old ->
+            Assert.Empty(agentsIn old "plan" 1)
+            Assert.Equal<int64 list>([ 19L; 4L ], outputs old "plan")
+        | other -> failwith $"{other}"
+        File.Delete(metaFile h chatA "a3")
+        writeMeta h chatA "a1" "developer" None "Plan it"
+        Assert.Equal<string option list>([ Some "Plan it"; None ], titles ())
+        File.Delete(metaFile h chatA "a1")
+        Assert.Equal<string option list>([ Some "Plan it"; None ], titles ())
+        // neither the log nor the calls are there any more: the agents stay with the numbers
+        let before = (collect ws "s1").Runs
+        Directory.Delete(h.Claude, true)
+        File.Delete path
+        Assert.Equal<Usage.AgentUsage list list>(before |> List.collect (fun r -> r.Attempts |> List.map (fun a -> a.Agents)), (collect ws "s1").Runs |> List.collect (fun r -> r.Attempts |> List.map (fun a -> a.Agents))))
+
+// ---------------------------------------------------------------------------
 // Showing: hub document, table, limits (FR-033 to FR-036)
 // ---------------------------------------------------------------------------
 
@@ -1486,7 +1670,10 @@ let ``the usage in the hub document has the fields of its contract`` () =
         let attempts = items earlier "attempts" @ (items s "steps" |> List.filter (fun x -> not (isNull x["usage"])) |> List.collect (fun x -> items x "usage"))
         Assert.Equal(3, attempts.Length)
         for a in attempts do same "AttemptUsage" a
-        for x in items used "orchestration" @ (attempts |> List.collect (fun a -> items a "amounts")) do same "UsageAmount" x
+        let agents = attempts |> List.collect (fun a -> items a "agents")
+        Assert.Equal(4, agents.Length)
+        for a in agents do same "AgentUsage" a
+        for x in items used "orchestration" @ (attempts @ agents |> List.collect (fun a -> items a "amounts")) do same "UsageAmount" x
         Assert.Equal<string list>([ "day"; "repo"; "agent"; "cards"; "without_data" ], keys (items all "card_counts").Head)
         Assert.Equal<string list>(UsageLimits.limitKeys, keys (sub all "limits")))
 
@@ -1635,5 +1822,5 @@ let ``the hub document of a hundred sessions with usage stays small enough`` () 
         Assert.Equal(24, d.Runs |> List.sumBy (fun r -> r.Attempts.Head.Amounts.Length))
         for name in names.Tail do File.Copy(Usage.usagePath (Runs.sessionDir ws names.Head), Usage.usagePath (Runs.sessionDir ws name))
         let after = size ()
-        // measured: 0.86 MB without and 1.40 MB with the usage of 1,200 cards
-        Assert.True(after - before < 800_000, $"{before} characters without usage, {after} with it"))
+        // measured: 0.94 MB without and 2.37 MB with the usage of 1,200 cards; an agent repeats the amounts of its attempt
+        Assert.True(after - before < 1_900_000, $"{before} characters without usage, {after} with it"))

@@ -1,7 +1,8 @@
 module Agentic.Tool.UsageView
 
 // Spec 020 FR-031 to FR-036: the collected usage as others see it: the hub document (contracts/hub-json.md) and
-// `reins usage show`. Reads `usage.json` and the run records, never a log. No chat id and no mark is shown.
+// `reins usage show`. Reads `usage.json` and the run records, never a log. No chat id and no mark is shown, and of a
+// chat only the short names its agents were started with (FR-038).
 
 open System
 open System.Globalization
@@ -17,6 +18,7 @@ type SessionUsage =
       CollectedAt: string option
       Document: Document }
 
+/// The page compares with this text (contracts/hub-json.md).
 let private notCollected = "not collected yet"
 
 let private missing (run: Runs.Run) (a: Attempts.Attempt option) : AttemptUsage =
@@ -28,7 +30,8 @@ let private missing (run: Runs.Run) (a: Attempts.Attempt option) : AttemptUsage 
       Why = Some notCollected
       From = None
       To = None
-      Amounts = [] }
+      Amounts = []
+      Agents = [] }
 
 /// Nothing is known.
 let noUsage : SessionUsage =
@@ -46,12 +49,19 @@ let sessionUsage (sessionDir: string) (runs: Runs.Run list) : SessionUsage =
         runs
         |> List.filter (fun r -> r.Isolation <> "human")
         |> List.map (fun r ->
-            let attempts =
-                match Attempts.ofRun r with
-                | [] -> [ identity r.Key None 1 (r.DispatchedAt |> Option.bind RunGuard.parseTime), missing r None ]
-                | all -> all |> List.map (fun a -> identity r.Key a.Mark a.N a.DispatchedAt, missing r (Some a))
-            let ids = attempts |> List.map fst
-            r, attempts, document.Runs |> List.tryFind (fun k -> k.Archive.IsNone && k.Key = r.Key && k.Attempts |> List.exists (fun a -> List.contains (identityOf k.Key a) ids)))
+            let known (ids: string list) = document.Runs |> List.tryFind (fun k -> k.Archive.IsNone && k.Key = r.Key && k.Attempts |> List.exists (fun a -> List.contains (identityOf k.Key a) ids))
+            match Attempts.ofRun r with
+            | [] ->
+                // An older record tells the last time the card went out only. The file has all its attempts, recovered.
+                let out = r.DispatchedAt |> Option.bind RunGuard.parseTime
+                match document.Runs |> List.tryFind (fun k -> k.Archive.IsNone && k.Key = r.Key && out.IsSome && (List.tryLast k.Attempts |> Option.bind (fun a -> a.DispatchedAt)) = out) with
+                | Some k -> r, k.Attempts |> List.map (fun a -> identityOf k.Key a, a), Some k
+                | None ->
+                    let id = identity r.Key None 1 out
+                    r, [ id, missing r None ], known [ id ]
+            | all ->
+                let attempts = all |> List.map (fun a -> identity r.Key a.Mark a.N a.DispatchedAt, missing r (Some a))
+                r, attempts, known (List.map fst attempts))
     let current =
         cards
         |> List.map (fun (r, attempts, known) ->
@@ -124,6 +134,16 @@ let private amountFields (a: Amount) : (string * (JsonNode | null)) list =
 
 let private amounts (xs: Amount list) : JsonNode | null = xs |> List.map (amountFields >> object) |> objects
 
+let private agentJson (a: AgentUsage) : JsonObject =
+    object
+        [ "id", text a.Id
+          "parent", optText a.Parent
+          "agent", text a.Agent
+          "title", optText a.Title
+          "from", stamp a.From
+          "to", stamp a.To
+          "amounts", amounts a.Amounts ]
+
 let private attemptJson (a: AttemptUsage) : JsonObject =
     object
         [ "attempt", number (int64 a.Attempt)
@@ -133,7 +153,8 @@ let private attemptJson (a: AttemptUsage) : JsonObject =
           "why", optText a.Why
           "from", stamp a.From
           "to", stamp a.To
-          "amounts", amounts a.Amounts ]
+          "amounts", amounts a.Amounts
+          "agents", a.Agents |> List.map agentJson |> objects ]
 
 /// `Step.usage`: the attempts of a card of the current engine run; null for a gate.
 let stepJson (u: SessionUsage) (key: string) : JsonNode | null =

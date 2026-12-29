@@ -124,6 +124,7 @@
     <Compile Include="Hooks.fs" />
     <Compile Include="Report.fs" />
     <Compile Include="RunView.fs" />
+    <Compile Include="PlanTasks.fs" />
     <Compile Include="HubData.fs" />
     <Compile Include="LaunchEntry.fs" />
     <Compile Include="Dashboard.fs" />

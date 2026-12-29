@@ -231,17 +231,22 @@ function answerRoute(workspace: Workspace, item: Attention, says: (verb: string)
   return review ? { kind: 'review', workspace: workspace.id, session: item.session, round: review.round } : null
 }
 
+/** A review is answered file by file: the document says how. */
+const asksFor = (item: Attention | undefined) => (verb: string) => item?.how.includes(`reins review ${verb} `) ?? false
+
+/** Where this item is answered on a page here. Null: it is not, or there is no server that could take the answer. */
+export function useAnswerRoute(workspace: Workspace | undefined): (item: Attention | undefined) => Route | null {
+  const { live } = useContext(ServerContext)
+  return (item) => (live && workspace && item ? answerRoute(workspace, item, asksFor(item)) : null)
+}
+
 /** How a gate is answered: on its page here, which asks for a signature, or in the host chat. */
 export function GateHelp(props: { workspace: Workspace | undefined; session: string; answered: string | null; item?: Attention | undefined }) {
-  const { live } = useContext(ServerContext)
-  const { workspace, item } = props
-  // A review is answered file by file: the document says how, the page only offers the command that belongs to it.
-  const says = (verb: string) => item?.how.includes(`reins review ${verb} `) ?? false
-  const to = live && workspace && item ? answerRoute(workspace, item, says) : null
+  const to = useAnswerRoute(props.workspace)(props.item)
   return (
     <div className="space-y-2">
       {to && <p className="text-sm"><Link to={to} className="font-medium">Read and answer here</Link></p>}
-      <InChat {...props} says={says} second={to !== null} />
+      <InChat {...props} says={asksFor(props.item)} second={to !== null} />
     </div>
   )
 }

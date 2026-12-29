@@ -5,7 +5,7 @@ import { pieces } from '../lib/diff'
 import { formatRoute } from '../lib/route'
 import type { Route } from '../lib/route'
 import type { StatusView, Tone } from '../lib/status'
-import { absoluteTime, relativeTime } from '../lib/time'
+import { absoluteTime, clockTime, relativeTime } from '../lib/time'
 import { useNow } from '../state/browser'
 import { IconAlert, IconCheck, IconCopy, StatusGlyph } from './icons'
 
@@ -21,6 +21,15 @@ const pillTone: Record<Tone, string> = {
   good: 'bg-emerald-50 text-emerald-800 ring-emerald-600/20 dark:bg-emerald-400/10 dark:text-emerald-300 dark:ring-emerald-400/30',
   warning: 'bg-amber-50 text-amber-900 ring-amber-600/30 dark:bg-amber-400/10 dark:text-amber-300 dark:ring-amber-400/30',
   critical: 'bg-rose-50 text-rose-800 ring-rose-600/20 dark:bg-rose-400/10 dark:text-rose-300 dark:ring-rose-400/30',
+}
+
+/** A box in a graph; its status stands in it as a word too. */
+export const boxTone: Record<Tone, string> = {
+  neutral: 'bg-zinc-50 border-zinc-300 dark:bg-zinc-800/60 dark:border-zinc-700',
+  info: 'bg-sky-50 border-sky-300 dark:bg-sky-950 dark:border-sky-800',
+  good: 'bg-emerald-50 border-emerald-300 dark:bg-emerald-950 dark:border-emerald-800',
+  warning: 'bg-amber-50 border-amber-300 dark:bg-amber-950 dark:border-amber-800',
+  critical: 'bg-rose-50 border-rose-300 dark:bg-rose-950 dark:border-rose-800',
 }
 
 export const iconTone: Record<Tone, string> = {
@@ -89,6 +98,13 @@ export function Time({ at, unknown = 'time not known' }: { at: string | null; un
       {relative}
     </time>
   )
+}
+
+/** The time of day, where the order of things matters more than their age. */
+export function Clock({ at, day = false }: { at: string | null; day?: boolean }) {
+  const text = clockTime(at, day)
+  if (at === null || text === null) return <span className={muted}>{at ?? 'Not known'}</span>
+  return <time dateTime={at} title={absoluteTime(at)} className="whitespace-nowrap tabular-nums">{text}</time>
 }
 
 /** The page heading. It takes the focus after navigation. */

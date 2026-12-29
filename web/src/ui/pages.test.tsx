@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { normalizeHub } from '../api/normalize'
-import type { CardSession, Hub } from '../api/types'
+import type { CardSession, Hub, Session } from '../api/types'
 import { hub, reports, workspaceNamed } from '../fixtures'
 import { defaultView } from '../lib/hub'
 import type { HomeView } from '../lib/hub'
@@ -46,8 +46,8 @@ describe('home', () => {
   const home = page('#/')
 
   test('the attention list comes before the workspaces', () => {
-    expect(home.indexOf('Waiting on you (4)')).toBeGreaterThan(-1)
-    expect(home.indexOf('Waiting on you (4)')).toBeLessThan(home.indexOf('Workspaces'))
+    expect(home.indexOf('Waiting on you (6)')).toBeGreaterThan(-1)
+    expect(home.indexOf('Waiting on you (6)')).toBeLessThan(home.indexOf('Workspaces'))
   })
 
   test('a gate says where it is, since when and how it is answered', () => {
@@ -176,9 +176,9 @@ describe('usage page', () => {
 
   test('the numbers follow the period', () => {
     const tokens = (p: UsageView['period']) => /Tokens ([\d.]+M) Measured, ([\d,]+) calls/.exec(usagePage({ period: p }))?.slice(1)
-    expect(tokens('7d')).toEqual(['116.4M', '1,077'])
-    expect(tokens('30d')).toEqual(['130.6M', '1,268'])
-    expect(tokens('all')).toEqual(['142.4M', '1,406'])
+    expect(tokens('7d')).toEqual(['154.5M', '1,584'])
+    expect(tokens('30d')).toEqual(['168.7M', '1,775'])
+    expect(tokens('all')).toEqual(['180.5M', '1,913'])
     const week = usagePage({ period: '7d', rank: 'tokens' })
     expect(week).toContain('16 Dec 2026 to 22 Dec 2026, days in UTC')
     expect(week).toContain('AI credits Does not apply No call of GitHub Copilot is known')
@@ -202,7 +202,7 @@ describe('usage page', () => {
     expect(all).toContain('Dollars estimate at API list price')
     expect(all).toContain('AI credits measured')
     expect(all).toContain('Missing from these numbers: the real use is higher')
-    expect(all).toContain('5 of 20 cards have no data for at least one attempt')
+    expect(all).toContain('6 of 30 cards have no data for at least one attempt')
     expect(all).toContain('40 calls of Claude Code have tokens but no known price')
     expect(all).toContain('14 calls of GitHub Copilot have tokens but no credits')
     expect(all).toContain('1 session not collected: 20261222-invoice-export')
@@ -226,7 +226,7 @@ describe('usage page', () => {
   })
 
   test('later attempts', () => {
-    expect(part(usagePage(), 'What later attempts cost', 'Most expensive sessions')).toMatch(/Trying steps again took [\d.]+% of the tokens, [\d.]+% of the estimated dollars, 24\.8% of the AI credits\. 1 later attempt has no data.*Later attempts and 1 attempt without data \$6\.26/)
+    expect(part(usagePage(), 'What later attempts cost', 'Most expensive sessions')).toMatch(/Trying steps again took [\d.]+% of the tokens, [\d.]+% of the estimated dollars, 24\.8% of the AI credits\. 2 later attempts have no data.*Later attempts and 2 attempts without data \$7\.13/)
   })
 
   test('cache read does not hide the rest', () => {
@@ -306,7 +306,7 @@ describe('keys', () => {
 describe('usage elsewhere', () => {
   test('a warning is not something that waits for an answer', () => {
     const home = page('#/')
-    expect(home).toContain('Waiting on you (4)')
+    expect(home).toContain('Waiting on you (6)')
     expect(home).toContain('Warnings, nothing to answer (3)')
     expect(home).toContain('Usage limit The session is over a usage limit since')
     expect(home).toContain('24,735,730 tokens, over usage.limits.session_tokens 20,000,000')
@@ -398,7 +398,7 @@ describe('data states', () => {
     const old = page('#/', { ...live, receivedAt: now - 180_000, error: 'The server does not answer' })
     expect(old).toContain('The server does not answer. The data below is old. It was read 3 min ago')
     expect(old).toContain('Old data')
-    expect(old).toContain('Waiting on you (4)')
+    expect(old).toContain('Waiting on you (6)')
   })
 
   test('a snapshot says so with its time', () => {
@@ -422,7 +422,7 @@ const addresses = (h: Hub) => [
   ...h.workspaces.flatMap((w) => [
     `#/w/${encodeURIComponent(w.id)}`,
     ...w.repos.map((r) => `#/w/${w.id}/repo/${encodeURIComponent(r.id)}`),
-    ...w.sessions.map((s) => `#/w/${w.id}/session/${encodeURIComponent(s.session)}`),
+    ...w.sessions.flatMap((s) => ['', '/board', '/graph', '/agents'].map((tab) => `#/w/${w.id}/session/${encodeURIComponent(s.session)}${tab}`)),
   ]),
 ]
 
@@ -573,12 +573,12 @@ describe('a review answered file by file', () => {
       expect(text(html)).toContain('In the chat of the session: let the agent run reins review open')
     }
     // no command for a name that is not safe to paste
-    expect(markup('#/', withItem({ session: 'a; b', how: 'reins review parts a; b' }))).not.toContain('Copy command: reins review')
+    expect(markup('#/', withItem({ session: 'a; b', how: 'reins review parts a; b' }))).not.toContain('Copy command: reins review parts a')
   })
 
   test('an item that was put off stays in the list and is counted', () => {
     const home = page('#/')
-    expect(home).toContain('Waiting on you (4)')
+    expect(home).toContain('Waiting on you (6)')
     expect(home).toMatch(/20261222-rounding-fix Later until .* after the release/)
   })
 
@@ -596,5 +596,155 @@ describe('a review answered file by file', () => {
       page(to('Shop', `/session/${s.session}`), { ...live, hub: { ...hub, workspaces: [{ ...shop, sessions: [{ ...s, review: { ...s.review!, ...review } }] }] } })
     expect(show({ parts: null, parts_total: null, comments: [], verdict: null })).toContain('The files are not listed yet')
     expect(show({ parts_total: 903 })).toContain('And 900 more files, not shown here.')
+  })
+})
+
+describe('tabs of a session', () => {
+  const name = '20261222-upload-limits'
+  const media = (tab = '') => to('media', `/session/${name}${tab}`)
+  /** The document with one session of `media` changed. */
+  const withSession = (over: Partial<Session>): SourceState => ({
+    ...live, hub: { ...hub, workspaces: hub.workspaces.map((w) => (w.name === 'media' ? { ...w, sessions: w.sessions.map((s) => ({ ...s, ...over })) } : w)) },
+  })
+  const nav = (html: string) => /<nav aria-label="Parts of the session".*?<\/nav>/.exec(html)?.[0] ?? ''
+
+  test('four links, with the open one marked; the overview keeps its address and every section', () => {
+    for (const [tab, label] of [['', 'Overview'], ['/board', 'Board'], ['/graph', 'Task graph'], ['/agents', 'Agents']] as const) {
+      const html = nav(markup(media(tab)))
+      expect(html.match(/<a /g)).toHaveLength(4)
+      expect(html.match(/aria-current="page"[^>]*>([^<]*)/)?.[1]).toBe(label)
+    }
+    const overview = page(media())
+    for (const section of ['Now', 'Steps', 'Gates', 'Review, round 2', 'Usage', 'Secret events', 'Report', 'Run']) expect(markup(media())).toContain(`>${section}</h2>`)
+    expect(overview).toMatch(/Tokens by agent developer [\d.]+M .*Tokens by task T5 Send Retry-After 6\.4M/)
+  })
+
+  test('titles and crumbs name the tab', () => {
+    expect(screen(parseRoute(media('/graph')), live).title).toBe(`Task graph, ${name}`)
+    expect(screen(parseRoute(media('/agents/fan__impl__4')), live).crumbs.map((c) => c.label)).toEqual(['media', name, 'Agents'])
+  })
+
+  test('a session without steps from before run tracking has no tabs', () => {
+    const legacy = to('inventory', '/session/20260930-stock-import')
+    expect(nav(markup(legacy))).toBe('')
+    expect(nav(markup(`${legacy}/board`))).toBe('')
+    expect(page(`${legacy}/board`)).toContain('This session is from before run tracking')
+  })
+
+  test('a gate that waits is one line; its page is linked only with a server', () => {
+    const route = `href="${media('/review/2')}"`
+    for (const tab of ['/board', '/graph', '/agents']) {
+      expect(page(media(tab))).toContain('Waiting for you: Review round 2 (3 files) Read and answer')
+      expect(markup(media(tab))).toContain(route)
+      const disk = markup(media(tab), { ...live, mode: 'snapshot' })
+      expect(disk).not.toContain(route)
+      expect(text(disk)).toContain(`Review round 2 (3 files). In the chat of the session: ask for reins review parts ${name}`)
+    }
+    expect(page(to('notifications', '/session/20261222-weekly-digest/agents'))).toContain('Answered, not picked up yet: Review the spec See the overview')
+    expect(page(to('auth-service', '/session/20261222-passkeys/agents'))).not.toContain('Waiting for you')
+  })
+
+  test('the board has a column per state, and a failed task stands first in progress', () => {
+    const board = page(media('/board'))
+    expect(board).toMatch(/Waiting 3 T6.*Ready 1 T9.*In progress 2 T10 Failed Show the limit in the upload form.*T3 Limit the upload route.*In review 1 T5.*Done 4 T1/)
+    expect(board).toContain('T8 Alert on limit spikes media-api Waits for T9 and T3 Not started')
+    // T5 is accepted, so T6 waits for one task only.
+    expect(board).toContain('Waits for T3 Not started')
+    expect(board).toMatch(/T3 Limit the upload route media-api developer, attempt 1 3\.8M tokens Started 9 agents Show its agents/)
+    expect(board).toContain('developer, attempt 2 6.4M tokens Started 1 agent 1 handoff refused')
+    expect(markup(media('/board'))).toContain(`href="${media('/agents/fan__impl__6')}"`)
+  })
+
+  test('no plan, and a plan without tasks, are said in words', () => {
+    for (const tab of ['/board', '/graph']) {
+      expect(page(to('billing', `/session/20261222-rounding-fix${tab}`))).toContain('No plan with tasks was accepted yet')
+      expect(page(to('inventory', `/session/20261020-barcode-labels${tab}`))).toContain('The accepted plan has no tasks.')
+    }
+  })
+
+  test('the graph says in words what holds the work', () => {
+    const graph = page(media('/graph'))
+    expect(graph).toContain('4 of 11 tasks done')
+    expect(graph).toContain('T8 Alert on limit spikes waits for T9 and T3 T9: ready, T3: in progress. Its card was held back because of the files of T3')
+    expect(graph).toContain('Longest chain: T1, T2, T3, T6, T7 2 of its 5 tasks are done')
+    expect(graph).toMatch(/Without a written order T11/)
+    expect(graph).toContain('T6 Integration tests comes after T3 and T5')
+  })
+
+  test('without any order there is no chain', () => {
+    const graph = markup(to('Shop', '/session/20261219-product-search/graph'))
+    expect(text(graph)).toContain('No order between the tasks is written down.')
+    expect(graph).not.toContain('<path d="M224')
+    expect(text(graph)).not.toMatch(/Longest chain|What holds the work/)
+  })
+
+  test('tasks that wait for each other are told, not drawn', () => {
+    const plan = workspaceNamed('media').sessions[0]!.tasks!
+    const tasks = plan.map((t) => (t.id === 'T1' ? { ...t, waits_for: [{ id: 'T2', why: 'tracker', open: true }] } : t))
+    expect(page(media('/graph'), withSession({ tasks }))).toContain('T1 and T2 wait for each other, so none of them can come first')
+  })
+
+  test('the agents: cards, their own session, what they started, and the rest behind a button', () => {
+    const html = markup(media('/agents'))
+    const agents = text(html)
+    // The card that is out is picked first.
+    expect(agents).toMatch(/developer T3 Limit the upload route Own session State Working Task T3 Limit the upload route Started by Main chat/)
+    expect(agents).toContain('3.8M 1.8M of them its own')
+    expect(html).toContain('aria-label="developer, own session, T3 Limit the upload route, Working, started by Main chat"')
+    expect(html).toContain('aria-label="Show 3 more agents of developer, T3 Limit the upload route"')
+    expect(html).toContain('aria-label="Explore, Look at the test helpers, Card still out, started by general-purpose on')
+    expect(agents).toContain('Which agents worked is not known for 2 of 13 attempts')
+    expect(agents).toContain(`reins usage collect ${name}`)
+  })
+
+  test('collecting again is only proposed where it can help', () => {
+    const steps = workspaceNamed('media').sessions[0]!.steps.map((x) => ({
+      ...x, usage: x.usage!.map((a) => (a.agents.length > 0 ? a : { ...a, link: 'none', why: 'the log of the chat is not there', amounts: [] })),
+    }))
+    const agents = page(media('/agents'), withSession({ steps }))
+    expect(agents).toContain('is not known for 2 of 13 attempts. The usage was collected, but the logs do not tell.')
+    expect(agents).not.toContain('reins usage collect')
+  })
+
+  test('the address picks a card, and its panel tells what is known', () => {
+    const refused = page(media('/agents/fan__impl__4'))
+    expect(refused).toMatch(/What it did (?:\d+ \w+, )?\d\d:\d\d Card handed out Attempt 1 (?:\d+ \w+, )?\d\d:\d\d Started Explore Where the 429 is written, 1 min, 264\.6K tokens – Time not known Handoff refused Attempt 1 (?:\d+ \w+, )?\d\d:\d\d Card handed out Attempt 2 (?:\d+ \w+, )?\d\d:\d\d Handoff accepted/)
+    expect(page(media('/agents/fan__impl__5'))).toContain('Failed Handoff refused: media-web/tests/form.test.ts is named as evidence')
+    expect(page(media('/agents/fan__impl__5'))).toContain('Tokens 3.6M 1 attempt without data')
+    expect(page(media('/agents/gone'))).toContain('T3 Limit the upload route Own session')
+  })
+
+  test('the history has a row per attempt and per agent', () => {
+    const history = page(media('/agents')).split('History of subtasks').at(-1)!
+    expect(history).toMatch(/ba-analyst specify Main chat Done 21 min/)
+    expect(history).toMatch(/claude-code-guide No title known Explore on plan Ended 2 min/)
+    expect(history).toMatch(/developer T5 Send Retry-After , attempt 1 Main chat Handoff refused 26 min 3\.5M/)
+    expect(history).toMatch(/developer T10 Show the limit in the upload form , attempt 3 Main chat Failed Not known Not available/)
+    expect(history).toMatch(/developer T3 Limit the upload route Own session Main chat Running 44 min so far/)
+  })
+
+  test('without agents the cards are still there', () => {
+    const steps = workspaceNamed('media').sessions[0]!.steps.map((x) => ({ ...x, usage: x.usage!.map((a) => ({ ...a, agents: [] })) }))
+    const agents = page(media('/agents'), withSession({ steps }))
+    expect(agents).toContain('Which agents worked is not known for all 13 attempts')
+    expect(agents).toContain('T5 Send Retry-After, 2 attempts')
+    expect(page(to('billing', '/session/20261222-invoice-export/agents'))).toContain('Which agents worked is not known for the only attempt')
+    expect(page(to('billing', '/session/20261221-vat-report/agents'))).toContain('No agent has worked in this session yet.')
+  })
+
+  test('a document of an older tool has no tasks and no agents', () => {
+    const old = normalizeHub(JSON.parse(JSON.stringify(hub, (key, value: unknown) => (key === 'tasks' || (key === 'agents' && Array.isArray(value) && typeof value[0] === 'object') ? undefined : value))))!
+    expect(page(media('/board'), { ...live, hub: old })).toContain('No plan with tasks was accepted yet')
+    expect(page(media('/agents'), { ...live, hub: old })).toContain('is not known for all 13 attempts')
+  })
+
+  test('names from agents and people are never markup, and hidden signs are shown', () => {
+    const evil = '<img src=x>\u202e'
+    const s = JSON.parse(JSON.stringify(workspaceNamed('media').sessions[0]!).replace(/"(title|agent|model)": ?"[^"]*"/g, `"$1":${JSON.stringify(evil)}`)) as Session
+    for (const tab of ['', '/board', '/graph', '/agents']) {
+      const html = markup(media(tab), withSession(s))
+      expect(html).not.toContain('<img')
+      expect(html).toContain('A sign that cannot be seen')
+    }
   })
 })

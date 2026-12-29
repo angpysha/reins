@@ -7,6 +7,10 @@ export type Route =
   | { kind: 'workspace'; workspace: string }
   | { kind: 'repo'; workspace: string; repo: string }
   | { kind: 'session'; workspace: string; session: string }
+  | { kind: 'board'; workspace: string; session: string }
+  | { kind: 'graph'; workspace: string; session: string }
+  /** `card`: the step whose agent is picked at first. */
+  | { kind: 'agents'; workspace: string; session: string; card?: string }
   | { kind: 'review'; workspace: string; session: string; round: number }
   | { kind: 'gate'; workspace: string; session: string; gate: string }
   | { kind: 'not_found' }
@@ -26,11 +30,13 @@ export function parseRoute(hash: string): Route {
   const [root, workspace, section, item, asks, what] = parts
   if (root === 'usage' && parts.length === 1) return { kind: 'usage' }
   if (root === 'key' && parts.length === 1) return { kind: 'key' }
-  if (root !== 'w' || !workspace || parts.length === 3 || parts.length === 5 || parts.length > 6) return notFound
+  if (root !== 'w' || !workspace || parts.length === 3 || parts.length > 6) return notFound
   if (section === undefined) return { kind: 'workspace', workspace }
   if (!item) return notFound
+  if (parts.length === 5) return section === 'session' && (asks === 'board' || asks === 'graph' || asks === 'agents') ? { kind: asks, workspace, session: item } : notFound
   if (parts.length === 6) {
     if (section !== 'session' || !what) return notFound
+    if (asks === 'agents') return { kind: 'agents', workspace, session: item, card: what }
     if (asks === 'gate') return { kind: 'gate', workspace, session: item, gate: what }
     return asks === 'review' && /^[1-9]\d{0,5}$/.test(what) ? { kind: 'review', workspace, session: item, round: Number(what) } : notFound
   }
@@ -55,6 +61,11 @@ export function formatRoute(route: Route): string {
       return `#/w/${e(route.workspace)}/session/${e(route.session)}/review/${route.round}`
     case 'gate':
       return `#/w/${e(route.workspace)}/session/${e(route.session)}/gate/${e(route.gate)}`
+    case 'board':
+    case 'graph':
+      return `#/w/${e(route.workspace)}/session/${e(route.session)}/${route.kind}`
+    case 'agents':
+      return `#/w/${e(route.workspace)}/session/${e(route.session)}/agents${route.card === undefined ? '' : `/${e(route.card)}`}`
     case 'session':
       return `#/w/${e(route.workspace)}/session/${e(route.session)}`
     default:

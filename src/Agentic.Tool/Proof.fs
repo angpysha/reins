@@ -49,7 +49,7 @@ type Subject =
       Code: string list }
 
 /// Letters and marks that show nothing, or a blank.
-let private looksBlank (r: Rune) : bool =
+let looksBlank (r: Rune) : bool =
     let v = r.Value
     List.contains v [ 0x034F; 0x115F; 0x1160; 0x17B4; 0x17B5; 0x2800; 0x3164; 0xFFA0 ]
     || (v >= 0x180B && v <= 0x180F)

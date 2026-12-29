@@ -227,6 +227,31 @@
                       "credits": null,
                       "usd": 0.823444
                     }
+                  ],
+                  "agents": [
+                    {
+                      "id": "e62cafc5afae",
+                      "parent": null,
+                      "agent": "ba-analyst",
+                      "title": "ba-analyst specify",
+                      "from": "2026-12-22T09:02:19Z",
+                      "to": "2026-12-22T09:21:22Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-6",
+                          "calls": 41,
+                          "input": 512,
+                          "cache_read": 3120450,
+                          "cache_write": 118230,
+                          "output": 21480,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.823444
+                        }
+                      ]
+                    }
                   ]
                 }
               ]
@@ -288,6 +313,54 @@
                       "credits": null,
                       "usd": 3.3837
                     }
+                  ],
+                  "agents": [
+                    {
+                      "id": "f91230af4764",
+                      "parent": null,
+                      "agent": "architect",
+                      "title": "architect plan",
+                      "from": "2026-12-22T09:30:11Z",
+                      "to": "2026-12-22T09:58:30Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-haiku-5-5",
+                          "calls": 12,
+                          "input": 96,
+                          "cache_read": 402110,
+                          "cache_write": 38400,
+                          "output": 5210,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.011436
+                        }
+                      ]
+                    },
+                    {
+                      "id": "bd0cfb5a7bc7",
+                      "parent": "f91230af4764",
+                      "agent": "Explore",
+                      "title": "Find where prices are added up",
+                      "from": "2026-12-22T09:34:10Z",
+                      "to": "2026-12-22T09:39:55Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-opus-5-6",
+                          "calls": 58,
+                          "input": 1240,
+                          "cache_read": 6874200,
+                          "cache_write": 241300,
+                          "output": 39870,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 3.3837
+                        }
+                      ]
+                    }
                   ]
                 }
               ]
@@ -335,6 +408,31 @@
                       "reasoning": null,
                       "credits": null,
                       "usd": 0.42725
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "bad95abccbc1",
+                      "parent": null,
+                      "agent": "architect",
+                      "title": "architect tasks",
+                      "from": "2026-12-22T10:05:21Z",
+                      "to": "2026-12-22T10:16:02Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-6",
+                          "calls": 23,
+                          "input": 260,
+                          "cache_read": 1480300,
+                          "cache_write": 64200,
+                          "output": 11820,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.42725
+                        }
+                      ]
                     }
                   ]
                 }
@@ -384,6 +482,31 @@
                       "credits": null,
                       "usd": 1.65707
                     }
+                  ],
+                  "agents": [
+                    {
+                      "id": "a47a5879a6c2",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "developer fan__impl__0",
+                      "from": "2026-12-22T10:20:09Z",
+                      "to": "2026-12-22T10:47:51Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-6",
+                          "calls": 74,
+                          "input": 980,
+                          "cache_read": 8230100,
+                          "cache_write": 196400,
+                          "output": 34110,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 1.65707
+                        }
+                      ]
+                    }
                   ]
                 },
                 {
@@ -407,6 +530,31 @@
                       "reasoning": null,
                       "credits": null,
                       "usd": 0.686624
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "2d9165836bd4",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "developer fan__impl__0",
+                      "from": "2026-12-22T10:49:38Z",
+                      "to": "2026-12-22T11:03:40Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-6",
+                          "calls": 31,
+                          "input": 402,
+                          "cache_read": 4105700,
+                          "cache_write": 58300,
+                          "output": 12950,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.686624
+                        }
+                      ]
                     }
                   ]
                 }
@@ -477,6 +625,31 @@
                       "reasoning": null,
                       "credits": null,
                       "usd": 0.37569
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "f138475fe1c8",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "developer fan__impl__1",
+                      "from": "2026-12-22T13:40:14Z",
+                      "to": "2026-12-22T13:51:47Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-6",
+                          "calls": 19,
+                          "input": 230,
+                          "cache_read": 1120800,
+                          "cache_write": 71900,
+                          "output": 8340,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.37569
+                        }
+                      ]
                     }
                   ]
                 }
@@ -580,7 +753,66 @@
               "$12.46 at API list price, over usage.limits.session_usd $8.00"
             ],
             "problems": []
-          }
+          },
+          "tasks": [
+            {
+              "id": "task-31",
+              "title": "Coupon codes on an order",
+              "files": [
+                "shop-api/src/Coupons/**"
+              ],
+              "repo": "shop-api",
+              "work_kind": "feature",
+              "state": "in_review",
+              "waits_for": [],
+              "keys": [
+                "fan__impl__0"
+              ]
+            },
+            {
+              "id": "task-32",
+              "title": "Refuse a coupon that is over",
+              "files": [
+                "shop-api/src/Coupons/Expiry.cs"
+              ],
+              "repo": "shop-api",
+              "work_kind": "feature",
+              "state": "in_progress",
+              "waits_for": [
+                {
+                  "id": "task-31",
+                  "why": "tracker",
+                  "open": false
+                }
+              ],
+              "keys": [
+                "fan__impl__1"
+              ]
+            },
+            {
+              "id": "task-33",
+              "title": "Coupon field in the basket",
+              "files": [
+                "shop-web/src/basket/**"
+              ],
+              "repo": "shop-web",
+              "work_kind": "feature",
+              "state": "waiting",
+              "waits_for": [
+                {
+                  "id": "task-31",
+                  "why": "tracker",
+                  "open": false
+                },
+                {
+                  "id": "task-32",
+                  "why": "tracker",
+                  "open": true
+                }
+              ],
+              "keys": []
+            }
+          ]
         },
         {
           "session": "20261219-product-search",
@@ -644,6 +876,31 @@
                       "credits": null,
                       "usd": 0.70803
                     }
+                  ],
+                  "agents": [
+                    {
+                      "id": "f4bf1e5dc600",
+                      "parent": null,
+                      "agent": "ba-analyst",
+                      "title": "ba-analyst specify",
+                      "from": "2026-12-19T08:10:12Z",
+                      "to": "2026-12-19T08:30:44Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-19",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-5",
+                          "calls": 38,
+                          "input": 470,
+                          "cache_read": 2610400,
+                          "cache_write": 102700,
+                          "output": 18930,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.70803
+                        }
+                      ]
+                    }
                   ]
                 }
               ]
@@ -692,7 +949,8 @@
                       "credits": null,
                       "usd": 2.74409
                     }
-                  ]
+                  ],
+                  "agents": []
                 }
               ]
             },
@@ -740,6 +998,31 @@
                       "credits": null,
                       "usd": 3.43384
                     }
+                  ],
+                  "agents": [
+                    {
+                      "id": "d55239ef7f1b",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "developer fan__impl__1",
+                      "from": "2026-12-19T11:00:08Z",
+                      "to": "2026-12-19T11:52:30Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-19",
+                          "host": "claude",
+                          "model": "claude-opus-5-5",
+                          "calls": 66,
+                          "input": 1120,
+                          "cache_read": 7920300,
+                          "cache_write": 224100,
+                          "output": 36240,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 3.43384
+                        }
+                      ]
+                    }
                   ]
                 },
                 {
@@ -750,7 +1033,8 @@
                   "why": "several cards or agents fit, and no mark tells which",
                   "from": null,
                   "to": null,
-                  "amounts": []
+                  "amounts": [],
+                  "agents": []
                 },
                 {
                   "attempt": 3,
@@ -773,6 +1057,31 @@
                       "reasoning": null,
                       "credits": null,
                       "usd": 2.37066
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "03bfbb8e11e0",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "developer fan__impl__1",
+                      "from": "2026-12-19T12:40:20Z",
+                      "to": "2026-12-19T13:19:31Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-19",
+                          "host": "claude",
+                          "model": "claude-opus-5-5",
+                          "calls": 49,
+                          "input": 870,
+                          "cache_read": 6110900,
+                          "cache_write": 131800,
+                          "output": 24300,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 2.37066
+                        }
+                      ]
                     }
                   ]
                 }
@@ -821,6 +1130,31 @@
                       "reasoning": null,
                       "credits": null,
                       "usd": 0.058929
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "dbd89334406f",
+                      "parent": null,
+                      "agent": "tester",
+                      "title": "tester test",
+                      "from": "2026-12-19T13:30:07Z",
+                      "to": "2026-12-19T14:01:12Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-19",
+                          "host": "claude",
+                          "model": "claude-haiku-5-5",
+                          "calls": 57,
+                          "input": 640,
+                          "cache_read": 3904200,
+                          "cache_write": 88100,
+                          "output": 17620,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.058929
+                        }
+                      ]
                     }
                   ]
                 }
@@ -1056,7 +1390,8 @@
                     "why": "the log of the chat is not there",
                     "from": null,
                     "to": null,
-                    "amounts": []
+                    "amounts": [],
+                    "agents": []
                   }
                 ]
               }
@@ -1067,7 +1402,37 @@
             "problems": [
               "1 log file(s) are gone: what was counted from them before stays"
             ]
-          }
+          },
+          "tasks": [
+            {
+              "id": "task-24",
+              "title": "Search index for products",
+              "files": [
+                "shop-api/src/Search/**"
+              ],
+              "repo": "shop-api",
+              "work_kind": "feature",
+              "state": "done",
+              "waits_for": [],
+              "keys": [
+                "fan__impl__0"
+              ]
+            },
+            {
+              "id": "task-25",
+              "title": "Search box with suggestions",
+              "files": [
+                "shop-web/src/search/**"
+              ],
+              "repo": "shop-web",
+              "work_kind": "feature",
+              "state": "done",
+              "waits_for": [],
+              "keys": [
+                "fan__impl__1"
+              ]
+            }
+          ]
         }
       ],
       "copies": [],
@@ -1524,7 +1889,8 @@
                   "why": "not collected yet",
                   "from": null,
                   "to": null,
-                  "amounts": []
+                  "amounts": [],
+                  "agents": []
                 }
               ]
             }
@@ -1601,7 +1967,8 @@
             "earlier_cards": [],
             "over_limits": [],
             "problems": []
-          }
+          },
+          "tasks": null
         },
         {
           "session": "20261222-rounding-fix",
@@ -1662,6 +2029,31 @@
                       "credits": null,
                       "usd": 1.99452
                     }
+                  ],
+                  "agents": [
+                    {
+                      "id": "dd0b7f387633",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "developer diagnose",
+                      "from": "2026-12-22T11:20:08Z",
+                      "to": "2026-12-22T11:47:30Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-opus-5-6",
+                          "calls": 44,
+                          "input": 690,
+                          "cache_read": 3902800,
+                          "cache_write": 152600,
+                          "output": 22410,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 1.99452
+                        }
+                      ]
+                    }
                   ]
                 }
               ]
@@ -1710,6 +2102,31 @@
                       "credits": null,
                       "usd": 1.38026
                     }
+                  ],
+                  "agents": [
+                    {
+                      "id": "98c661bc1d7e",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "developer implement",
+                      "from": "2026-12-22T11:55:09Z",
+                      "to": "2026-12-22T12:04:10Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-opus-5-6",
+                          "calls": 28,
+                          "input": 410,
+                          "cache_read": 2840100,
+                          "cache_write": 98200,
+                          "output": 15980,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 1.38026
+                        }
+                      ]
+                    }
                   ]
                 },
                 {
@@ -1733,6 +2150,31 @@
                       "reasoning": null,
                       "credits": null,
                       "usd": 1.02602
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "10fc98bffd63",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "developer implement",
+                      "from": "2026-12-22T12:05:18Z",
+                      "to": "2026-12-22T12:12:44Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-opus-5-6",
+                          "calls": 24,
+                          "input": 300,
+                          "cache_read": 3104600,
+                          "cache_write": 41300,
+                          "output": 9870,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 1.02602
+                        }
+                      ]
                     }
                   ]
                 },
@@ -1758,6 +2200,31 @@
                       "credits": null,
                       "usd": 1.03996
                     }
+                  ],
+                  "agents": [
+                    {
+                      "id": "f2d2445cdca5",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "developer implement",
+                      "from": "2026-12-22T12:14:09Z",
+                      "to": "2026-12-22T12:21:02Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-opus-5-6",
+                          "calls": 22,
+                          "input": 280,
+                          "cache_read": 3380200,
+                          "cache_write": 36800,
+                          "output": 8940,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 1.03996
+                        }
+                      ]
+                    }
                   ]
                 },
                 {
@@ -1781,6 +2248,31 @@
                       "reasoning": null,
                       "credits": null,
                       "usd": 1.13522
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "f532185cd7b7",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "developer implement",
+                      "from": "2026-12-22T12:22:37Z",
+                      "to": "2026-12-22T12:30:49Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-opus-5-6",
+                          "calls": 25,
+                          "input": 310,
+                          "cache_read": 3710400,
+                          "cache_write": 39900,
+                          "output": 9620,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 1.13522
+                        }
+                      ]
                     }
                   ]
                 }
@@ -1879,6 +2371,31 @@
                         "credits": null,
                         "usd": 0.52287
                       }
+                    ],
+                    "agents": [
+                      {
+                        "id": "378dc6517841",
+                        "parent": null,
+                        "agent": "developer",
+                        "title": "developer earlier implement",
+                        "from": "2026-12-22T10:55:08Z",
+                        "to": "2026-12-22T11:10:20Z",
+                        "amounts": [
+                          {
+                            "day": "2026-12-22",
+                            "host": "claude",
+                            "model": "claude-sonnet-5-6",
+                            "calls": 29,
+                            "input": 340,
+                            "cache_read": 1960400,
+                            "cache_write": 82300,
+                            "output": 12040,
+                            "reasoning": null,
+                            "credits": null,
+                            "usd": 0.52287
+                          }
+                        ]
+                      }
                     ]
                   }
                 ]
@@ -1888,7 +2405,8 @@
               "24,735,730 tokens, over usage.limits.session_tokens 20,000,000"
             ],
             "problems": []
-          }
+          },
+          "tasks": null
         },
         {
           "session": "20261221-vat-report",
@@ -1949,7 +2467,8 @@
             "earlier_cards": [],
             "over_limits": [],
             "problems": []
-          }
+          },
+          "tasks": null
         }
       ],
       "copies": [],
@@ -2191,7 +2710,8 @@
                   "why": "not collected yet",
                   "from": null,
                   "to": null,
-                  "amounts": []
+                  "amounts": [],
+                  "agents": []
                 }
               ]
             }
@@ -2270,7 +2790,8 @@
             "problems": [
               "usage.json is damaged: run reins usage collect"
             ]
-          }
+          },
+          "tasks": null
         }
       ],
       "copies": [
@@ -2480,7 +3001,8 @@
                   "why": "no agent of the chat has the mark, and none fits by time",
                   "from": null,
                   "to": null,
-                  "amounts": []
+                  "amounts": [],
+                  "agents": []
                 }
               ]
             },
@@ -2541,6 +3063,44 @@
                       "credits": 6.18,
                       "usd": null
                     }
+                  ],
+                  "agents": [
+                    {
+                      "id": "876310353c2e",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "developer fan__impl__0",
+                      "from": "2026-12-03T22:40:12Z",
+                      "to": "2026-12-04T00:30:41Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-03",
+                          "host": "copilot",
+                          "model": "copilot-model-a",
+                          "calls": 52,
+                          "input": 184300,
+                          "cache_read": 4210600,
+                          "cache_write": 0,
+                          "output": 38700,
+                          "reasoning": 21400,
+                          "credits": 17.42,
+                          "usd": null
+                        },
+                        {
+                          "day": "2026-12-04",
+                          "host": "copilot",
+                          "model": "copilot-model-a",
+                          "calls": 19,
+                          "input": 61200,
+                          "cache_read": 1580400,
+                          "cache_write": 0,
+                          "output": 12900,
+                          "reasoning": 7100,
+                          "credits": 6.18,
+                          "usd": null
+                        }
+                      ]
+                    }
                   ]
                 }
               ]
@@ -2589,6 +3149,31 @@
                       "credits": 3.05,
                       "usd": null
                     }
+                  ],
+                  "agents": [
+                    {
+                      "id": "eca0a0535e7b",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "developer fan__impl__1",
+                      "from": "2026-12-04T07:10:09Z",
+                      "to": "2026-12-04T07:41:50Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-04",
+                          "host": "copilot",
+                          "model": "copilot-model-b",
+                          "calls": 40,
+                          "input": 142800,
+                          "cache_read": 2304100,
+                          "cache_write": 0,
+                          "output": 26100,
+                          "reasoning": 9800,
+                          "credits": 3.05,
+                          "usd": null
+                        }
+                      ]
+                    }
                   ]
                 },
                 {
@@ -2612,6 +3197,31 @@
                       "reasoning": 12300,
                       "credits": 11.36,
                       "usd": null
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "d9cfa0c1e16b",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "developer fan__impl__1",
+                      "from": "2026-12-04T07:44:08Z",
+                      "to": "2026-12-04T08:21:33Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-04",
+                          "host": "copilot",
+                          "model": "copilot-model-a",
+                          "calls": 33,
+                          "input": 98400,
+                          "cache_read": 2790500,
+                          "cache_write": 0,
+                          "output": 21800,
+                          "reasoning": 12300,
+                          "credits": 11.36,
+                          "usd": null
+                        }
+                      ]
                     }
                   ]
                 }
@@ -2660,6 +3270,31 @@
                       "reasoning": null,
                       "credits": null,
                       "usd": null
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "a0a0dfc99989",
+                      "parent": null,
+                      "agent": "tester",
+                      "title": "tester test",
+                      "from": "2026-12-04T08:30:06Z",
+                      "to": "2026-12-04T08:54:12Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-04",
+                          "host": "copilot",
+                          "model": "copilot-model-b",
+                          "calls": 14,
+                          "input": 40200,
+                          "cache_read": 610300,
+                          "cache_write": 0,
+                          "output": 7300,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": null
+                        }
+                      ]
                     }
                   ]
                 }
@@ -2752,7 +3387,43 @@
             "problems": [
               "a Copilot chat started subagents: its log does not tell their calls apart, so they are counted under orchestration"
             ]
-          }
+          },
+          "tasks": [
+            {
+              "id": "task-11",
+              "title": "Count calls per client",
+              "files": [
+                "auth-service/src/Limits/**"
+              ],
+              "repo": "auth-service",
+              "work_kind": "feature",
+              "state": "done",
+              "waits_for": [],
+              "keys": [
+                "fan__impl__0"
+              ]
+            },
+            {
+              "id": "task-12",
+              "title": "Settings of the limits",
+              "files": [
+                "deploy/limits.yaml"
+              ],
+              "repo": "deploy",
+              "work_kind": "feature",
+              "state": "done",
+              "waits_for": [
+                {
+                  "id": "task-11",
+                  "why": "files",
+                  "open": false
+                }
+              ],
+              "keys": [
+                "fan__impl__1"
+              ]
+            }
+          ]
         }
       ],
       "copies": [],
@@ -3080,6 +3751,31 @@
                       "credits": null,
                       "usd": 0.85037
                     }
+                  ],
+                  "agents": [
+                    {
+                      "id": "8ddf777c2b64",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "developer implement",
+                      "from": "2026-12-22T13:20:07Z",
+                      "to": "2026-12-22T13:47:31Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-6",
+                          "calls": 46,
+                          "input": 590,
+                          "cache_read": 3480900,
+                          "cache_write": 121400,
+                          "output": 19760,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.85037
+                        }
+                      ]
+                    }
                   ]
                 }
               ]
@@ -3233,7 +3929,8 @@
             "earlier_cards": [],
             "over_limits": [],
             "problems": []
-          }
+          },
+          "tasks": null
         }
       ],
       "copies": [],
@@ -3427,6 +4124,31 @@
                       "credits": null,
                       "usd": 1.27404
                     }
+                  ],
+                  "agents": [
+                    {
+                      "id": "b6b929b94bae",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "developer implement",
+                      "from": "2026-10-20T15:00:08Z",
+                      "to": "2026-10-20T16:11:30Z",
+                      "amounts": [
+                        {
+                          "day": "2026-10-20",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-5",
+                          "calls": 63,
+                          "input": 910,
+                          "cache_read": 5820700,
+                          "cache_write": 164300,
+                          "output": 27940,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 1.27404
+                        }
+                      ]
+                    }
                   ]
                 }
               ]
@@ -3474,6 +4196,31 @@
                       "reasoning": null,
                       "credits": null,
                       "usd": 0.021407
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "8b9a9236ae44",
+                      "parent": null,
+                      "agent": "tester",
+                      "title": "tester test",
+                      "from": "2026-10-21T09:10:05Z",
+                      "to": "2026-10-21T09:31:10Z",
+                      "amounts": [
+                        {
+                          "day": "2026-10-21",
+                          "host": "claude",
+                          "model": "claude-haiku-5-5",
+                          "calls": 26,
+                          "input": 320,
+                          "cache_read": 1204500,
+                          "cache_write": 41800,
+                          "output": 8210,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.021407
+                        }
+                      ]
                     }
                   ]
                 }
@@ -3561,7 +4308,8 @@
             "earlier_cards": [],
             "over_limits": [],
             "problems": []
-          }
+          },
+          "tasks": []
         },
         {
           "session": "20260930-stock-import",
@@ -3620,7 +4368,8 @@
             "earlier_cards": [],
             "over_limits": [],
             "problems": []
-          }
+          },
+          "tasks": null
         },
         {
           "session": "20260918-spike",
@@ -3679,7 +4428,8 @@
             "earlier_cards": [],
             "over_limits": [],
             "problems": []
-          }
+          },
+          "tasks": null
         }
       ],
       "copies": [],
@@ -3787,6 +4537,1909 @@
             "agent": "tester",
             "cards": 1,
             "without_data": 0
+          }
+        ]
+      },
+      "problems": []
+    },
+    {
+      "id": "7060810f3c66",
+      "name": "media",
+      "path": "/Users/you/work/media",
+      "registered_at": "2026-12-01T09:00:00Z",
+      "source": "install",
+      "temporary": false,
+      "availability": "ok",
+      "status": "failed",
+      "counts": {
+        "sessions": 1,
+        "in_progress": 0,
+        "waiting_on_gate": 0,
+        "failed": 1,
+        "completed": 0,
+        "legacy": 0,
+        "secret_events": 0
+      },
+      "updated_at": "2026-12-22T13:49:30Z",
+      "host": [
+        "claude"
+      ],
+      "tracker": "beads",
+      "packs": [
+        "dotnet-minimal",
+        "node-typescript"
+      ],
+      "agents": [
+        "architect",
+        "ba-analyst",
+        "developer"
+      ],
+      "dispatch": "native-subagent",
+      "spec_kit": "ok",
+      "constitution": true,
+      "vision": null,
+      "skills": {
+        "shared": [
+          "api-conventions"
+        ],
+        "agents": [],
+        "custom": []
+      },
+      "gate_decisions": {
+        "count": 3,
+        "replaced": 0,
+        "per_gate": [
+          {
+            "gate": "review-spec",
+            "kind": "spec",
+            "count": 1,
+            "answers": {
+              "approve": 1,
+              "reject": 0
+            }
+          },
+          {
+            "gate": "review-plan",
+            "kind": "plan",
+            "count": 1,
+            "answers": {
+              "approve": 1,
+              "reject": 0
+            }
+          },
+          {
+            "gate": "review-tasks",
+            "kind": "tasks",
+            "count": 1,
+            "answers": {
+              "approve": 1,
+              "reject": 0
+            }
+          }
+        ]
+      },
+      "repos": [
+        {
+          "id": "media-api",
+          "path": "media-api",
+          "role": "Uploads and streaming",
+          "packs": [
+            "dotnet-minimal"
+          ],
+          "depends_on": [],
+          "own_install": null,
+          "git": {
+            "branch": "feature/upload-limits",
+            "head": "71be0d3",
+            "changed_files": 9,
+            "read_at": "2026-12-22T13:59:48Z"
+          },
+          "status": "in_progress",
+          "current": [
+            {
+              "session": "20261222-upload-limits",
+              "key": "fan__impl__6",
+              "state": "dispatched"
+            }
+          ],
+          "problems": []
+        },
+        {
+          "id": "media-web",
+          "path": "media-web",
+          "role": "Upload form",
+          "packs": [
+            "node-typescript"
+          ],
+          "depends_on": [
+            "media-api"
+          ],
+          "own_install": null,
+          "git": {
+            "branch": "feature/upload-limits",
+            "head": "c20f4aa",
+            "changed_files": 3,
+            "read_at": "2026-12-22T13:59:48Z"
+          },
+          "status": "failed",
+          "current": [],
+          "problems": []
+        }
+      ],
+      "sessions": [
+        {
+          "session": "20261222-upload-limits",
+          "status": "failed",
+          "session_status": "in_progress",
+          "workflow_id": "agentic-full",
+          "engine_run_id": "7ac1e902",
+          "engine_status": "paused",
+          "twin_status": "in_progress",
+          "engine_error": null,
+          "lock": "locked",
+          "attest": "hook",
+          "legacy": false,
+          "ended": null,
+          "current": [
+            {
+              "kind": "agent",
+              "key": "fan__impl__6",
+              "step_id": "fan:impl:6",
+              "role": "implement",
+              "agent": "developer",
+              "state": "dispatched",
+              "repo": "media-api"
+            },
+            {
+              "kind": "gate",
+              "key": "review-code",
+              "step_id": "review-code",
+              "role": "human",
+              "agent": "",
+              "state": "waiting on gate",
+              "repo": null
+            }
+          ],
+          "steps": [
+            {
+              "key": "specify",
+              "step_id": "specify",
+              "task": null,
+              "role": "requirements",
+              "agent": "ba-analyst",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-22T08:20:00Z",
+              "dispatched_at": "2026-12-22T08:20:00Z",
+              "closed_at": "2026-12-22T08:41:10Z",
+              "duration_s": 1270,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": null,
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "ba-analyst",
+                  "dispatched_at": "2026-12-22T08:20:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T08:20:07Z",
+                  "to": "2026-12-22T08:40:52Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-6",
+                      "calls": 34,
+                      "input": 410,
+                      "cache_read": 2210400,
+                      "cache_write": 88300,
+                      "output": 18800,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.63061
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "ca9122c7d258",
+                      "parent": null,
+                      "agent": "ba-analyst",
+                      "title": "Write the spec of the upload limits",
+                      "from": "2026-12-22T08:20:07Z",
+                      "to": "2026-12-22T08:40:52Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-6",
+                          "calls": 34,
+                          "input": 410,
+                          "cache_read": 2210400,
+                          "cache_write": 88300,
+                          "output": 18800,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.63061
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "plan",
+              "step_id": "plan",
+              "task": null,
+              "role": "design",
+              "agent": "architect",
+              "tier": "strong",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-22T08:50:00Z",
+              "dispatched_at": "2026-12-22T08:50:00Z",
+              "closed_at": "2026-12-22T09:21:30Z",
+              "duration_s": 1890,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": null,
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "architect",
+                  "dispatched_at": "2026-12-22T08:50:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T08:50:09Z",
+                  "to": "2026-12-22T09:21:02Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-haiku-5-5",
+                      "calls": 31,
+                      "input": 260,
+                      "cache_read": 1161200,
+                      "cache_write": 94500,
+                      "output": 12200,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.02955
+                    },
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-opus-5-6",
+                      "calls": 41,
+                      "input": 900,
+                      "cache_read": 4120800,
+                      "cache_write": 171600,
+                      "output": 28400,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 2.25376
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "945a049d631f",
+                      "parent": null,
+                      "agent": "architect",
+                      "title": "Plan the upload limits",
+                      "from": "2026-12-22T08:50:09Z",
+                      "to": "2026-12-22T09:21:02Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-opus-5-6",
+                          "calls": 41,
+                          "input": 900,
+                          "cache_read": 4120800,
+                          "cache_write": 171600,
+                          "output": 28400,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 2.25376
+                        }
+                      ]
+                    },
+                    {
+                      "id": "c95daad98a70",
+                      "parent": "945a049d631f",
+                      "agent": "Explore",
+                      "title": "Find the upload routes",
+                      "from": "2026-12-22T08:52:11Z",
+                      "to": "2026-12-22T08:54:40Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-haiku-5-5",
+                          "calls": 11,
+                          "input": 90,
+                          "cache_read": 402300,
+                          "cache_write": 31800,
+                          "output": 4100,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.010057
+                        }
+                      ]
+                    },
+                    {
+                      "id": "29c525dce0b9",
+                      "parent": "945a049d631f",
+                      "agent": "Explore",
+                      "title": "Compare stores for the counters",
+                      "from": "2026-12-22T08:52:12Z",
+                      "to": "2026-12-22T08:58:31Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-haiku-5-5",
+                          "calls": 14,
+                          "input": 120,
+                          "cache_read": 610700,
+                          "cache_write": 42600,
+                          "output": 6200,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.014544
+                        }
+                      ]
+                    },
+                    {
+                      "id": "48bcf2fb9eb0",
+                      "parent": "29c525dce0b9",
+                      "agent": "claude-code-guide",
+                      "title": null,
+                      "from": "2026-12-22T08:54:02Z",
+                      "to": "2026-12-22T08:56:20Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-haiku-5-5",
+                          "calls": 6,
+                          "input": 50,
+                          "cache_read": 148200,
+                          "cache_write": 20100,
+                          "output": 1900,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.004949
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "tasks",
+              "step_id": "tasks",
+              "task": null,
+              "role": "planning",
+              "agent": "architect",
+              "tier": "strong",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-22T09:30:00Z",
+              "dispatched_at": "2026-12-22T09:30:00Z",
+              "closed_at": "2026-12-22T09:41:00Z",
+              "duration_s": 660,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": null,
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "architect",
+                  "dispatched_at": "2026-12-22T09:30:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T09:30:08Z",
+                  "to": "2026-12-22T09:40:44Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-opus-5-6",
+                      "calls": 15,
+                      "input": 300,
+                      "cache_read": 1180200,
+                      "cache_write": 64100,
+                      "output": 9800,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.75374
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "a56a93c68bc4",
+                      "parent": null,
+                      "agent": "architect",
+                      "title": "Split the plan into tasks",
+                      "from": "2026-12-22T09:30:08Z",
+                      "to": "2026-12-22T09:40:44Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-opus-5-6",
+                          "calls": 15,
+                          "input": 300,
+                          "cache_read": 1180200,
+                          "cache_write": 64100,
+                          "output": 9800,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.75374
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "fan__impl__0",
+              "step_id": "fan:impl:0",
+              "task": "T1",
+              "role": "implement",
+              "agent": "developer",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-22T10:00:00Z",
+              "dispatched_at": "2026-12-22T10:00:00Z",
+              "closed_at": "2026-12-22T10:14:20Z",
+              "duration_s": 860,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": "media-api",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T10:00:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T10:00:06Z",
+                  "to": "2026-12-22T10:14:01Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-6",
+                      "calls": 22,
+                      "input": 260,
+                      "cache_read": 1310500,
+                      "cache_write": 58800,
+                      "output": 9900,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.37757
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "a5d8b6bba03f",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "T1 Add limiter settings",
+                      "from": "2026-12-22T10:00:06Z",
+                      "to": "2026-12-22T10:14:01Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-6",
+                          "calls": 22,
+                          "input": 260,
+                          "cache_read": 1310500,
+                          "cache_write": 58800,
+                          "output": 9900,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.37757
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "fan__impl__1",
+              "step_id": "fan:impl:1",
+              "task": "T4",
+              "role": "implement",
+              "agent": "developer",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-22T10:00:00Z",
+              "dispatched_at": "2026-12-22T10:00:00Z",
+              "closed_at": "2026-12-22T10:11:40Z",
+              "duration_s": 700,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": "media-api",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T10:00:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T10:00:09Z",
+                  "to": "2026-12-22T10:11:22Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-6",
+                      "calls": 17,
+                      "input": 210,
+                      "cache_read": 980400,
+                      "cache_write": 49100,
+                      "output": 8300,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.30421
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "15bc6b0ac00b",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "T4 Contract for the 429",
+                      "from": "2026-12-22T10:00:09Z",
+                      "to": "2026-12-22T10:11:22Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-6",
+                          "calls": 17,
+                          "input": 210,
+                          "cache_read": 980400,
+                          "cache_write": 49100,
+                          "output": 8300,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.30421
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "fan__impl__2",
+              "step_id": "fan:impl:2",
+              "task": "T2",
+              "role": "implement",
+              "agent": "developer",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-22T10:52:00Z",
+              "dispatched_at": "2026-12-22T10:52:00Z",
+              "closed_at": "2026-12-22T11:10:00Z",
+              "duration_s": 1080,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": "media-api",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T10:52:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T10:52:08Z",
+                  "to": "2026-12-22T11:09:41Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-6",
+                      "calls": 38,
+                      "input": 440,
+                      "cache_read": 2480300,
+                      "cache_write": 96200,
+                      "output": 17900,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.66841
+                    }
+                  ],
+                  "agents": []
+                }
+              ]
+            },
+            {
+              "key": "fan__impl__3",
+              "step_id": "fan:impl:3",
+              "task": "T11",
+              "role": "implement",
+              "agent": "developer",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-22T10:20:00Z",
+              "dispatched_at": "2026-12-22T10:20:00Z",
+              "closed_at": "2026-12-22T10:26:30Z",
+              "duration_s": 390,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": "media-web",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T10:20:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T10:20:05Z",
+                  "to": "2026-12-22T10:26:11Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-6",
+                      "calls": 9,
+                      "input": 100,
+                      "cache_read": 402600,
+                      "cache_write": 24800,
+                      "output": 3100,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.13346
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "00b0ef08afb0",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "T11 Correct the help page",
+                      "from": "2026-12-22T10:20:05Z",
+                      "to": "2026-12-22T10:26:11Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-6",
+                          "calls": 9,
+                          "input": 100,
+                          "cache_read": 402600,
+                          "cache_write": 24800,
+                          "output": 3100,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.13346
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "fan__impl__4",
+              "step_id": "fan:impl:4",
+              "task": "T5",
+              "role": "implement",
+              "agent": "developer",
+              "tier": "simple",
+              "state": "closed",
+              "attempt": 2,
+              "refusals": 1,
+              "opened_at": "2026-12-22T11:20:00Z",
+              "dispatched_at": "2026-12-22T11:50:00Z",
+              "closed_at": "2026-12-22T12:18:00Z",
+              "duration_s": 3480,
+              "result": "done",
+              "gate_outcome": null,
+              "error": null,
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": "media-api",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T11:20:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T11:20:08Z",
+                  "to": "2026-12-22T11:46:50Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-haiku-5-5",
+                      "calls": 8,
+                      "input": 60,
+                      "cache_read": 240800,
+                      "cache_write": 21000,
+                      "output": 2700,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.006389
+                    },
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-6",
+                      "calls": 44,
+                      "input": 520,
+                      "cache_read": 3340900,
+                      "cache_write": 121700,
+                      "output": 21600,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.85538
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "2bd6c2a183f2",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "T5 Send Retry-After",
+                      "from": "2026-12-22T11:20:08Z",
+                      "to": "2026-12-22T11:46:50Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-6",
+                          "calls": 44,
+                          "input": 520,
+                          "cache_read": 3340900,
+                          "cache_write": 121700,
+                          "output": 21600,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.85538
+                        }
+                      ]
+                    },
+                    {
+                      "id": "c4e553bdfc95",
+                      "parent": "2bd6c2a183f2",
+                      "agent": "Explore",
+                      "title": "Where the 429 is written",
+                      "from": "2026-12-22T11:22:30Z",
+                      "to": "2026-12-22T11:24:02Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-haiku-5-5",
+                          "calls": 8,
+                          "input": 60,
+                          "cache_read": 240800,
+                          "cache_write": 21000,
+                          "output": 2700,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.006389
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "attempt": 2,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T11:50:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T11:50:06Z",
+                  "to": "2026-12-22T12:17:33Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-6",
+                      "calls": 29,
+                      "input": 330,
+                      "cache_read": 2610700,
+                      "cache_write": 60300,
+                      "output": 12400,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.53648
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "2bd6c2a183f2",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "T5 Send Retry-After",
+                      "from": "2026-12-22T11:50:06Z",
+                      "to": "2026-12-22T12:17:33Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-6",
+                          "calls": 29,
+                          "input": 330,
+                          "cache_read": 2610700,
+                          "cache_write": 60300,
+                          "output": 12400,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.53648
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "fan__impl__5",
+              "step_id": "fan:impl:5",
+              "task": "T10",
+              "role": "implement",
+              "agent": "developer",
+              "tier": "simple",
+              "state": "failed",
+              "attempt": 3,
+              "refusals": 3,
+              "opened_at": "2026-12-22T12:20:00Z",
+              "dispatched_at": "2026-12-22T13:00:00Z",
+              "closed_at": null,
+              "duration_s": null,
+              "result": null,
+              "gate_outcome": null,
+              "error": "Handoff refused: media-web/tests/form.test.ts is named as evidence but the file does not exist",
+              "way": "subagent",
+              "session": null,
+              "older_sessions": [],
+              "repo": "media-web",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T12:20:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T12:20:07Z",
+                  "to": "2026-12-22T12:41:00Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-6",
+                      "calls": 31,
+                      "input": 380,
+                      "cache_read": 1910300,
+                      "cache_write": 84200,
+                      "output": 14100,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.54329
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "b3054dcdfd0d",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "T10 Show the limit in the upload form",
+                      "from": "2026-12-22T12:20:07Z",
+                      "to": "2026-12-22T12:41:00Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-6",
+                          "calls": 31,
+                          "input": 380,
+                          "cache_read": 1910300,
+                          "cache_write": 84200,
+                          "output": 14100,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.54329
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "attempt": 2,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T12:42:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T12:42:06Z",
+                  "to": "2026-12-22T12:58:10Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-6",
+                      "calls": 19,
+                      "input": 220,
+                      "cache_read": 1502100,
+                      "cache_write": 38800,
+                      "output": 8800,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.33565
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "b3054dcdfd0d",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": "T10 Show the limit in the upload form",
+                      "from": "2026-12-22T12:42:06Z",
+                      "to": "2026-12-22T12:58:10Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-6",
+                          "calls": 19,
+                          "input": 220,
+                          "cache_read": 1502100,
+                          "cache_write": 38800,
+                          "output": 8800,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.33565
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "attempt": 3,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T13:00:00Z",
+                  "link": "none",
+                  "why": "the log of the chat is not there",
+                  "from": null,
+                  "to": null,
+                  "amounts": [],
+                  "agents": []
+                }
+              ]
+            },
+            {
+              "key": "fan__impl__6",
+              "step_id": "fan:impl:6",
+              "task": "T3",
+              "role": "implement",
+              "agent": "developer",
+              "tier": "simple",
+              "state": "dispatched",
+              "attempt": 1,
+              "refusals": 0,
+              "opened_at": "2026-12-22T13:16:00Z",
+              "dispatched_at": "2026-12-22T13:16:00Z",
+              "closed_at": null,
+              "duration_s": null,
+              "result": null,
+              "gate_outcome": null,
+              "error": null,
+              "way": "session",
+              "session": {
+                "host": "claude",
+                "state": "working",
+                "since": "2026-12-22T13:49:30Z",
+                "why": null,
+                "title": "reins 20261222-upload-limits fan__impl__6",
+                "open": "the session \"reins 20261222-upload-limits fan__impl__6\" in the list of the desktop app; or in a terminal: claude agents",
+                "open_command": "claude agents",
+                "stop": "in that session of the desktop app; or in a terminal: claude stop, with its id from claude agents",
+                "stop_command": null
+              },
+              "older_sessions": [],
+              "repo": "media-api",
+              "usage": [
+                {
+                  "attempt": 1,
+                  "agent": "developer",
+                  "dispatched_at": "2026-12-22T13:16:00Z",
+                  "link": "exact",
+                  "why": null,
+                  "from": "2026-12-22T13:16:12Z",
+                  "to": "2026-12-22T13:49:20Z",
+                  "amounts": [
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-haiku-5-5",
+                      "calls": 38,
+                      "input": 290,
+                      "cache_read": 982000,
+                      "cache_write": 113500,
+                      "output": 11100,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.029586
+                    },
+                    {
+                      "day": "2026-12-22",
+                      "host": "claude",
+                      "model": "claude-sonnet-5-6",
+                      "calls": 43,
+                      "input": 490,
+                      "cache_read": 2560500,
+                      "cache_write": 144200,
+                      "output": 24000,
+                      "reasoning": null,
+                      "credits": null,
+                      "usd": 0.85753
+                    }
+                  ],
+                  "agents": [
+                    {
+                      "id": "893fdcadbe33",
+                      "parent": null,
+                      "agent": "developer",
+                      "title": null,
+                      "from": "2026-12-22T13:16:12Z",
+                      "to": "2026-12-22T13:49:20Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-6",
+                          "calls": 27,
+                          "input": 310,
+                          "cache_read": 1720300,
+                          "cache_write": 92400,
+                          "output": 14900,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.55265
+                        }
+                      ]
+                    },
+                    {
+                      "id": "01fc169a41cf",
+                      "parent": "893fdcadbe33",
+                      "agent": "Explore",
+                      "title": "Find the order of the middleware",
+                      "from": "2026-12-22T13:18:40Z",
+                      "to": "2026-12-22T13:20:11Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-haiku-5-5",
+                          "calls": 9,
+                          "input": 70,
+                          "cache_read": 310500,
+                          "cache_write": 26100,
+                          "output": 3200,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.007975
+                        }
+                      ]
+                    },
+                    {
+                      "id": "f9fff2dc0006",
+                      "parent": "893fdcadbe33",
+                      "agent": "general-purpose",
+                      "title": "Write tests for the bucket",
+                      "from": "2026-12-22T13:24:00Z",
+                      "to": "2026-12-22T13:46:30Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-sonnet-5-6",
+                          "calls": 16,
+                          "input": 180,
+                          "cache_read": 840200,
+                          "cache_write": 51800,
+                          "output": 9100,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.30488
+                        }
+                      ]
+                    },
+                    {
+                      "id": "f8da2bc62ddf",
+                      "parent": "f9fff2dc0006",
+                      "agent": "Explore",
+                      "title": "Look at the test helpers",
+                      "from": "2026-12-22T13:25:10Z",
+                      "to": "2026-12-22T13:26:02Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-haiku-5-5",
+                          "calls": 5,
+                          "input": 40,
+                          "cache_read": 120400,
+                          "cache_write": 14800,
+                          "output": 1300,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.003708
+                        }
+                      ]
+                    },
+                    {
+                      "id": "20037fdc6248",
+                      "parent": "893fdcadbe33",
+                      "agent": "Explore",
+                      "title": "Check the route /photos",
+                      "from": "2026-12-22T13:27:00Z",
+                      "to": "2026-12-22T13:28:20Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-haiku-5-5",
+                          "calls": 4,
+                          "input": 30,
+                          "cache_read": 90100,
+                          "cache_write": 12100,
+                          "output": 1000,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.002916
+                        }
+                      ]
+                    },
+                    {
+                      "id": "85e63b05f321",
+                      "parent": "893fdcadbe33",
+                      "agent": "Explore",
+                      "title": "Check the route /videos",
+                      "from": "2026-12-22T13:28:00Z",
+                      "to": "2026-12-22T13:29:20Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-haiku-5-5",
+                          "calls": 4,
+                          "input": 30,
+                          "cache_read": 90800,
+                          "cache_write": 12100,
+                          "output": 1040,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.002943
+                        }
+                      ]
+                    },
+                    {
+                      "id": "1f2aef958e2c",
+                      "parent": "893fdcadbe33",
+                      "agent": "Explore",
+                      "title": "Check the route /avatars",
+                      "from": "2026-12-22T13:29:00Z",
+                      "to": "2026-12-22T13:30:20Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-haiku-5-5",
+                          "calls": 4,
+                          "input": 30,
+                          "cache_read": 91500,
+                          "cache_write": 12100,
+                          "output": 1080,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.002971
+                        }
+                      ]
+                    },
+                    {
+                      "id": "6096bfe34181",
+                      "parent": "893fdcadbe33",
+                      "agent": "Explore",
+                      "title": "Check the route /imports",
+                      "from": "2026-12-22T13:30:00Z",
+                      "to": "2026-12-22T13:31:20Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-haiku-5-5",
+                          "calls": 4,
+                          "input": 30,
+                          "cache_read": 92200,
+                          "cache_write": 12100,
+                          "output": 1120,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.002998
+                        }
+                      ]
+                    },
+                    {
+                      "id": "d6081df2a20b",
+                      "parent": "893fdcadbe33",
+                      "agent": "Explore",
+                      "title": "Check the route /covers",
+                      "from": "2026-12-22T13:31:00Z",
+                      "to": "2026-12-22T13:32:20Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-haiku-5-5",
+                          "calls": 4,
+                          "input": 30,
+                          "cache_read": 92900,
+                          "cache_write": 12100,
+                          "output": 1160,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.003024
+                        }
+                      ]
+                    },
+                    {
+                      "id": "10d22fe6c420",
+                      "parent": "893fdcadbe33",
+                      "agent": "Explore",
+                      "title": "Check the route /drafts",
+                      "from": "2026-12-22T13:32:00Z",
+                      "to": "2026-12-22T13:33:20Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-haiku-5-5",
+                          "calls": 4,
+                          "input": 30,
+                          "cache_read": 93600,
+                          "cache_write": 12100,
+                          "output": 1200,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.003051
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "gates": [
+            {
+              "gate": "review-spec",
+              "state": "approved",
+              "verdict": "approve",
+              "source": "human-attested",
+              "at": "2026-12-22T08:46:00Z",
+              "answer_recorded": null,
+              "answer_at": null
+            },
+            {
+              "gate": "review-plan",
+              "state": "approved",
+              "verdict": "approve",
+              "source": "human-attested",
+              "at": "2026-12-22T09:26:00Z",
+              "answer_recorded": null,
+              "answer_at": null
+            },
+            {
+              "gate": "review-tasks",
+              "state": "approved",
+              "verdict": "approve",
+              "source": "human-attested",
+              "at": "2026-12-22T09:55:00Z",
+              "answer_recorded": null,
+              "answer_at": null
+            },
+            {
+              "gate": "review-code",
+              "state": "pending",
+              "verdict": null,
+              "source": null,
+              "at": null,
+              "answer_recorded": null,
+              "answer_at": null
+            },
+            {
+              "gate": "review-final",
+              "state": "not reached",
+              "verdict": null,
+              "source": null,
+              "at": null,
+              "answer_recorded": null,
+              "answer_at": null
+            }
+          ],
+          "secret_events": [],
+          "report": false,
+          "runs_total": 10,
+          "problems": [],
+          "updated_at": "2026-12-22T13:49:30Z",
+          "repos": [
+            "media-api",
+            "media-web"
+          ],
+          "copy": null,
+          "review": {
+            "round": 2,
+            "review_id": "review-2",
+            "opened_at": "2026-12-22T13:30:00Z",
+            "verdict": null,
+            "verdict_at": null,
+            "verdict_from": null,
+            "verdict_problem": null,
+            "verdict_back": null,
+            "verdict_new_round": null,
+            "answer_waiting": false,
+            "limit_reached": false,
+            "unread": 0,
+            "parts": [
+              {
+                "number": 1,
+                "path": "media-api/src/Limits/Retry.cs",
+                "repo": "media-api",
+                "state": "open",
+                "approved_in": null,
+                "note": null,
+                "marks": [],
+                "loss": []
+              },
+              {
+                "number": 2,
+                "path": "media-api/tests/RetryTests.cs",
+                "repo": "media-api",
+                "state": "open",
+                "approved_in": null,
+                "note": null,
+                "marks": [],
+                "loss": []
+              },
+              {
+                "number": 3,
+                "path": "media-api/src/Limits/Settings.cs",
+                "repo": "media-api",
+                "state": "approved",
+                "approved_in": 1,
+                "note": null,
+                "marks": [],
+                "loss": []
+              }
+            ],
+            "parts_total": 3,
+            "marks": {
+              "looked": true,
+              "notes": []
+            },
+            "comments": []
+          },
+          "usage": {
+            "state": "collected",
+            "collected_at": "2026-12-22T13:50:00Z",
+            "cards": 10,
+            "cards_without_data": 1,
+            "total": {
+              "calls": 507,
+              "tokens": 38078670,
+              "input": 7070,
+              "cache_read": 36314100,
+              "cache_write": 1532300,
+              "output": 225200,
+              "credits": null,
+              "usd": 12.135295,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "later_attempts": {
+              "calls": 48,
+              "tokens": 4233650,
+              "input": 550,
+              "cache_read": 4112800,
+              "cache_write": 99100,
+              "output": 21200,
+              "credits": null,
+              "usd": 0.87213,
+              "calls_without_credits": 0,
+              "calls_without_usd": 0
+            },
+            "orchestration": [
+              {
+                "day": "2026-12-22",
+                "host": "claude",
+                "model": "claude-opus-5-6",
+                "calls": 88,
+                "input": 1900,
+                "cache_read": 9320400,
+                "cache_write": 301200,
+                "output": 22100,
+                "reasoning": null,
+                "credits": null,
+                "usd": 3.81968
+              }
+            ],
+            "earlier_cards": [],
+            "over_limits": [],
+            "problems": []
+          },
+          "tasks": [
+            {
+              "id": "T1",
+              "title": "Add limiter settings",
+              "files": [
+                "media-api/src/Limits/Settings.cs"
+              ],
+              "repo": "media-api",
+              "work_kind": "feature",
+              "state": "done",
+              "waits_for": [],
+              "keys": [
+                "fan__impl__0"
+              ]
+            },
+            {
+              "id": "T2",
+              "title": "Token bucket store",
+              "files": [
+                "media-api/src/Limits/Bucket.cs"
+              ],
+              "repo": "media-api",
+              "work_kind": "feature",
+              "state": "done",
+              "waits_for": [
+                {
+                  "id": "T1",
+                  "why": "tracker",
+                  "open": false
+                }
+              ],
+              "keys": [
+                "fan__impl__2"
+              ]
+            },
+            {
+              "id": "T3",
+              "title": "Limit the upload route",
+              "files": [
+                "media-api/src/Uploads/**"
+              ],
+              "repo": "media-api",
+              "work_kind": "feature",
+              "state": "in_progress",
+              "waits_for": [
+                {
+                  "id": "T2",
+                  "why": "tracker",
+                  "open": false
+                }
+              ],
+              "keys": [
+                "fan__impl__6"
+              ]
+            },
+            {
+              "id": "T4",
+              "title": "Contract for the 429",
+              "files": [
+                "media-api/contracts/**"
+              ],
+              "repo": "media-api",
+              "work_kind": "docs",
+              "state": "done",
+              "waits_for": [
+                {
+                  "id": "T1",
+                  "why": "tracker",
+                  "open": false
+                }
+              ],
+              "keys": [
+                "fan__impl__1"
+              ]
+            },
+            {
+              "id": "T5",
+              "title": "Send Retry-After",
+              "files": [
+                "media-api/src/Limits/Retry.cs"
+              ],
+              "repo": "media-api",
+              "work_kind": "feature",
+              "state": "in_review",
+              "waits_for": [
+                {
+                  "id": "T4",
+                  "why": "tracker",
+                  "open": false
+                }
+              ],
+              "keys": [
+                "fan__impl__4"
+              ]
+            },
+            {
+              "id": "T6",
+              "title": "Integration tests",
+              "files": [
+                "media-api/tests/**"
+              ],
+              "repo": "media-api",
+              "work_kind": "feature",
+              "state": "waiting",
+              "waits_for": [
+                {
+                  "id": "T3",
+                  "why": "tracker",
+                  "open": true
+                },
+                {
+                  "id": "T5",
+                  "why": "tracker",
+                  "open": false
+                }
+              ],
+              "keys": []
+            },
+            {
+              "id": "T7",
+              "title": "Update the API docs",
+              "files": [
+                "docs/api.md"
+              ],
+              "repo": null,
+              "work_kind": "docs",
+              "state": "waiting",
+              "waits_for": [
+                {
+                  "id": "T6",
+                  "why": "tracker",
+                  "open": true
+                }
+              ],
+              "keys": []
+            },
+            {
+              "id": "T8",
+              "title": "Alert on limit spikes",
+              "files": [
+                "media-api/src/Uploads/Alerts.cs"
+              ],
+              "repo": "media-api",
+              "work_kind": "feature",
+              "state": "waiting",
+              "waits_for": [
+                {
+                  "id": "T9",
+                  "why": "tracker",
+                  "open": true
+                },
+                {
+                  "id": "T3",
+                  "why": "files",
+                  "open": true
+                }
+              ],
+              "keys": []
+            },
+            {
+              "id": "T9",
+              "title": "Log limited requests",
+              "files": [
+                "media-api/src/Limits/Log.cs"
+              ],
+              "repo": "media-api",
+              "work_kind": "feature",
+              "state": "ready",
+              "waits_for": [
+                {
+                  "id": "T1",
+                  "why": "tracker",
+                  "open": false
+                }
+              ],
+              "keys": []
+            },
+            {
+              "id": "T10",
+              "title": "Show the limit in the upload form",
+              "files": [
+                "media-web/src/upload/**"
+              ],
+              "repo": "media-web",
+              "work_kind": "feature",
+              "state": "failed",
+              "waits_for": [
+                {
+                  "id": "T4",
+                  "why": "tracker",
+                  "open": false
+                }
+              ],
+              "keys": [
+                "fan__impl__5"
+              ]
+            },
+            {
+              "id": "T11",
+              "title": "Correct the help page",
+              "files": [
+                "media-web/help/uploads.md"
+              ],
+              "repo": "media-web",
+              "work_kind": "fix",
+              "state": "done",
+              "waits_for": [],
+              "keys": [
+                "fan__impl__3"
+              ]
+            }
+          ]
+        }
+      ],
+      "copies": [],
+      "usage": {
+        "total": {
+          "calls": 507,
+          "tokens": 38078670,
+          "input": 7070,
+          "cache_read": 36314100,
+          "cache_write": 1532300,
+          "output": 225200,
+          "credits": null,
+          "usd": 12.135295,
+          "calls_without_credits": 0,
+          "calls_without_usd": 0
+        },
+        "cards": 10,
+        "cards_without_data": 1,
+        "limits": {
+          "session_tokens": null,
+          "session_usd": null,
+          "session_credits": null
+        },
+        "rows": [
+          {
+            "day": "2026-12-22",
+            "repo": null,
+            "agent": null,
+            "host": "claude",
+            "model": "claude-opus-5-6",
+            "later_attempt": false,
+            "calls": 88,
+            "input": 1900,
+            "cache_read": 9320400,
+            "cache_write": 301200,
+            "output": 22100,
+            "credits": null,
+            "usd": 3.81968,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": null,
+            "agent": "architect",
+            "host": "claude",
+            "model": "claude-haiku-5-5",
+            "later_attempt": false,
+            "calls": 31,
+            "input": 260,
+            "cache_read": 1161200,
+            "cache_write": 94500,
+            "output": 12200,
+            "credits": null,
+            "usd": 0.02955,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": null,
+            "agent": "architect",
+            "host": "claude",
+            "model": "claude-opus-5-6",
+            "later_attempt": false,
+            "calls": 56,
+            "input": 1200,
+            "cache_read": 5301000,
+            "cache_write": 235700,
+            "output": 38200,
+            "credits": null,
+            "usd": 3.0075,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": null,
+            "agent": "ba-analyst",
+            "host": "claude",
+            "model": "claude-sonnet-5-6",
+            "later_attempt": false,
+            "calls": 34,
+            "input": 410,
+            "cache_read": 2210400,
+            "cache_write": 88300,
+            "output": 18800,
+            "credits": null,
+            "usd": 0.63061,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": "media-api",
+            "agent": "developer",
+            "host": "claude",
+            "model": "claude-haiku-5-5",
+            "later_attempt": false,
+            "calls": 46,
+            "input": 350,
+            "cache_read": 1222800,
+            "cache_write": 134500,
+            "output": 13800,
+            "credits": null,
+            "usd": 0.035975,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": "media-api",
+            "agent": "developer",
+            "host": "claude",
+            "model": "claude-sonnet-5-6",
+            "later_attempt": false,
+            "calls": 164,
+            "input": 1920,
+            "cache_read": 10672600,
+            "cache_write": 470000,
+            "output": 81700,
+            "credits": null,
+            "usd": 3.0631,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": "media-api",
+            "agent": "developer",
+            "host": "claude",
+            "model": "claude-sonnet-5-6",
+            "later_attempt": true,
+            "calls": 29,
+            "input": 330,
+            "cache_read": 2610700,
+            "cache_write": 60300,
+            "output": 12400,
+            "credits": null,
+            "usd": 0.53648,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": "media-web",
+            "agent": "developer",
+            "host": "claude",
+            "model": "claude-sonnet-5-6",
+            "later_attempt": false,
+            "calls": 40,
+            "input": 480,
+            "cache_read": 2312900,
+            "cache_write": 109000,
+            "output": 17200,
+            "credits": null,
+            "usd": 0.67675,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": "media-web",
+            "agent": "developer",
+            "host": "claude",
+            "model": "claude-sonnet-5-6",
+            "later_attempt": true,
+            "calls": 19,
+            "input": 220,
+            "cache_read": 1502100,
+            "cache_write": 38800,
+            "output": 8800,
+            "credits": null,
+            "usd": 0.33565,
+            "calls_without_credits": 0,
+            "calls_without_usd": 0
+          }
+        ],
+        "card_counts": [
+          {
+            "day": "2026-12-22",
+            "repo": null,
+            "agent": "architect",
+            "cards": 2,
+            "without_data": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": null,
+            "agent": "ba-analyst",
+            "cards": 1,
+            "without_data": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": "media-api",
+            "agent": "developer",
+            "cards": 5,
+            "without_data": 0
+          },
+          {
+            "day": "2026-12-22",
+            "repo": "media-web",
+            "agent": "developer",
+            "cards": 2,
+            "without_data": 1
           }
         ]
       },
@@ -4176,6 +6829,31 @@
                       "credits": null,
                       "usd": 0.014246
                     }
+                  ],
+                  "agents": [
+                    {
+                      "id": "c3187b53e48a",
+                      "parent": null,
+                      "agent": "ba-analyst",
+                      "title": "ba-analyst specify",
+                      "from": "2026-12-22T07:40:06Z",
+                      "to": "2026-12-22T07:54:40Z",
+                      "amounts": [
+                        {
+                          "day": "2026-12-22",
+                          "host": "claude",
+                          "model": "claude-haiku-5-5",
+                          "calls": 18,
+                          "input": 210,
+                          "cache_read": 640200,
+                          "cache_write": 38100,
+                          "output": 6120,
+                          "reasoning": null,
+                          "credits": null,
+                          "usd": 0.014246
+                        }
+                      ]
+                    }
                   ]
                 }
               ]
@@ -4235,7 +6913,8 @@
             "earlier_cards": [],
             "over_limits": [],
             "problems": []
-          }
+          },
+          "tasks": null
         }
       ],
       "copies": [],
@@ -4361,6 +7040,22 @@
       "later": null
     },
     {
+      "kind": "failed",
+      "workspace": "7060810f3c66",
+      "repo": "media-web",
+      "session": "20261222-upload-limits",
+      "key": "fan__impl__5",
+      "since": "2026-12-22T13:12:00Z",
+      "answer_recorded": null,
+      "detail": "Handoff refused: media-web/tests/form.test.ts is named as evidence but the file does not exist",
+      "id": "bcc67019",
+      "asked": "step fan__impl__5 failed",
+      "how": "put the cause right, then in a terminal: reins step next 20261222-upload-limits --retry fan__impl__5",
+      "blocks": "step fan__impl__5 and what comes after it",
+      "folder": "/Users/you/work/media",
+      "later": null
+    },
+    {
       "kind": "gate",
       "workspace": "750751cbf83b",
       "repo": ".",
@@ -4374,6 +7069,22 @@
       "how": "in the chat of the session: approve | reject",
       "blocks": "the session (agentic-full)",
       "folder": "/Users/you/work/notifications.sessions/20261222-weekly-digest",
+      "later": null
+    },
+    {
+      "kind": "gate",
+      "workspace": "7060810f3c66",
+      "repo": null,
+      "session": "20261222-upload-limits",
+      "key": "review-code",
+      "since": "2026-12-22T13:30:00Z",
+      "answer_recorded": null,
+      "detail": null,
+      "id": "8ccfd1a3",
+      "asked": "review round 2 (3 files)",
+      "how": "in the chat of the session: ask for reins review parts 20261222-upload-limits, then answer in one message that starts with the line review",
+      "blocks": "the session (agentic-full)",
+      "folder": "/Users/you/work/media",
       "later": null
     },
     {

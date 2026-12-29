@@ -21,3 +21,10 @@ Stage 2, usage and cost:
   - Done 2026-12-24, Claude Code: two spike sessions with parallel cards and one agent outside `reins`, all started from one real chat. Both cards were linked `exact`, an advisor model inside a card included. Cards and orchestration equal a separate count of the logs in calls and in every kind of token; the outside agent was not counted. The agents ran as general agents with the card's prompt, not as the named agents of the project, and no attempt was refused, so a real retry is still open.
   - Done 2026-12-24, Copilot CLI 1.0.115 offline (`COPILOT_OFFLINE`, an own settings folder, no sign-in) against a stand-in model on this machine with known token numbers: the `argv` of a card starts it in the given chat (`--session-id`) and folder (`-C`). A refused attempt and its retry were counted apart and equal the numbers the stand-in gave, a Copilot chat outside `reins` in the same folder was not counted, and a Copilot chat that ran `step next` was counted as orchestration by the rule. Without a permission flag the shell command is denied, as `docs/install.md` says.
   - Open: Copilot CLI with a real model and an account (AI credits, `--model`, whether the agent does its card well), Windows and Linux
+
+Stage 3, tasks and agents:
+
+- [x] T016 `UsageLogs.fs`, `Usage.fs`, `UsageView.fs`: the agents of an attempt with their names (FR-038)
+- [x] T017 `HubData.fs`: the tasks of the plan (FR-037)
+- [x] T018 `web/`: tabs of a session: overview, board, task graph, agents (FR-039)
+- [x] T019 Check in a browser on real sessions, light and dark, narrow and wide

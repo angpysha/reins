@@ -29,6 +29,17 @@ interface Attempt {
   from: string | null                // first and last model call
   to: string | null
   amounts: Amount[]                  // one per day, host and model; empty with `none`
+  agents?: Agent[]                   // who made the calls, by start; absent in a file of an older reins
+}
+
+interface Agent {                    // an agent of the attempt: the card's own, or one that was started by another
+  id: string                         // hash of the name of its log; for Copilot, whose logs all have one name, of the chat and that name
+  parent: string | null              // id of the one that started it, when that one worked on the attempt too
+  agent: string                      // its type
+  title: string | null               // the short name it was started with (FR-038)
+  from: string | null
+  to: string | null
+  amounts: Amount[]
 }
 
 interface Amount {

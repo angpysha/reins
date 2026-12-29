@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react'
 import type { AttemptUsage, Sum, UsageAmount, UsageLimits, Workspace } from '../api/types'
+import type { Bar } from '../lib/agents'
 import { compact, count, credits, dollars, share } from '../lib/number'
 import { usageLinkState } from '../lib/status'
 import { formatDay, plural } from '../lib/time'
 import { amountOf, byAttempt, groupBy, hasNoData, hostName, laterWithoutData, measuresOf, orchestrationName, periods, spenders, uncollected } from '../lib/usage'
 import type { Group, Measure, Period, SessionRef, Slice, Tally } from '../lib/usage'
-import { Empty, Link, PillButton, Problems, StatusPill, Table, Tag, Time, card, cell, muted, row, wrap } from './kit'
+import { Empty, Link, PillButton, Plain, Problems, StatusPill, Table, Tag, Time, card, cell, muted, row, wrap } from './kit'
 
 // Pieces that show usage, for every page. What is not known is said in words, never as 0 or an empty cell.
 
@@ -398,6 +399,29 @@ export function TopSteps({ slice, measure, most = 10 }: { slice: Slice; measure:
       />
       <Ranked shown={top.length} items={steps} measure={measure} what="step" />
     </>
+  )
+}
+
+/** Tokens per name, largest first. One colour: only the length and the number tell something. */
+export function TokenBars({ title, bars, note }: { title: string; bars: Bar[]; note?: string }) {
+  if (bars.length === 0) return null
+  const most = bars[0]!.tokens
+  return (
+    <div className={`min-w-0 p-4 text-sm ${card}`}>
+      <h3 className="font-semibold">{title}</h3>
+      <ul className="mt-3 space-y-2.5">
+        {bars.map((b) => (
+          <li key={b.key}>
+            <span className={`block ${wrap}`}><Plain text={b.name} /></span>
+            <span className="mt-1 flex items-center gap-2">
+              <span aria-hidden className={`h-2 min-w-0.5 rounded-r-full forced-color-adjust-none ${kindColor.input}`} style={{ width: `${(80 * b.tokens) / most}%` }} />
+              <span className={`shrink-0 text-xs tabular-nums ${muted}`} title={`${count(b.tokens)} tokens`}>{compact(b.tokens)}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {note && <p className={`mt-3 text-xs ${muted}`}>{note}</p>}
+    </div>
   )
 }
 

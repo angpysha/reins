@@ -9,13 +9,17 @@ import { readUsageView } from '../lib/usage'
 import type { UsageView } from '../lib/usage'
 import { DataTimeContext, NowContext, ServerContext, useClock, useHash, useScrollMemory } from '../state/browser'
 import type { HubSource, SourceState } from '../state/hubSource'
+import { AgentsTab } from './AgentsTab'
 import { GateAnswer, ReviewAnswer } from './AnswerPage'
+import { BoardTab } from './BoardTab'
+import { GraphTab } from './GraphTab'
 import { HomePage } from './HomePage'
 import { KeyPage } from './KeyPage'
 import { Layout } from './Layout'
 import type { Crumb } from './Layout'
 import { RepoPage } from './RepoPage'
 import { SessionPage } from './SessionPage'
+import { SessionTab, tabName } from './SessionTabs'
 import { UsagePage } from './UsagePage'
 import { WorkspacePage } from './WorkspacePage'
 import { Link, PageTitle, card, muted, wrap } from './kit'
@@ -36,9 +40,11 @@ export function App({ source }: { source: HubSource }) {
     setUsage(next)
     save('usage', next)
   }, [])
-  useScrollMemory(hash, state.hub !== null)
-
   const route = parseRoute(hash)
+  // The tabs of one session are one place.
+  const place = 'session' in route && route.kind !== 'review' && route.kind !== 'gate' ? formatRoute({ kind: 'session', workspace: route.workspace, session: route.session }) : hash
+  useScrollMemory(hash, state.hub !== null, place)
+
   const title = screen(route, state).title
   useEffect(() => {
     document.title = title ? `${title} · reins` : 'reins dashboard'
@@ -114,6 +120,12 @@ function Page({ route, state, source, view, onView, usage, onUsage }: ScreenProp
     else if (workspace && repo) page = <RepoPage hub={hub} workspace={workspace} repo={repo} />
     else if (workspace && session && route.kind === 'review') page = <ReviewAnswer key={formatRoute(route)} hub={hub} workspace={workspace} session={session.session} round={route.round} />
     else if (workspace && session && route.kind === 'gate') page = <GateAnswer key={formatRoute(route)} hub={hub} workspace={workspace} session={session.session} gate={route.gate} />
+    else if (workspace && session && (route.kind === 'board' || route.kind === 'graph' || route.kind === 'agents'))
+      page = (
+        <SessionTab key={formatRoute(route)} workspace={workspace} session={session} attention={hub.attention} tab={route.kind}>
+          {route.kind === 'board' ? <BoardTab workspace={workspace} session={session} /> : route.kind === 'graph' ? <GraphTab session={session} /> : <AgentsTab workspace={workspace} session={session} card={route.card} />}
+        </SessionTab>
+      )
     else if (workspace && session) page = <SessionPage workspace={workspace} session={session} source={source} attention={hub.attention} />
     else
       page = (
@@ -154,8 +166,8 @@ export function screen(route: Route, state: SourceState): { title: string; crumb
     const name = repoName(route.repo)
     return { title: `${name}, ${workspace.name}`, crumbs: [parent, { label: name }] }
   }
-  if ((route.kind === 'review' || route.kind === 'gate') && findSession(workspace, route.session)) {
-    const label = route.kind === 'review' ? `Review ${route.round}` : route.gate
+  if ('session' in route && route.kind !== 'session' && findSession(workspace, route.session)) {
+    const label = route.kind === 'review' ? `Review ${route.round}` : route.kind === 'gate' ? route.gate : tabName[route.kind]
     const above: Crumb = { label: route.session, to: { kind: 'session', workspace: workspace.id, session: route.session } }
     return { title: `${label}, ${route.session}`, crumbs: [parent, above, { label }] }
   }

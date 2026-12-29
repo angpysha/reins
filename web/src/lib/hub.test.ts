@@ -30,12 +30,12 @@ describe('home list', () => {
   })
 
   test('attention first, then what runs, then what cannot be read, then idle', () => {
-    expect(names({})).toEqual(['billing', 'notifications', 'Shop', 'platform', 'landing-page', 'old-site', 'reporting', 'inventory'])
+    expect(names({})).toEqual(['media', 'billing', 'notifications', 'Shop', 'platform', 'landing-page', 'old-site', 'reporting', 'inventory'])
   })
 
   test('sorts by name and by last update', () => {
-    expect(names({ sort: 'name' })).toEqual(['billing', 'inventory', 'landing-page', 'notifications', 'old-site', 'platform', 'reporting', 'Shop'])
-    expect(names({ sort: 'updated' }).slice(0, 5)).toEqual(['notifications', 'Shop', 'platform', 'billing', 'inventory'])
+    expect(names({ sort: 'name' })).toEqual(['billing', 'inventory', 'landing-page', 'media', 'notifications', 'old-site', 'platform', 'reporting', 'Shop'])
+    expect(names({ sort: 'updated' }).slice(0, 5)).toEqual(['notifications', 'Shop', 'media', 'platform', 'billing'])
   })
 
   test.each([
@@ -50,8 +50,8 @@ describe('home list', () => {
 
   test('status filter looks at the workspace, its repos and installs inside it', () => {
     expect(names({ status: 'waiting_on_gate' })).toEqual(['notifications', 'Shop'])
-    expect(names({ status: 'in_progress' })).toEqual(['Shop', 'platform'])
-    expect(names({ status: 'failed' })).toEqual(['billing'])
+    expect(names({ status: 'in_progress' })).toEqual(['media', 'Shop', 'platform'])
+    expect(names({ status: 'failed' })).toEqual(['media', 'billing'])
     expect(names({ status: 'unavailable' })).toEqual(['platform', 'landing-page', 'old-site', 'reporting'])
     expect(names({ status: 'idle' })).toEqual(['inventory'])
     expect(matchesStatus(hub, workspaceNamed('Shop'), 'idle')).toBe(false)

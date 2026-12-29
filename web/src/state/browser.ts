@@ -61,14 +61,23 @@ const entryKey = (): string | null => {
   return typeof state === 'object' && state !== null && 'reins' in state && typeof state.reins === 'string' ? state.reins : null
 }
 
+/** Where the page is now, but not below the tabs of a session. */
+function besideTabs(): number {
+  const tabs = document.querySelector('[data-tabs]')
+  const header = 56
+  return tabs ? Math.max(0, Math.min(window.scrollY, tabs.getBoundingClientRect().top + window.scrollY - header)) : 0
+}
+
 /**
  * Keeps the scroll position per history entry: a new page starts at the top, back and reload return to the old
  * place once the data is there. The focus moves to the heading of a new page, so a keyboard or screen reader user
- * starts there.
+ * starts there. Another tab of the same `place` is no new page: the focus goes to the open tab, and the page does not jump,
+ * but it shows the tabs when it was scrolled past them.
  */
-export function useScrollMemory(hash: string, ready: boolean): void {
+export function useScrollMemory(hash: string, ready: boolean, place: string): void {
   const key = useRef<string | null>(null)
   const seen = useRef<string | null>(null)
+  const seenPlace = useRef<string | null>(null)
 
   useEffect(() => {
     let frame = 0
@@ -100,9 +109,12 @@ export function useScrollMemory(hash: string, ready: boolean): void {
       // No history access: every page starts at the top.
     }
     if (current !== null) key.current = current
-    const at = current === null ? 0 : load(`scroll:${current}`)
+    const samePlace = seenPlace.current === place
+    const at = current === null ? (samePlace ? besideTabs() : 0) : load(`scroll:${current}`)
     window.scrollTo(0, typeof at === 'number' ? at : 0)
-    if (seen.current !== null && seen.current !== hash) document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true })
+    if (current === null && key.current) save(`scroll:${key.current}`, Math.round(window.scrollY))
+    if (seen.current !== null && seen.current !== hash) document.querySelector<HTMLElement>(samePlace ? '[data-tabs] [aria-current]' : 'main h1')?.focus({ preventScroll: true })
     seen.current = hash
-  }, [hash, ready])
+    seenPlace.current = place
+  }, [hash, ready, place])
 }

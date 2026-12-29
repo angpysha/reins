@@ -122,10 +122,12 @@ function How({ what, text, command }: { what: string; text: string | null; comma
   )
 }
 
+const CardSessionLine = (props: { session: CardSession; older?: boolean }) => <div className={below}><CardSessionText {...props} /></div>
+
 /** The host session a card runs in (023): the texts say how, and no link is made up. */
-function CardSessionLine({ session: c, older = false }: { session: CardSession; older?: boolean }) {
+export function CardSessionText({ session: c, older = false }: { session: CardSession; older?: boolean }) {
   return (
-    <div className={`${below} space-y-1 text-sm`}>
+    <div className="space-y-1 text-sm">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className={muted}>{older ? 'Older session, still at work' : 'Session'}</span>
         <span className={`font-mono text-xs ${wrap}`}>{c.title}</span>
@@ -142,7 +144,7 @@ function CardSessionLine({ session: c, older = false }: { session: CardSession; 
 }
 
 /** The recorded duration, or how long a step has been out. */
-function Duration({ step }: { step: Step }) {
+export function Duration({ step }: { step: Step }) {
   const now = useDataTime()
   const done = formatDuration(step.duration_s)
   if (done) return done

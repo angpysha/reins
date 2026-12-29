@@ -85,7 +85,7 @@ The owner wants analytics and control over what the agents spend, in tokens or i
 
 - **FR-026**: `step next` and `step done` store in the run record, per attempt, the id of the host chat they run in and a random mark. The mark stands in the text the agent is started with, also when a retry goes to an agent that is already running.
 - **FR-027**: `reins usage collect [<session>]` reads the logs of the host and writes `usage.json` into the session folder. `step done` does the same for its session, within 2 seconds; when it fails or is late, the step is not affected and the next call catches up. Nothing else writes the file. It is needed because hosts delete their logs (Claude Code after 30 days by default).
-- **FR-028**: Only numbers, model names, times and ids are taken from a log. No text of a message is stored, printed or logged. Only chats that a run record, or for an older run the per-user state of its session, names are opened.
+- **FR-028**: Only numbers, model names, times and ids are taken from a log, and the short name an agent was started with (FR-038). No text of a message is stored, printed or logged. Only chats that a run record, or for an older run the per-user state of its session, names are opened.
 - **FR-029**: Every amount belongs to one of: an attempt of a card (`link: exact` by its mark, or for an attempt from before there were marks by the folder of its card in the prompt, `by_time` when a chat is known but the mark is not found), the orchestration of the session (the main chat while the session was open, never split over cards), or it is not counted. Work outside `reins` is not shown.
 - **FR-030**: A model call counts once. Claude Code: by `message.id` over all files, the line with the most output tokens; separate `advisor_message` iterations are added at their own model; `<synthetic>` is skipped. Copilot CLI: by `usageId`; the shutdown totals are only a check.
 - **FR-031**: Every figure says `measured`, `estimated` or `unavailable`. Missing data is never zero.
@@ -98,11 +98,17 @@ The owner wants analytics and control over what the agents spend, in tokens or i
 - **FR-035**: A sum that lacks data says how many of its cards have none.
 - **FR-036**: `usage.limits` in the manifest (`session_tokens`, `session_usd`, `session_credits`) gives a warning in `step next`, in `reins runs` and in the attention list. It stops nothing.
 
+### Tasks and agents of a session (stage 3)
+
+- **FR-037**: The hub document carries the tasks of the accepted plan: title, files, repo, state and what each waits for. An order comes from the tracker's exported issues or from a card `step next` held back; it is never guessed. Nothing is started to find it out.
+- **FR-038**: Each attempt names the agents that worked on it: the one of the card and those it started, each with type, parent, times and amounts. The short name an agent was started with (`description` of Claude Code, a few words) is kept in `usage.json`: one line, at most 120 characters. One that looks like a secret is left out. The prompt is never kept.
+- **FR-039**: The page of a session has tabs: the overview (all of FR-018, unchanged), a board of the tasks, a graph of the tasks, and the agents with the history of their work. The new tabs only show; a gate is answered where it was before, and each tab links to it while one waits.
+
 ### Success criteria
 
 - **SC-006**: For a Claude Code session with parallel cards, a retry in a running agent and a subagent outside `reins`, every card has the tokens of its own calls only, and cards, orchestration and nothing else make up the sum.
 - **SC-007**: Collecting twice, or after a chat was resumed into a new file, changes no number. After the host log is deleted the numbers stay.
-- **SC-008**: No sentence of a chat is found in `usage.json`, in the hub document or in any output.
+- **SC-008**: But for the short names of FR-038, no sentence of a chat is found in `usage.json`, in the hub document or in any output.
 
 ### Decisions taken as defaults (the owner may change them)
 

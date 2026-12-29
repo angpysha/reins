@@ -90,6 +90,23 @@ const step: Table = {
 }
 export const stepState = (word: string) => look(step, word)
 
+const task: Table = {
+  waiting: { label: 'Waiting', tone: 'neutral', icon: 'clock', hint: 'Not started; a task it waits for is not done' },
+  ready: { label: 'Ready', tone: 'neutral', icon: 'dot', hint: 'Not started; nothing holds it' },
+  in_progress: { label: 'In progress', tone: 'info', icon: 'play' },
+  failed: { label: 'Failed', tone: 'critical', icon: 'alert', hint: 'A human has to retry its step' },
+  in_review: { label: 'In review', tone: 'warning', icon: 'pause', hint: 'The work was accepted; the review is not approved yet' },
+  done: { label: 'Done', tone: 'good', icon: 'check' },
+}
+/** A task of the plan. */
+export const taskState = (word: string) => look(task, word)
+
+/** An agent that was started by another. The document does not say how it ended. */
+export const startedAgentState = (mayWork: boolean): StatusView =>
+  mayWork
+    ? { label: 'Card still out', tone: 'info', icon: 'help', hint: 'The card is still out. Whether this agent still works is not written down' }
+    : { label: 'Ended', tone: 'neutral', icon: 'check', hint: 'The attempt it worked on is over. How this agent itself ended is not written down' }
+
 const cardSession: Table = {
   not_started: { label: 'Not started', tone: 'neutral', icon: 'clock', hint: 'No session has the card yet' },
   did_not_start: { label: 'Did not start', tone: 'warning', icon: 'alert' },

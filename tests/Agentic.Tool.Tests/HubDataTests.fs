@@ -462,6 +462,239 @@ let ``a folder that does not answer is one unavailable row, and the others arriv
         Assert.True(SpinWait.SpinUntil((fun () -> str (workspace (reader.Build(input [ dead; alive ])) dead) "name" = "Dead"), 10_000)))
 
 // ---------------------------------------------------------------------------
+// The tasks of the plan (FR-037)
+// ---------------------------------------------------------------------------
+
+/// The engine run r1 with the definition of the full lane.
+let private fullLane (ws: string) =
+    paused ws "s1"
+    write (Path.Combine(ws, ".specify", "workflows", "runs", "r1", "workflow.yml")) (File.ReadAllText(Path.Combine(checkout (), "core", "workflows", "pipeline-full", "workflow.yml")))
+
+/// The run record of a step of the lane, in `state`.
+let private record (ws: string) (engineRun: string) (stepId: string) (role: string) (task: string option) (state: RunState.RunState) =
+    let sdir = Runs.sessionDir ws "s1"
+    let n: Runs.NewRun =
+        { Key = Steps.keyOf stepId; Session = "s1"; EngineRunId = Some engineRun; StepId = stepId; TaskId = task; Role = role; Agent = "developer"; AgentLayer = "core"
+          Isolation = "none"; Host = "claude"; RetryCap = 2; StaleAfterMin = 30; Tier = Escalation.Strong; Model = None }
+    let run, _ = Runs.newRun t0 n
+    Runs.writeRun sdir { run with State = state; DispatchedAt = Some(Runs.utcStamp t0) }
+
+let private planOf (ws: string) (engineRun: string) (accepted: bool) (tasks: string) =
+    record ws engineRun "tasks" "planning" None RunState.Closed
+    write (Runs.handoffPath (Runs.sessionDir ws "s1") "tasks") ("""{"accepted":ACCEPTED,"result":"done","outputs":{"parallel_tasks":TASKS}}""".Replace("ACCEPTED", (if accepted then "true" else "false")).Replace("TASKS", tasks))
+
+/// Tasks with these ids; each may change a file of its own.
+let private plan (ws: string) (ids: string list) =
+    planOf ws "r1" true ("[" + String.Join(",", ids |> List.map (fun id -> """{"id":"ID","title":"Do ID","files":["src/ID.cs"]}""".Replace("ID", id))) + "]")
+
+let private implementStep (n: int) = $"implement:task:{n}"
+let private cardFor (ws: string) (n: int) (task: string) (state: RunState.RunState) = record ws "r1" (implementStep n) "implement" (Some task) state
+
+let private heldBack (ws: string) (at: DateTime) (task: string) (by: string) (dependency: bool) =
+    let held: Steps.HeldCard = { Key = "k-" + task; TaskId = task; HeldBy = by; HeldByKey = "k-" + by; Overlap = (if dependency then None else Some("src/x.cs", "src/x.cs")) }
+    for e in Steps.serializedEvents (Runs.utcStamp at) [] [ held ] do Journal.append (Runs.eventsPath (Runs.sessionDir ws "s1")) e
+
+let private one (ws: string) : JsonObject = session (workspace (build [ ws ]) ws) "s1"
+let private tasksIn (ws: string) : JsonObject list = items (one ws) "tasks"
+let private states (ws: string) : string list = tasksIn ws |> List.map (fun t -> str t "state")
+let private waits (ws: string) (id: string) : (string * string * string) list =
+    items (tasksIn ws |> List.find (fun t -> str t "id" = id)) "waits_for" |> List.map (fun w -> str w "id", str w "why", str w "open")
+
+let private withPlain (manifest: string) (f: string -> unit) =
+    withRoot (fun root ->
+        let ws = Path.Combine(root, "plain")
+        setManifest ws manifest
+        fullLane ws
+        f ws)
+
+[<Fact>]
+let ``FR-037 a session has no tasks before a plan is accepted, and says so when the plan cannot be read`` () =
+    withPlain "{}" (fun ws ->
+        let nothing () =
+            let s = one ws
+            Assert.True(s.ContainsKey "tasks")
+            Assert.Null s["tasks"]
+            strings s "problems" |> List.filter (fun p -> p.StartsWith "tasks of the plan")
+        Assert.Empty(nothing ())
+        // handed in, and refused or not looked at yet
+        planOf ws "r1" false """[{"id":"T1","title":"One","files":["a"]}]"""
+        Assert.Empty(nothing ())
+        plan ws [ "T1" ]
+        record ws "r1" "tasks" "planning" None RunState.Dispatched
+        Assert.Empty(nothing ())
+        // the plan of an earlier engine run
+        planOf ws "r0" true """[{"id":"T1","title":"One","files":["a"]}]"""
+        Assert.Empty(nothing ())
+        for bad in [ "7"; "null"; """[{"title":"no id"}]"""; "[1]" ] do
+            planOf ws "r1" true bad
+            Assert.Single(nothing ()) |> ignore
+        write (Runs.handoffPath (Runs.sessionDir ws "s1") "tasks") "{ not json"
+        Assert.Single(nothing ()) |> ignore
+        planOf ws "r1" true "[]"
+        Assert.Empty(tasksIn ws)
+        // a session that cannot be read has the field too
+        write (Path.Combine(ws, "_code_agent", "bad", "state.json")) "{ not json"
+        Assert.True((session (workspace (build [ ws ]) ws) "bad").ContainsKey "tasks"))
+
+[<Fact>]
+let ``FR-037 a task has what the plan says, the keys of its cards and a state`` () =
+    withPlain "{}" (fun ws ->
+        planOf ws "r1" true
+            """[{"id":"T1","title":"One","files":["src/a.cs","src/b.cs"],"work_kind":"Feature"},{"id":"T2","title":"[fix] Two","files":["src/c.cs"]},{"id":"T3","files":["src/d.cs"],"work_kind":"odd"}]"""
+        record ws "r1" "diagnose:diagnose-task:0" "implement" (Some "T2") RunState.Closed
+        cardFor ws 1 "T2" RunState.Dispatched
+        let all = tasksIn ws
+        Assert.Equal<string list>([ "id"; "title"; "files"; "repo"; "work_kind"; "state"; "waits_for"; "keys" ], all.Head |> Seq.map (fun (KeyValue(k, _)) -> k) |> Seq.toList)
+        Assert.Equal<(string * string * string * string * string) list>(
+            [ "T1", "One", ".", "feature", "ready"; "T2", "[fix] Two", ".", "fix", "in_progress"; "T3", "", ".", null, "ready" ],
+            all |> List.map (fun t -> str t "id", str t "title", str t "repo", str t "work_kind", str t "state"))
+        Assert.Equal<string list>([ "src/a.cs"; "src/b.cs" ], strings all[0] "files")
+        Assert.Empty(strings all[0] "keys")
+        let inSteps = items (one ws) "steps" |> List.filter (fun s -> str s "task" = "T2") |> List.map (fun s -> str s "key")
+        Assert.Equal(2, inSteps.Length)
+        Assert.Equal<string list>(inSteps, strings all[1] "keys"))
+
+[<Fact>]
+let ``FR-037 the implement card gives the state, and a diagnosis alone has done nothing yet`` () =
+    withPlain "{}" (fun ws ->
+        plan ws [ "T1" ]
+        let diagnose = record ws "r1" "diagnose:diagnose-task:0" "implement" (Some "T1")
+        diagnose RunState.Dispatched
+        Assert.Equal<string list>([ "in_progress" ], states ws)
+        diagnose RunState.Failed
+        Assert.Equal<string list>([ "failed" ], states ws)
+        diagnose RunState.Closed
+        Assert.Equal<string list>([ "ready" ], states ws)
+        for state, expected in
+            [ RunState.Opened, "in_progress"; RunState.Dispatched, "in_progress"; RunState.Rejected, "in_progress"; RunState.Stale, "in_progress"
+              RunState.Failed, "failed"; RunState.Closed, "in_review"; RunState.Aborted, "ready" ] do
+            cardFor ws 0 "T1" state
+            Assert.Equal<string list>([ expected ], states ws))
+
+[<Fact>]
+let ``FR-037 an accepted task is in review until the human approves, the run completes, or when the lane has no review`` () =
+    withPlain "{}" (fun ws ->
+        plan ws [ "T1"; "T2" ]
+        cardFor ws 0 "T1" RunState.Closed
+        let definition = Path.Combine(ws, ".specify", "workflows", "runs", "r1", "workflow.yml")
+        Assert.Equal<string list>([ "in_review"; "ready" ], states ws)
+        // an answer to another gate is none to the review
+        let entry (gate: string) (verdict: string) : RunGuard.LedgerEntry = { (Unchecked.defaultof<RunGuard.LedgerEntry>) with Gate = gate; Verdict = verdict; At = "2026-11-01T09:00:00Z"; Source = "" }
+        let answered (gate: string) (verdict: string) = writeLock ws { lock ws "s1" [] with Gates = [ "review-tasks"; "review-final" ]; Ledger = [ entry gate verdict ] }
+        answered "review-tasks" "approve"
+        Assert.Equal<string list>([ "in_review"; "ready" ], states ws)
+        answered "review-final" "reject"
+        Assert.Equal<string list>([ "in_review"; "ready" ], states ws)
+        answered "review-final" "approve"
+        Assert.Equal<string list>([ "done"; "ready" ], states ws)
+        writeLock ws (lock ws "s1" [])
+        // the verdict of a round of this run, before the gate is passed
+        ReviewStore.writeRound ws "s1"
+            { ReviewId = "review-1"; Round = 1; Base = ""; Head = ""; BaseGiven = false; Repos = []; Task = None; Feature = None; MinorCap = 5; Package = "package.md"; Marks = None
+              Findings = []; Triage = None; Threads = None; Verdict = None }
+        let file = ReviewStore.verdictPath ws "s1" 1
+        let verdict (word: string) (run: string) =
+            let part: ReviewStore.PartAnswer = { Number = 1; Path = "src/T1.cs"; Repo = ""; State = (if word = "approved" then "approved" else "changes"); ApprovedIn = None; Rest = false; Own = false; Marks = [] }
+            let comments: ReviewStore.Comment list = if word = "approved" then [] else [ { Id = "C1"; Kind = "change"; Path = "src/T1.cs"; Repo = ""; Lines = "1"; Text = "x" } ]
+            let answer: ReviewStore.Answer = { Parts = [ part ]; Comments = comments; Origin = "chat"; Attestation = "human-attested"; EngineRun = "r1" }
+            Assert.Equal(Ok(), ReviewStore.writeVerdictOf (Some answer) [] ws "s1"
+                { Verdict = word; Source = "chat"; ReviewId = "review-1"; Round = 1; ArvReview = None; ArvRound = None; Head = ""; At = "2026-11-01T10:00:00Z" })
+            // it is written for the run of now
+            let o = JsonNode.Parse(File.ReadAllText file).AsObject()
+            Assert.Equal("r1", str o "engine_run")
+            o["engine_run"] <- JsonValue.Create run
+            File.WriteAllText(file, o.ToJsonString())
+        let forget () = File.Delete file
+        verdict "changes_requested" "r1"
+        Assert.Equal<string list>([ "in_review"; "ready" ], states ws)
+        forget ()
+        verdict "approved" "r0"
+        Assert.Equal<string list>([ "in_review"; "ready" ], states ws)
+        forget ()
+        verdict "approved" "r1"
+        Assert.Equal<string list>([ "done"; "ready" ], states ws)
+        forget ()
+        Assert.Equal<string list>([ "in_review"; "ready" ], states ws)
+        // a lane without a review
+        let lane = File.ReadAllText definition
+        File.WriteAllText(definition, lane.Replace("verdict_file: review", "show_file: x.md"))
+        Assert.Equal<string list>([ "done"; "ready" ], states ws)
+        File.WriteAllText(definition, lane)
+        // the run came to its end: what was never done is still not done
+        write (Path.Combine(ws, ".specify", "workflows", "runs", "r1", "state.json")) """{"run_id":"r1","workflow_id":"pipeline-full","status":"completed","error":null}"""
+        Assert.Equal<string list>([ "done"; "ready" ], states ws))
+
+/// An issue of beads that waits for others.
+let private issue (id: string) (kind: string) (on: string list) : string =
+    let deps = on |> List.map (fun x -> """{"issue_id":"ID","depends_on_id":"ON","type":"KIND","created_by":"x"}""".Replace("ID", id).Replace("ON", x).Replace("KIND", kind))
+    """{"id":"ID","title":"x","status":"open","dependencies":[DEPS]}""".Replace("ID", id).Replace("DEPS", String.Join(",", deps))
+
+[<Fact>]
+let ``FR-037 the order comes from the exported issues of beads, and a task waits until the other one is accepted`` () =
+    withPlain """{"tracker":{"type":"beads"}}""" (fun ws ->
+        plan ws [ "T1"; "T2"; "T3"; "T4" ]
+        Assert.Equal<string list>([ "ready"; "ready"; "ready"; "ready" ], states ws)
+        write (Path.Combine(ws, ".beads", "issues.jsonl"))
+            (String.Join("\n",
+                [ issue "T2" "blocks" [ "T1"; "outside"; "T2"; "T1" ]; """{"id":"T3","dependencies":[{"depends_on_id":"T1" """; "depends_on_id"; "[\"depends_on_id\"]"; ""
+                  """{"id":"T3","dependencies":["depends_on_id",{"depends_on_id":7,"issue_id":"T3","type":"blocks"}]}"""
+                  issue "T3" "waits-for" [ "T2" ]; issue "T3" "conditional-blocks" [ "T1" ]; issue "T4" "parent-child" [ "T1" ]; issue "outside" "blocks" [ "T1" ] ]))
+        Assert.Equal<(string * string * string) list>([ "T1", "tracker", "true" ], waits ws "T2")
+        Assert.Equal<(string * string * string) list>([ "T1", "tracker", "true"; "T2", "tracker", "true" ], waits ws "T3")
+        Assert.Empty(waits ws "T4")
+        Assert.Equal<string list>([ "ready"; "waiting"; "waiting"; "ready" ], states ws)
+        // being worked on is not enough
+        cardFor ws 0 "T1" RunState.Dispatched
+        Assert.Equal<string list>([ "in_progress"; "waiting"; "waiting"; "ready" ], states ws)
+        cardFor ws 0 "T1" RunState.Closed
+        Assert.Equal<(string * string * string) list>([ "T1", "tracker", "false" ], waits ws "T2")
+        Assert.Equal<string list>([ "in_review"; "ready"; "waiting"; "ready" ], states ws)
+        // the same file says nothing to a workspace with another tracker
+        setManifest ws """{"tracker":{"type":"none"}}"""
+        Assert.Empty(waits ws "T3"))
+
+[<Fact>]
+let ``FR-037 the order comes from a card that was held back, but not from one of an earlier engine run`` () =
+    withPlain """{"tracker":{"type":"beads"}}""" (fun ws ->
+        plan ws [ "T1"; "T2"; "T3" ]
+        heldBack ws (t0.AddHours -1.0) "T3" "T2" false
+        Assert.Empty(waits ws "T3")
+        heldBack ws (t0.AddMinutes 5.0) "T2" "T1" false
+        heldBack ws (t0.AddMinutes 5.0) "T3" "T1" true
+        heldBack ws (t0.AddMinutes 5.0) "T3" "outside" false
+        Assert.Equal<(string * string * string) list>([ "T1", "files", "true" ], waits ws "T2")
+        Assert.Equal<(string * string * string) list>([ "T1", "tracker", "true" ], waits ws "T3")
+        // held for its files, and the tracker says the same: one entry
+        write (Path.Combine(ws, ".beads", "issues.jsonl")) (issue "T2" "blocks" [ "T1" ])
+        Assert.Equal<(string * string * string) list>([ "T1", "tracker", "true" ], waits ws "T2"))
+
+[<Fact>]
+let ``FR-037 the export of the tracker is read up to a limit, and that is said`` () =
+    withPlain """{"tracker":{"type":"beads"}}""" (fun ws ->
+        plan ws [ "T1"; "T2"; "T3" ]
+        let file = Path.Combine(ws, ".beads", "issues.jsonl")
+        write file (issue "T2" "blocks" [ "T1" ] + "\n" + String(' ', PlanTasks.maxExportBytes) + "\n" + issue "T3" "blocks" [ "T1" ] + "\n")
+        let s = one ws
+        Assert.Contains(strings s "problems", fun p -> p.StartsWith "order of the tasks" && p.Contains "too long")
+        Assert.Equal<int list>([ 0; 1; 0 ], items s "tasks" |> List.map (fun t -> (items t "waits_for").Length)))
+
+[<Fact>]
+let ``FR-037 the repo of a task is the one of its card, else the one its files lie in`` () =
+    withRoot (fun root ->
+        let ws = Path.Combine(root, "shop")
+        for r in [ "shop-api"; "shop-web" ] do makeRepo (Path.Combine(ws, r))
+        setManifest ws twoRepos
+        fullLane ws
+        planOf ws "r1" true
+            """[{"id":"T1","title":"a","files":["shop-api/a.cs"]},{"id":"T2","title":"b","files":["shop-api/a.cs","shop-web/b.ts"]},{"id":"T3","title":"c","files":["docs/x.md"]},{"id":"T4","title":"d","files":["shop-api/a.cs","../../out"]},{"id":"T5","title":"e","files":["shop-api/a.cs"]}]"""
+        cardFor ws 4 "T5" RunState.Dispatched
+        let file = Runs.runPath (Runs.sessionDir ws "s1") (Steps.keyOf (implementStep 4))
+        let run = JsonNode.Parse(File.ReadAllText file).AsObject()
+        run["repo"] <- JsonValue.Create "web"
+        File.WriteAllText(file, run.ToJsonString())
+        Assert.Equal<string list>([ "api"; null; null; "api"; "web" ], tasksIn ws |> List.map (fun t -> str t "repo")))
+
+// ---------------------------------------------------------------------------
 // Contract parity (T006)
 // ---------------------------------------------------------------------------
 
@@ -474,7 +707,10 @@ let private shapes (hub: JsonObject) : (string * Set<string>) list =
     let attempts (o: JsonObject) (key: string) =
         [ for x in items o key do
               yield "AttemptUsage", keys x
-              yield! amounts x "amounts" ]
+              yield! amounts x "amounts"
+              for a in items x "agents" do
+                  yield "AgentUsage", keys a
+                  yield! amounts a "amounts" ]
     [ yield "Hub", keys hub
       for k in items hub "keys" do yield "SigningKey", keys k
       for a in items hub "attention" do
@@ -506,6 +742,10 @@ let private shapes (hub: JsonObject) : (string * Set<string>) list =
                   for c in items r "comments" do
                       yield "ReviewComment", keys c
                       for x in child c "reply" do yield "ReviewReply", keys x
+              if not (isNull s["tasks"]) then
+                  for t in items s "tasks" do
+                      yield "Task", keys t
+                      for x in items t "waits_for" do yield "TaskWait", keys x
               for c in items s "current" do yield "CurrentCard", keys c
               for x in items s "steps" do
                   yield "Step", keys x
@@ -544,6 +784,10 @@ let ``T006: the web fixture and the document have the same fields, object type b
             ("""{"at":"2026-11-01T10:05:00Z","type":"secret_seen","agent":"developer","payload":{"tool":"Bash","rule":"r"}}""" + "\n"
              + """{"at":"2026-11-01T10:06:00Z","type":"secret_detected","agent":"developer","payload":{"key":"k","findings":[{"file":"a","line":1,"rule":"r","commit":"c"}]}}""" + "\n"
              + """{"at":"2026-11-01T10:07:00Z","type":"secret_scan_failed","agent":"developer","payload":{"key":"k","reason":"x"}}""" + "\n")
+        // a plan of which one task waits for the other
+        plan ws [ "T1"; "T2" ]
+        write (Path.Combine(Runs.runDir (Runs.sessionDir ws "s1") "tasks", "card.json")) """{"kind":"agent","required_outputs":["parallel_tasks"]}"""
+        heldBack ws (t0.AddMinutes 5.0) "T2" "T1" false
         // a card of this and one of an earlier engine run, with a call of each and one of the main chat
         let sdir = Runs.sessionDir ws "s1"
         let chat: Attempts.Chat = { Host = Attempts.claude; Id = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa" }

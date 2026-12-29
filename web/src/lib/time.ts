@@ -34,6 +34,21 @@ export function absoluteTime(iso: string): string {
   }).format(at)
 }
 
+const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
+const dayAndClock = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+/** `13:22` in the reader's time zone, or `22 Dec, 13:22`. Null when it is not a time. */
+export function clockTime(iso: string | null, day = false): string | null {
+  const at = Date.parse(iso ?? '')
+  return Number.isNaN(at) ? null : (day ? dayAndClock : clock).format(at)
+}
+
+/** The times lie on more than one day of the reader. */
+export function manyDays(times: (string | null)[]): boolean {
+  const days = new Set(times.map((t) => Date.parse(t ?? '')).filter((t) => !Number.isNaN(t)).map((t) => new Date(t).toDateString()))
+  return days.size > 1
+}
+
 /** `45 s`, `12 min`, `1 h 5 min`, `2 days 3 h`. */
 export function formatDuration(seconds: number | null): string | null {
   if (seconds === null || !Number.isFinite(seconds) || seconds < 0) return null

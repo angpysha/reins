@@ -45,6 +45,20 @@ type Link =
 
 let linkName (l: Link) = match l with Exact -> "exact" | ByTime -> "by_time" | NoLink -> "none"
 
+/// An agent that worked on an attempt: the card's own, or one that was started by another.
+type AgentUsage =
+    { /// `UsageLogs.agentId` of its log.
+      Id: string
+      /// The agent of the same attempt that started it.
+      Parent: string option
+      /// Its type; empty when the host does not tell.
+      Agent: string
+      Title: string option
+      /// Its first message in this attempt, and its last call.
+      From: DateTime option
+      To: DateTime option
+      Amounts: Amount list }
+
 type AttemptUsage =
     { Attempt: int
       Mark: string option
@@ -54,7 +68,9 @@ type AttemptUsage =
       Why: string option
       From: DateTime option
       To: DateTime option
-      Amounts: Amount list }
+      Amounts: Amount list
+      /// Who made the calls, by start. Empty: not known.
+      Agents: AgentUsage list }
 
 type RunUsage =
     { Key: string
@@ -135,6 +151,19 @@ let private toJson (d: Document) : JsonObject =
                     y["from"] <- textNode (a.From |> Option.map isoMs)
                     y["to"] <- textNode (a.To |> Option.map isoMs)
                     y["amounts"] <- amounts a.Amounts
+                    y["agents"] <-
+                        a.Agents
+                        |> List.map (fun g ->
+                            let z = JsonObject()
+                            z["id"] <- JsonValue.Create g.Id
+                            z["parent"] <- textNode g.Parent
+                            z["agent"] <- JsonValue.Create g.Agent
+                            z["title"] <- textNode g.Title
+                            z["from"] <- textNode (g.From |> Option.map isoMs)
+                            z["to"] <- textNode (g.To |> Option.map isoMs)
+                            z["amounts"] <- amounts g.Amounts
+                            z :> JsonNode)
+                        |> arrayOf
                     y :> JsonNode)
                 |> arrayOf
             x :> JsonNode)
@@ -172,6 +201,9 @@ let private ofJson (root: JsonElement) : Document =
           CacheWrite = n "cache_write"; CacheWrite1h = orNull "cache_write_1h" (fun v -> v.GetInt64()) e; Output = n "output"
           Reasoning = orNull "reasoning" (fun v -> v.GetInt64()) e; Credits = orNull "credits" (fun v -> v.GetDecimal()) e
           Usd = orNull "usd" (fun v -> v.GetDecimal()) e; PriceFrom = optText "price_from" e }
+    let agent (e: JsonElement) : AgentUsage =
+        { Id = text "id" e; Parent = optText "parent" e; Agent = text "agent" e; Title = optText "title" e; From = time "from" e; To = time "to" e
+          Amounts = many "amounts" amount e }
     if (get "version" root).GetInt32() <> 1 then failwith "another version"
     { CollectedAt = text "collected_at" root
       Runs =
@@ -191,7 +223,9 @@ let private ofJson (root: JsonElement) : Document =
                       Why = optText "why" a
                       From = time "from" a
                       To = time "to" a
-                      Amounts = many "amounts" amount a }) })
+                      Amounts = many "amounts" amount a
+                      // a file of an older reins has none
+                      Agents = (match a.TryGetProperty "agents" with | true, _ -> many "agents" agent a | _ -> []) }) })
       Orchestration = many "orchestration" amount root
       Sources = root |> many "sources" (fun s -> text "host" s, text "chat" s, text "file" s, (get "size" s).GetInt64(), (get "read_to" s).GetInt64(), text "head" s)
       Problems = root |> many "problems" (fun p -> string (p.GetString())) }
@@ -420,6 +454,33 @@ type private Work =
       Elsewhere: Log list
       Prices: Pricing.Table }
 
+/// An agent with its counted calls in one attempt. `File` names it, also in `By`.
+type private Worker =
+    { File: string
+      Kind: string
+      Name: string option
+      By: string option
+      Since: DateTime option
+      Calls: Row list }
+
+/// The agents that made the calls, and those that started one of them, also when they made none.
+let private agentsOf (prices: Pricing.Table) (host: string) (workers: Worker list) : AgentUsage list =
+    let byFile = workers |> List.map (fun w -> w.File, w) |> Map.ofList
+    let rec withStarters (seen: Set<string>) (file: string) : Set<string> =
+        match byFile.TryFind file with
+        | Some w when not (seen.Contains file) -> w.By |> Option.fold withStarters (seen.Add file)
+        | _ -> seen
+    let shown = workers |> List.filter (fun w -> not w.Calls.IsEmpty) |> List.fold (fun seen w -> withStarters seen w.File) Set.empty
+    let parentOf (w: Worker) = w.By |> Option.filter (fun p -> shown.Contains p && not ((withStarters Set.empty p).Contains w.File))
+    workers
+    |> List.filter (fun w -> shown.Contains w.File)
+    |> List.map (fun w ->
+        let times = w.Calls |> List.map (fun r -> r.At)
+        { Id = agentId w.File; Parent = parentOf w |> Option.map agentId; Agent = w.Kind; Title = w.Name
+          From = (match Option.toList w.Since @ times with [] -> None | ts -> Some(List.min ts)); To = (if times.IsEmpty then None else Some(List.max times))
+          Amounts = amountsOf prices host w.Calls })
+    |> List.sortBy (fun a -> a.From |> Option.defaultValue DateTime.MaxValue, a.Parent.IsSome, a.Id)
+
 let private documentOf (w: Work) (problems: ResizeArray<string>) (now: DateTime) : Document =
     // the session of a card, with the agents it started (spec 023): all of it is one attempt
     let cardChats = w.Known |> List.choose (fun k -> if k.Of.Host = Attempts.claude then k.Of.AgentChat else None) |> Set.ofList
@@ -430,36 +491,76 @@ let private documentOf (w: Work) (problems: ResizeArray<string>) (now: DateTime)
     let cannotTell = unclear splits
     // One answer can stand in several files (a resumed or forked chat copies the old messages). It counts once: in the main
     // chat if it is there, else where its owner is known.
-    let answers = Dictionary<string, Row list * Owner * Set<string>>() // rows, owner, main chats it stands in
+    let answers = Dictionary<string, Row list * Owner * string * Set<string>>() // rows, owner, its agent, main chats it stands in
     let rank (o: Owner) = match o with Whose(_, Exact) -> 0 | Whose _ -> 1 | Several _ -> 2 | Nobody -> 3
     for l in claudeLogs |> List.filter (isSubagent >> not) do
         for (id, rows) in l.Rows |> List.groupBy (fun r -> answerOf r.Id) do
             match answers.TryGetValue id with
-            | true, (known, owner, chats) -> answers[id] <- (better known rows, owner, chats.Add l.Chat)
-            | _ -> answers[id] <- (rows, Nobody, Set.singleton l.Chat)
+            | true, (known, owner, agent, chats) -> answers[id] <- (better known rows, owner, agent, chats.Add l.Chat)
+            | _ -> answers[id] <- (rows, Nobody, "", Set.singleton l.Chat)
     for l in w.Elsewhere |> List.filter (fun l -> l.Host = Attempts.claude) do
         for (id, rows) in l.Rows |> List.groupBy (fun r -> answerOf r.Id) do
             match answers.TryGetValue id with
-            | true, (known, owner, chats) -> answers[id] <- (better known rows, owner, chats.Add l.Chat)
+            | true, (known, owner, agent, chats) -> answers[id] <- (better known rows, owner, agent, chats.Add l.Chat)
             | _ -> ()
     for KeyValue(_, s) in splits do
         for (id, rows) in s.Rows |> List.groupBy (fun (r, _) -> answerOf r.Id) do
             let owner = snd rows.Head
             let rows = List.map fst rows
             match answers.TryGetValue id with
-            | true, (known, old, chats) -> answers[id] <- (better known rows, (if chats.IsEmpty && rank owner < rank old then owner else old), chats)
-            | _ -> answers[id] <- (rows, owner, Set.empty)
-    let mine = Dictionary<Known * Link, ResizeArray<Row>>()
+            | true, (known, old, agent, chats) ->
+                let owner, agent = if chats.IsEmpty && rank owner < rank old then owner, s.Agent else old, agent
+                answers[id] <- (better known rows, owner, agent, chats)
+            | _ -> answers[id] <- (rows, owner, s.Agent, Set.empty)
+    let mine = Dictionary<Known * Link, ResizeArray<string * Row>>() // the agent that made it
     let main = ResizeArray<Row list * Set<string>>()
-    for KeyValue(_, (rows, owner, chats)) in answers do
+    for KeyValue(_, (rows, owner, agent, chats)) in answers do
         if not chats.IsEmpty then main.Add(rows, chats)
         else
             match owner with
             | Whose(k, link) when k.Session = w.Session && not (link = ByTime && List.contains k cannotTell) ->
+                let rows = rows |> List.map (fun r -> agent, r)
                 match mine.TryGetValue((k, link)) with
                 | true, l -> l.AddRange rows
                 | _ -> mine[(k, link)] <- ResizeArray rows
             | _ -> ()
+    /// Every agent that was at work for an attempt at some time, with its calls in it. One agent can have several logs, all with
+    /// the same name (a resumed chat, a renamed project folder).
+    let logsOf = claudeLogs |> List.filter isSubagent |> List.groupBy (fun l -> l.File) |> Map.ofList
+    // thousands of calls follow each other under one owner: the first one says since when
+    let changes (turns: (DateTime * Owner) list) =
+        (match turns with first :: _ -> [ first ] | [] -> []) @ (List.pairwise turns |> List.choose (fun ((_, before), (at, o)) -> if Object.ReferenceEquals(before, o) then None else Some(at, o)))
+    let turnsOfAgent = [ for KeyValue(_, s) in splits -> s.Agent, changes s.Turns ] |> List.groupBy fst |> List.map (fun (file, xs) -> file, List.collect snd xs)
+    let workersOf (k: Known) (link: Link) (rows: (string * Row) list) : Worker list =
+        let calls = rows |> List.groupBy fst |> List.map (fun (file, xs) -> file, List.map snd xs) |> Map.ofList
+        [ for (file, turns) in turnsOfAgent do
+              match turns |> List.choose (fun (at, o) -> match o with Whose(x, l) when l = link && x = k -> Some at | _ -> None) with
+              | [] -> ()
+              | times ->
+                  let logs = logsOf[file]
+                  { File = file
+                    Kind = logs |> List.map (fun l -> l.AgentType) |> List.tryFind ((<>) "") |> Option.defaultValue ""
+                    Name = logs |> List.tryPick (fun l -> l.Title)
+                    By = logs |> List.tryPick (fun l -> l.Parent) |> Option.map (fun p -> $"agent-{p}.jsonl")
+                    Since = times |> List.filter ((<>) DateTime.MinValue) |> List.sort |> List.tryHead
+                    Calls = calls.TryFind file |> Option.defaultValue [] } ]
+    /// The agents of a card in a session of its own. What the main chat started names no parent.
+    let workersOfChat (a: Attempts.Attempt) (logs: Log list) (rows: (string * Row) list) : Worker list =
+        let own = logs |> List.tryFind (isSubagent >> not) |> Option.map (fun l -> l.File)
+        [ for (file, logs) in logs |> List.groupBy (fun l -> l.File) do
+              let isOwn = Some file = own
+              { File = file
+                Kind = (if isOwn then a.Agent else logs |> List.map (fun l -> l.AgentType) |> List.tryFind ((<>) "") |> Option.defaultValue "")
+                Name = logs |> List.tryPick (fun l -> l.Title)
+                By =
+                  (if isOwn then None
+                   else
+                       match logs |> List.tryPick (fun l -> l.Parent) with
+                       | Some p -> Some $"agent-{p}.jsonl"
+                       | None when logs |> List.exists (fun l -> l.Nested) -> None
+                       | None -> own)
+                Since = logs |> List.choose (fun l -> l.First) |> List.sort |> List.tryHead
+                Calls = rows |> List.filter (fun (f, _) -> f = file) |> List.map snd } ]
     let marksSeen = claudeLogs |> List.collect (fun l -> l.Marks |> List.map snd) |> Set.ofList
     // The main chat belongs to the session that is at work: the one whose `step` command comes next in it, or in another
     // chat that holds the same call. After the last command of all nobody is, so a chat that goes on with something else is
@@ -498,24 +599,34 @@ let private documentOf (w: Work) (problems: ResizeArray<string>) (now: DateTime)
                       yield! rows ]
         amountsOf w.Prices Attempts.claude claudeRows @ amountsOf w.Prices Attempts.copilot copilotRows
     let usageOf (archive: string option) (run: Runs.Run) (a: Attempts.Attempt) : AttemptUsage =
-        let result (link: Link) (why: string option) (host: string) (rows: Row list) =
+        let result (link: Link) (why: string option) (host: string) (rows: Row list) (workers: Worker list) =
             let times = rows |> List.map (fun r -> r.At)
             { Attempt = a.N; Mark = a.Mark; Agent = a.Agent; DispatchedAt = a.DispatchedAt; Link = link; Why = why
               From = (if times.IsEmpty then None else Some(List.min times)); To = (if times.IsEmpty then None else Some(List.max times))
-              Amounts = amountsOf w.Prices host rows }
-        let none why = result NoLink (Some why) "" []
+              Amounts = amountsOf w.Prices host rows; Agents = agentsOf w.Prices host workers }
+        let none why = result NoLink (Some why) "" [] []
         match a.AgentChat with
         | Some chat when a.Host = Attempts.claude ->
             match cardLogs |> List.filter (fun l -> l.Chat = chat) with
             | [] -> none Why.noLog
             | logs ->
-                let rows = logs |> List.collect (fun l -> l.Rows |> List.groupBy (fun r -> answerOf r.Id)) |> List.groupBy fst |> List.collect (snd >> List.map snd >> List.reduce better)
-                result Exact None Attempts.claude rows
+                // an answer that is also in the main log is the main chat's
+                let logs = logs |> List.sortBy isSubagent
+                let rows =
+                    [ for l in logs do for (id, rows) in l.Rows |> List.groupBy (fun r -> answerOf r.Id) -> id, (l.File, rows) ]
+                    |> List.groupBy fst
+                    |> List.collect (fun (_, found) ->
+                        let file = fst (snd found.Head)
+                        found |> List.map (snd >> snd) |> List.reduce better |> List.map (fun r -> file, r))
+                result Exact None Attempts.claude (List.map snd rows) (workersOfChat a logs rows)
         | None when a.Way = HostAdapters.sessionWay && a.Host = Attempts.claude -> none Why.noChat
         | Some chat ->
             // a chat of its own: everything in it is this attempt
             match copilotLogs |> List.tryFind (fun l -> l.Chat = chat) with
-            | Some l -> result Exact None Attempts.copilot l.Rows
+            | Some l ->
+                // every log of this host has the same name, so the chat goes with it
+                let only = { File = l.Chat + "/" + l.File; Kind = a.Agent; Name = None; By = None; Since = l.First; Calls = l.Rows }
+                result Exact None Attempts.copilot l.Rows [ only ]
             | None -> none Why.noLog
         | None when a.Host <> Attempts.claude -> none Why.host
         | None ->
@@ -523,12 +634,13 @@ let private documentOf (w: Work) (problems: ResizeArray<string>) (now: DateTime)
             | None -> none Why.noChat
             | Some k ->
                 let rows (link: Link) = match mine.TryGetValue((k, link)) with | true, l -> List.ofSeq l | _ -> []
+                let counted (link: Link) = let rows = rows link in result link None Attempts.claude (List.map snd rows) (workersOf k link rows)
                 match a.Chat with
-                | _ when k.Name |> Option.exists marksSeen.Contains -> result Exact None Attempts.claude (rows Exact)
+                | _ when k.Name |> Option.exists marksSeen.Contains -> counted Exact
                 | None -> none Why.noChat
                 | Some c when c.Host <> Attempts.claude -> none Why.host
                 | Some _ when List.contains k cannotTell -> none Why.unclear
-                | Some _ when not (rows ByTime).IsEmpty -> result ByTime None Attempts.claude (rows ByTime)
+                | Some _ when not (rows ByTime).IsEmpty -> counted ByTime
                 | Some c when not (claudeLogs |> List.exists (fun l -> l.Chat = c.Id)) -> none Why.noLog
                 | Some _ -> none Why.notFound
     let runs =
@@ -539,7 +651,7 @@ let private documentOf (w: Work) (problems: ResizeArray<string>) (now: DateTime)
                 match w.Known |> List.filter (fun k -> k.Session = w.Session && k.Archive = archive && k.RunKey = r.Key) with
                 | [] ->
                     [ { Attempt = 1; Mark = None; Agent = r.Agent; DispatchedAt = r.DispatchedAt |> Option.bind RunGuard.parseTime; Link = NoLink; Why = Some Why.old
-                        From = None; To = None; Amounts = [] } ]
+                        From = None; To = None; Amounts = []; Agents = [] } ]
                 | all -> all |> List.map (fun k -> usageOf archive r k.Of)
             { Key = r.Key; Archive = archive; Repo = Runs.repoOfRun r; Attempts = attempts })
     let orphans =
@@ -548,7 +660,7 @@ let private documentOf (w: Work) (problems: ResizeArray<string>) (now: DateTime)
               if s.Orphan && not (known.Contains s.Agent) then
                   for (r, _) in s.Rows do
                       match answers.TryGetValue(answerOf r.Id) with
-                      | true, (_, Nobody, chats) when chats.IsEmpty && atWork Attempts.claude (Set.singleton s.Chat) r.At -> yield s.Agent, r.Id
+                      | true, (_, Nobody, _, chats) when chats.IsEmpty && atWork Attempts.claude (Set.singleton s.Chat) r.At -> yield s.Agent, r.Id
                       | _ -> () ]
     if not orphans.IsEmpty then
         problems.Add $"{orphans |> List.distinctBy snd |> List.length} call(s) of {orphans |> List.distinctBy fst |> List.length} agent(s) that another agent started are not counted: the logs do not say which one"
@@ -598,7 +710,9 @@ let private withKept (kept: Document) (now: Document) : Document * bool =
                             | _, false -> a
                             | amounts, true ->
                                 used <- true
-                                { a with Link = (if a.Link = NoLink then k.Link else a.Link); Why = None; Amounts = amounts; From = both min a.From k.From; To = both max a.To k.To }) })
+                                // The agents of the kept numbers go with them. When only a part of the numbers is kept, or
+                                // the agents were not known then, their amounts add up to less than those of the attempt.
+                                { a with Link = (if a.Link = NoLink then k.Link else a.Link); Why = None; Amounts = amounts; Agents = k.Agents; From = both min a.From k.From; To = both max a.To k.To }) })
     let orchestration, more = higher kept.Orchestration now.Orchestration
     { now with Runs = runs; Orchestration = orchestration }, used || more
 
@@ -917,7 +1031,7 @@ let collectWith (late: unit -> bool) (waitMs: int) (project: string) (session: s
                     if tooOld then None
                     elif late () then
                         unread <- unread + 1
-                        before
+                        before |> Option.map (withTitle l)
                     else
                         try
                             let log, finished = readOn path l before late
@@ -926,7 +1040,7 @@ let collectWith (late: unit -> bool) (waitMs: int) (project: string) (session: s
                             Some(if isSubagent log then log else { log with Rows = log.Rows |> List.filter (fun r -> r.At >= opened) })
                         with _ ->
                             problems.Add "a log file could not be read"
-                            before)
+                            before |> Option.map (withTitle l))
             let gone = old |> List.filter (fun o -> not (found |> List.exists (fun (_, l) -> same l o))) |> List.map (fun l -> { l with Gone = true })
             let logs = logs @ gone |> List.sortBy (fun l -> l.Host, l.Chat, l.Folder, l.File)
             if unread > 0 then problems.Add $"{unread} log file(s) are not read to the end yet: the next collection goes on"

@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import { normalizeHub } from '../api/normalize'
 import type {
-  AgentSkills, Attention, AttemptUsage, CardCount, CardSession, CopyRepo, Counts, CurrentCard, EarlierCard, Ended, Gate, GateDecisionCount, GateDecisions, GitState, Hub, Repo,
-  RepoCurrent, Review, ReviewComment, ReviewMark, ReviewPart, SecretEvent, Session, SessionCopy, SessionUsage, SigningKey, Skills, Step, Sum, TokenCounts, UsageAmount, UsageLimits, UsageRow, Workspace, WorkspaceUsage,
+  AgentSkills, AgentUsage, Attention, AttemptUsage, CardCount, CardSession, CopyRepo, Counts, CurrentCard, EarlierCard, Ended, Gate, GateDecisionCount, GateDecisions, GitState, Hub, Repo,
+  RepoCurrent, Review, ReviewComment, ReviewMark, ReviewPart, SecretEvent, Session, SessionCopy, SessionUsage, SigningKey, Skills, Step, Sum, Task, TaskWait, TokenCounts, UsageAmount, UsageLimits, UsageRow, Workspace, WorkspaceUsage,
 } from '../api/types'
 import { cardsOf, emptySum, hasNoData, sumOf, utcDay } from '../lib/usage'
 import { hub, reports } from './index'
@@ -25,8 +25,10 @@ const RC = keysOf<RepoCurrent>({ session: true, key: true, state: true })
 const S = keysOf<Session>({
   session: true, status: true, session_status: true, workflow_id: true, engine_run_id: true, engine_status: true, twin_status: true,
   engine_error: true, lock: true, attest: true, legacy: true, ended: true, current: true, steps: true, gates: true, secret_events: true,
-  report: true, runs_total: true, problems: true, updated_at: true, repos: true, copy: true, review: true, usage: true,
+  report: true, runs_total: true, problems: true, updated_at: true, repos: true, copy: true, review: true, usage: true, tasks: true,
 })
+const TA = keysOf<Task>({ id: true, title: true, files: true, repo: true, work_kind: true, state: true, waits_for: true, keys: true })
+const TW = keysOf<TaskWait>({ id: true, why: true, open: true })
 const RV = keysOf<Review>({
   round: true, review_id: true, opened_at: true, verdict: true, verdict_at: true, verdict_from: true, verdict_problem: true, verdict_back: true, verdict_new_round: true, answer_waiting: true, limit_reached: true, unread: true, parts: true, parts_total: true, marks: true, comments: true,
 })
@@ -49,7 +51,8 @@ const GP = keysOf<GateDecisionCount>({ gate: true, kind: true, count: true, answ
 const tokens: Record<keyof TokenCounts, true> = { calls: true, input: true, cache_read: true, cache_write: true, output: true }
 const SUM = keysOf<Sum>({ ...tokens, tokens: true, credits: true, usd: true, calls_without_credits: true, calls_without_usd: true })
 const UA = keysOf<UsageAmount>({ ...tokens, day: true, host: true, model: true, reasoning: true, credits: true, usd: true })
-const AU = keysOf<AttemptUsage>({ attempt: true, agent: true, dispatched_at: true, link: true, why: true, from: true, to: true, amounts: true })
+const AU = keysOf<AttemptUsage>({ attempt: true, agent: true, dispatched_at: true, link: true, why: true, from: true, to: true, amounts: true, agents: true })
+const AG = keysOf<AgentUsage>({ id: true, parent: true, agent: true, title: true, from: true, to: true, amounts: true })
 const EC = keysOf<EarlierCard>({ key: true, repo: true, attempts: true })
 const SU = keysOf<SessionUsage>({
   state: true, collected_at: true, cards: true, cards_without_data: true, total: true, later_attempts: true, orchestration: true, earlier_cards: true, over_limits: true, problems: true,
@@ -67,6 +70,10 @@ const sessions = hub.workspaces.flatMap((w) => w.sessions.map((s) => ({ w, s }))
 const hasAttempt = (a: AttemptUsage) => {
   has(a, AU)
   a.amounts.forEach((x) => has(x, UA))
+  for (const g of a.agents) {
+    has(g, AG)
+    g.amounts.forEach((x) => has(x, UA))
+  }
 }
 
 /** Equal but for the last digits of a sum of fractions. */
@@ -118,6 +125,10 @@ describe('fixture', () => {
         s.review.comments.forEach((c) => has(c, RM))
       }
       s.current.forEach((c) => has(c, SC))
+      s.tasks?.forEach((t) => {
+        has(t, TA)
+        t.waits_for.forEach((x) => has(x, TW))
+      })
       s.steps.forEach((x) => {
         has(x, ST)
         if (x.session) has(x.session, CS)
@@ -209,6 +220,36 @@ describe('fixture', () => {
     const over = sessions.filter(({ w, s }) => !w.temporary && ['failed', 'refused', 'in_progress', 'waiting_on_gate'].includes(s.status) && s.usage.over_limits.length > 0)
     expect(hub.attention.filter((a) => a.kind === 'usage_limit').map((a) => [a.workspace, a.session, a.key, a.since, a.detail]).sort())
       .toEqual(over.map(({ w, s }) => [w.id, s.session, null, s.usage.collected_at, s.usage.over_limits.join('; ')]).sort())
+  })
+
+  test('the agents of an attempt made all its calls, and their parents worked on it too', () => {
+    for (const { s } of sessions) {
+      for (const a of cardsOf(s).flatMap((c) => c.attempts)) {
+        if (a.agents.length === 0) continue
+        same(sumOf(a.agents.flatMap((g) => g.amounts)), sumOf(a.amounts))
+        for (const g of a.agents) if (g.parent !== null) expect(a.agents.some((x) => x.id === g.parent)).toBe(true)
+        expect(new Set(a.agents.map((g) => g.id)).size).toBe(a.agents.length)
+        expect(a.agents.map((g) => g.from)).toEqual(a.agents.map((g) => g.from).sort())
+      }
+    }
+  })
+
+  test('the tasks agree with the steps and with each other', () => {
+    for (const { s } of sessions) {
+      for (const t of s.tasks ?? []) {
+        const steps = t.keys.map((k) => s.steps.find((x) => x.key === k)!)
+        for (const x of steps) expect(x.task).toBe(t.id)
+        const accepted = (id: string) => ['in_review', 'done'].includes(s.tasks!.find((x) => x.id === id)!.state)
+        for (const w of t.waits_for) expect(w.open).toBe(!accepted(w.id))
+        if (t.state === 'waiting' || t.state === 'ready') expect([steps.length, t.waits_for.some((w) => w.open)]).toEqual([0, t.state === 'waiting'])
+        else expect(steps.at(-1)!.state).toBe(t.state === 'in_progress' ? 'dispatched' : t.state === 'failed' ? 'failed' : 'closed')
+      }
+    }
+    const tasks = sessions.flatMap(({ s }) => s.tasks ?? [])
+    expect(new Set(tasks.map((t) => t.state))).toEqual(new Set(['waiting', 'ready', 'in_progress', 'failed', 'in_review', 'done']))
+    expect(new Set(tasks.flatMap((t) => t.waits_for.map((w) => w.why)))).toEqual(new Set(['tracker', 'files']))
+    expect(sessions.some(({ s }) => s.tasks === null)).toBe(true)
+    expect(sessions.some(({ s }) => s.tasks?.length === 0)).toBe(true)
   })
 
   test('covers the cases of usage', () => {

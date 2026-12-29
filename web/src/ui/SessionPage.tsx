@@ -1,16 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Attention, Gate, Review, SecretEvent, Session, Workspace } from '../api/types'
-import { gateSource, gateState, humanize, isLegacySession, markState, partState, reviewState, secretEventType, sessionStatus, usageState } from '../lib/status'
+import { gateSource, gateState, humanize, isLegacySession, markState, partState, reviewState, secretEventType, usageState } from '../lib/status'
+import { agentTree, tokensByAgent, tokensByTask } from '../lib/agents'
 import { usageCollect } from '../lib/command'
 import { folderOf } from '../lib/hub'
 import { plural } from '../lib/time'
 import { couldHaveUsage, hostName, laterWithoutData, orchestrationName, sessionModels, sessionParts, sumOf } from '../lib/usage'
 import { mayBeCut } from '../state/hubSource'
 import type { HubSource, ReportResult } from '../state/hubSource'
-import { Command, Empty, Facts, PageTitle, Problems, Section, StatusPill, Table, Time, card, cell, focusRing, muted, row, wrap } from './kit'
-import { CommentList, CurrentList, FailedHelp, GateHelp, RefusedHelp, RepoLinks, Updated, VerdictProblem, cardItem } from './shared'
+import { Command, Empty, Facts, Problems, Section, StatusPill, Table, Time, card, cell, focusRing, muted, row, wrap } from './kit'
+import { CommentList, CurrentList, FailedHelp, GateHelp, RefusedHelp, RepoLinks, VerdictProblem, cardItem } from './shared'
+import { SessionHead } from './SessionTabs'
 import { StepTable } from './StepTable'
-import { AttemptList, CardUsage, EstimateNote, LimitsLine, TokenSplit, UsageTable } from './usage'
+import { AttemptList, CardUsage, EstimateNote, LimitsLine, TokenBars, TokenSplit, UsageTable } from './usage'
 
 const NotKnown = () => <span className={muted}>Not known</span>
 const mono = (text: string | null) => (text === null ? <NotKnown /> : <span className="font-mono text-xs">{text}</span>)
@@ -21,16 +23,7 @@ export function SessionPage({ workspace: w, session: s, source, attention }: { w
   const bare = s.status === 'none' && s.steps.length === 0 && s.gates.length === 0
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <PageTitle>{s.session}</PageTitle>
-        <StatusPill status={sessionStatus(s)} />
-      </div>
-      <p className="mt-1 text-sm"><Updated at={s.updated_at} /></p>
-      {s.copy !== null && (
-        <p className={`mt-1 text-sm ${wrap}`}>
-          Works in its own copy of the workspace: <span className="font-mono text-xs">{s.copy}</span>
-        </p>
-      )}
+      <SessionHead workspace={w} session={s} tab="session" />
       {legacy && (
         <p className="mt-3 text-sm">
           This session is from before run tracking. Its last written status is “{s.session_status}”; it has no steps or gates, and nothing is running.
@@ -168,6 +161,7 @@ function Usage({ workspace: w, session: s }: { workspace: Workspace; session: Se
       />
       <EstimateNote />
       <LimitsLine workspace={w} />
+      <Bars session={s} />
       {u.total.calls > 0 && (
         <>
           <h3 className="mt-5 mb-2 text-sm font-semibold">Kinds of tokens</h3>
@@ -199,6 +193,19 @@ function Usage({ workspace: w, session: s }: { workspace: Workspace; session: Se
         </>
       )}
     </>
+  )
+}
+
+function Bars({ session }: { session: Session }) {
+  const root = useMemo(() => agentTree(session), [session])
+  const agents = tokensByAgent(root)
+  const tasks = tokensByTask(root)
+  if (agents.length === 0) return null
+  return (
+    <div className="mt-5 grid items-start gap-4 lg:grid-cols-2">
+      <TokenBars title="Tokens by agent" bars={agents} note="An agent that a card started is counted by its own type, where the host tells it." />
+      <TokenBars title="Tokens by task" bars={tasks} note="With everything the cards of the task started. Work for no single task, and what is not known, is not in it." />
+    </div>
   )
 }
 

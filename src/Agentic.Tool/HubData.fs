@@ -189,7 +189,8 @@ let private sessionDefaults () : (string * (JsonNode | null)) list =
     [ "session", text ""; "status", text "none"; "session_status", null; "workflow_id", null; "engine_run_id", null; "engine_status", null
       "twin_status", null; "engine_error", null; "lock", text "none"; "attest", null; "legacy", flag false; "ended", null
       "current", array []; "steps", array []; "gates", array []; "secret_events", array []; "report", flag false; "runs_total", number 0
-      "problems", array []; "updated_at", null; "repos", array []; "copy", null; "review", null; "usage", UsageView.sessionJson UsageLimits.noLimits UsageView.noUsage ]
+      "problems", array []; "updated_at", null; "repos", array []; "copy", null; "review", null; "usage", UsageView.sessionJson UsageLimits.noLimits UsageView.noUsage
+      "tasks", null ]
 
 /// The newest change of a session: the times it recorded, and its files (the report, the usage and the locks are no activity).
 let private sessionChanged (folder: string) (view: RunView.SessionView) : DateTime option =
@@ -355,7 +356,80 @@ let private sessionItems (folder: string) (name: string) (view: RunView.SessionV
                     Which = $"""{mark} {StepSessions.stateName s.State} {s.Since |> Option.map Runs.utcStamp |> Option.defaultValue ""}"""; Folder = folder }
               | None -> () ]
 
-let private readSession (root: string) (repos: Repos.Repo list) (limits: UsageLimits.Limits) (now: DateTime) (name: string) : SessionFacts =
+/// What the tracker of a workspace says about the order of its issues. Read once for all its sessions, and only when a plan asks.
+let private ordersOf (root: string) (tracker: string option) : Lazy<PlanTasks.Orders> =
+    lazy (if tracker = Some "beads" then PlanTasks.trackerOrders root else PlanTasks.noOrders)
+
+let private trackerIn (manifest: JsonObject) : string option = objOf manifest "tracker" |> Option.bind (fun t -> strOf t "type")
+
+/// `Session.tasks` (FR-037): None without an accepted plan in the current engine run. Throws when that plan cannot be read.
+let private tasksOf (root: string) (repos: Repos.Repo list) (orders: Lazy<PlanTasks.Orders>) (folder: string) (view: RunView.SessionView) (review: JsonObject option) (repoOf: string -> string option) (problems: ResizeArray<string>) : JsonObject list option =
+    let o = view.Json
+    let runId = strOf o "engine_run_id"
+    let runs = if runId.IsNone then [] else view.Runs |> List.filter (fun r -> r.EngineRunId = runId)
+    // the definition of the run says what a card is for; the card itself does when that is gone
+    let card (key: string) = Settings.tryParseObject (Path.Combine(Runs.runDir folder key, "card.json"))
+    let handsOverTasks (r: Runs.Run) =
+        match view.Workflow with
+        | Some wf -> List.contains "parallel_tasks" (Steps.stepConfig wf r.StepId).RequiredOutputs
+        | None -> card r.Key |> Option.exists (fun c -> List.contains "parallel_tasks" (stringsOf c "required_outputs"))
+    let isDiagnose (r: Runs.Run) =
+        match view.Workflow with
+        | Some wf -> (Steps.stepConfig wf r.StepId).Diagnose
+        | None -> card r.Key |> Option.exists IssueLifecycle.isDiagnose
+    match runs |> List.filter (fun r -> r.State = RunState.Closed && handsOverTasks r) |> List.tryLast with
+    | None -> None
+    | Some plan ->
+    let handoff =
+        match JsonNode.Parse(Registry.readShared (Runs.handoffPath folder plan.Key)) with
+        | :? JsonObject as h -> h
+        | _ -> failwith $"the handoff of {plan.Key} is not a JSON object"
+    if not (match handoff["accepted"] with :? JsonValue as v -> v.GetValueKind() = JsonValueKind.True | _ -> false) then None
+    else
+        let items = match PlanTasks.itemsOf handoff with Ok items -> items | Error why -> failwith $"the handoff of {plan.Key}: {why}"
+        let cards =
+            runs
+            |> List.choose (fun r -> r.TaskId |> Option.map (fun id -> id, (r, ({ Implements = r.Role = "implement" && not (isDiagnose r); State = r.State }: PlanTasks.Card))))
+            |> List.groupBy fst
+            |> List.map (fun (id, xs) -> id, List.map snd xs)
+            |> Map.ofList
+        let cardsOf (id: string) = cards.TryFind id |> Option.defaultValue []
+        let isDone (id: string) = PlanTasks.isAccepted (cardsOf id |> List.map snd)
+        let reviewGate = view.Workflow |> Option.bind Steps.reviewGateId
+        let stand: PlanTasks.Stand =
+            { HasReview = (if view.Workflow.IsSome then reviewGate.IsSome else review.IsSome)
+              Approved =
+                (reviewGate.IsSome && objectsOf o "gates" |> List.exists (fun g -> strOf g "gate" = reviewGate && strOf g "state" = Some "approved"))
+                || (match review with
+                    | Some r when strOf r "verdict" = Some "approved" -> not (ReviewStore.fromEarlierRun root (Path.GetFileName folder |> string) (r["round"].GetValue<int>()))
+                    | _ -> false)
+              Completed = strOf o "engine_status" = Some "completed" || strOf o "status" = Some "completed" }
+        let tracker = if items.Length < 2 then PlanTasks.noOrders else attempt problems "order of the tasks" PlanTasks.noOrders (fun () -> orders.Value)
+        if tracker.Cut then problems.Add "order of the tasks: the export of the tracker is too long, only its first part was read"
+        let held = parseTime plan.OpenedAt |> Option.map (fun t -> PlanTasks.heldSince t view.Events) |> Option.defaultValue Map.empty
+        let lookUp (m: Map<string, 'a list>) (id: string) = m.TryFind id |> Option.defaultValue []
+        Some
+            [ for item in items ->
+                  let own = cardsOf item.Id
+                  let waits = PlanTasks.waitsOf items (lookUp tracker.Of) (lookUp held) item.Id |> List.map (fun (id, why) -> id, why, not (isDone id))
+                  let repo =
+                      if repos.IsEmpty then Some selfRepo
+                      else
+                          own
+                          |> List.tryPick (fun (r, c) -> if c.Implements then repoOf r.Key else None)
+                          // an entry that would be refused is not looked up on disk
+                          |> Option.orElseWith (fun () -> repoOfFiles root repos (item.Files |> List.filter (fun f -> (HandoffRules.fileEntryProblem f).IsNone)))
+                  object
+                      [ "id", text item.Id
+                        "title", text item.Title
+                        "files", texts item.Files
+                        "repo", optText repo
+                        "work_kind", optText item.WorkKind
+                        "state", text (PlanTasks.stateOf stand (waits |> List.exists (fun (_, _, isOpen) -> isOpen)) (List.map snd own))
+                        "waits_for", waits |> List.map (fun (id, why, isOpen) -> object [ "id", text id; "why", text (PlanTasks.whyName why); "open", flag isOpen ]) |> objects
+                        "keys", texts (own |> List.map (fun (r, _) -> r.Key)) ] ]
+
+let private readSession (root: string) (repos: Repos.Repo list) (limits: UsageLimits.Limits) (orders: Lazy<PlanTasks.Orders>) (now: DateTime) (name: string) : SessionFacts =
     let folder = Runs.sessionDir root name
     let view = RunView.read root name now
     let o = view.Json
@@ -400,6 +474,7 @@ let private readSession (root: string) (repos: Repos.Repo list) (limits: UsageLi
     let used = attempt problems "usage" UsageView.noUsage (fun () -> UsageView.sessionUsage folder view.Runs)
     for s in steps do s["usage"] <- strOf s "key" |> Option.map (UsageView.stepJson used) |> Option.toObj
     o["usage"] <- UsageView.sessionJson limits used
+    o["tasks"] <- (match attempt problems "tasks of the plan" None (fun () -> tasksOf root repos orders folder view review byKey.TryFind problems) with Some tasks -> objects tasks | None -> null)
     let overLimit () =
         match Usage.overLimits limits used.Document with
         | [] -> []
@@ -590,14 +665,16 @@ let private readCopy (now: DateTime) (root: string) (folder: string) : CopyFacts
     |> Option.map (fun copy ->
         if copy.Problem.IsSome then { Copy = copy; Parts = []; CopySessions = [] }
         else
-            let limits = (try fst (UsageLimits.limitsOf (Settings.tryParseObject (Repos.manifestPath folder))) with _ -> UsageLimits.noLimits)
+            let manifest = Settings.tryParseObject (Repos.manifestPath folder)
+            let limits = (try fst (UsageLimits.limitsOf manifest) with _ -> UsageLimits.noLimits)
+            let orders = ordersOf folder (try Option.bind trackerIn manifest with _ -> None)
             let repos = Repos.listed folder
             { Copy = copy
               Parts = "" :: Worktree.partsOf root folder
               CopySessions =
                 Worktree.ownSessions root copy
                 |> List.map (fun name ->
-                    let s = try readSession folder repos limits now name with ex -> brokenSession name ex.Message
+                    let s = try readSession folder repos limits orders now name with ex -> brokenSession name ex.Message
                     s.Json["copy"] <- text folder
                     s) })
 
@@ -641,11 +718,13 @@ let private readWorkspace (folderExists: string -> bool) (specifyOnPath: bool) (
                       RepoProblems = table.Problems |> List.filter (fun p -> p.Repo = Some r.Id) |> List.map (fun p -> p.Message) })
         let limits, wrong = ask (UsageLimits.noLimits, []) (fun m -> UsageLimits.limitsOf (Some m))
         for w in wrong do problems.Add $"pipeline.manifest.json: {w}"
+        let tracker = ask None trackerIn
+        let orders = ordersOf root tracker
         // every session with a review looks at the decision records
         let sessions, (decisions, unreadable) =
             GateRecords.readOnce root (fun () ->
                 RunView.sessionNames root
-                |> List.map (fun name -> try readSession root table.Repos limits now name with ex -> brokenSession name ex.Message)
+                |> List.map (fun name -> try readSession root table.Repos limits orders now name with ex -> brokenSession name ex.Message)
                 |> List.sortWith newestFirst,
                 attempt problems "gate decisions" ([], []) (fun () -> GateRecords.readAll root))
         if not unreadable.IsEmpty then problems.Add $"""gate decisions: {unreadable.Length} record(s) cannot be read ({String.Join(", ", unreadable |> List.truncate 3)})"""
@@ -654,7 +733,7 @@ let private readWorkspace (folderExists: string -> bool) (specifyOnPath: bool) (
           Availability = (if broken.IsSome then "manifest_error" elif manifest.IsNone then "not_installed" else "ok")
           ManifestName = ask None (fun m -> objOf m "project" |> Option.bind (fun p -> strOf p "name") |> Option.filter (fun n -> n <> "REPLACE_ME"))
           Host = ask [] (fun m -> match stringsOf m "hosts" with [] -> Option.toList (strOf m "host") | hosts -> hosts)
-          Tracker = ask None (fun m -> objOf m "tracker" |> Option.bind (fun t -> strOf t "type"))
+          Tracker = tracker
           Packs = packs
           Agents = ask [] (fun m -> stringsOf m "agents")
           Dispatch = ask None (fun m -> objOf m "orchestration" |> Option.bind (fun x -> strOf x "dispatch"))

@@ -1,5 +1,5 @@
 import type {
-  Attention, AttemptUsage, CardSession, Counts, CurrentCard, Gate, GitState, Hub, Repo, Review, SecretEvent, Session, SessionCopy, SessionUsage, Snapshot, Step, Sum, TokenCounts,
+  AgentUsage, Attention, AttemptUsage, CardSession, Counts, CurrentCard, Gate, GitState, Hub, Repo, Review, SecretEvent, Session, SessionCopy, SessionUsage, Snapshot, Step, Sum, Task, TokenCounts,
   UsageAmount, Workspace, WorkspaceUsage,
 } from './types'
 
@@ -46,6 +46,16 @@ const amount = (o: Obj): UsageAmount => ({
   usd: optNum(o.usd),
 })
 
+const agentUsage = (o: Obj): AgentUsage => ({
+  id: str(o.id),
+  parent: optStr(o.parent),
+  agent: str(o.agent),
+  title: optStr(o.title),
+  from: optStr(o.from),
+  to: optStr(o.to),
+  amounts: list(o.amounts, amount),
+})
+
 const attempt = (o: Obj): AttemptUsage => ({
   attempt: num(o.attempt),
   agent: str(o.agent),
@@ -55,6 +65,7 @@ const attempt = (o: Obj): AttemptUsage => ({
   from: optStr(o.from),
   to: optStr(o.to),
   amounts: list(o.amounts, amount),
+  agents: list(o.agents, agentUsage),
 })
 
 /** A document of a tool without usage has none of these fields: the session is then "not collected". */
@@ -220,6 +231,17 @@ const review = (o: Obj): Review => ({
   })),
 })
 
+const task = (o: Obj): Task => ({
+  id: str(o.id),
+  title: str(o.title),
+  files: strings(o.files),
+  repo: optStr(o.repo),
+  work_kind: optStr(o.work_kind),
+  state: str(o.state, 'unknown'),
+  waits_for: list(o.waits_for, (x) => ({ id: str(x.id), why: str(x.why), open: x.open === true })),
+  keys: strings(o.keys),
+})
+
 const session = (o: Obj): Session => ({
   session: str(o.session),
   status: str(o.status, 'none'),
@@ -245,6 +267,7 @@ const session = (o: Obj): Session => ({
   copy: optStr(o.copy),
   review: isObj(o.review) ? review(o.review) : null,
   usage: sessionUsage(obj(o.usage)),
+  tasks: Array.isArray(o.tasks) ? list(o.tasks, task) : null,
 })
 
 const copy = (o: Obj): SessionCopy => ({
