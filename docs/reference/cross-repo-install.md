@@ -1,7 +1,7 @@
 ---
 title: Cross-Repo Pipeline Install
 status: active
-version: 0.11.1
+version: 0.12.0
 parent: docs/install.md
 ---
 
@@ -44,7 +44,7 @@ From the `ai-dev-pipeline` repo root:
 
 ```powershell
 pwsh ./scripts/install-local.ps1     # build, pack, uninstall old, install new
-reins version                 # e.g. 0.11.1 (package 0.11.1-local)
+reins version                 # e.g. 0.12.0 (package 0.12.0-local)
 reins help                    # commands + quick examples
 ```
 

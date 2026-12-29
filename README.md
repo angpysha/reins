@@ -44,8 +44,8 @@ Requires **PowerShell Core** (`pwsh`) and **.NET 10 SDK**.
 
 ### 1. Build & install the tool (this repo — developers)
 
-Version: the root `VERSION` file (catalog, e.g. `0.11.1`) is the single source; local packages
-are `<VERSION>-local` (e.g. `0.11.1-local`), beta packages `<VERSION>-beta.N`.
+Version: the root `VERSION` file (catalog, e.g. `0.12.0`) is the single source; local packages
+are `<VERSION>-local` (e.g. `0.12.0-local`), beta packages `<VERSION>-beta.N`.
 
 **Beta packages:** prerelease builds are published to GitHub Packages (needs a GitHub token with
 `read:packages`, even though the repository is public). See
@@ -58,7 +58,7 @@ pre-commit hook; see [docs/install.md](docs/install.md#maintainers-after-cloning
 # From ai-dev-pipeline repo root
 pwsh ./scripts/build.ps1              # build + pack → ./artifacts/Reins.*.nupkg
 pwsh ./scripts/install-local.ps1      # uninstall old global tool, install from ./artifacts
-reins version                  # expect catalog VERSION, then the package (e.g. 0.11.1 (package 0.11.1-local))
+reins version                  # expect catalog VERSION, then the package (e.g. 0.12.0 (package 0.12.0-local))
 ```
 
 Or combined:
@@ -126,7 +126,7 @@ After pulling a new `ai-dev-pipeline` (or bumping `VERSION` / fsproj):
 ```powershell
 cd /path/to/ai-dev-pipeline
 pwsh ./scripts/install-local.ps1   # rebuilds, packs, reinstalls global reins
-reins version               # the first number should match VERSION (e.g. 0.11.1)
+reins version               # the first number should match VERSION (e.g. 0.12.0)
 ```
 
 ### Switching from Agentic.Tool
@@ -227,7 +227,7 @@ Full reference (generated from the CLI help): [docs/reference/cli.md](docs/refer
 | Cut a beta package | bump `VERSION`, then `git tag vX.Y.Z-beta.N` and push the tag ([details](docs/install.md#maintainers-cutting-a-beta-package)) |
 
 Package version comes from the root `VERSION` file (`<VERSION>-local` for local builds; the
-release workflow uses the tag, e.g. `v0.11.1-beta.1` → `0.11.1-beta.1`).
+release workflow uses the tag, e.g. `v0.12.0-beta.1` → `0.12.0-beta.1`).
 Output: `artifacts/Reins.{version}.nupkg`.
 
 ---

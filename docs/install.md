@@ -84,12 +84,12 @@ export AI_PIPELINE_HOME=/path/to/ai-dev-pipeline
 dotnet run --project src/Agentic.Tool/Agentic.Tool.fsproj -- install --target .
 ```
 
-Local builds are versioned `<VERSION>-local` (e.g. `0.11.1-local`); the root `VERSION` file is the
+Local builds are versioned `<VERSION>-local` (e.g. `0.12.0-local`); the root `VERSION` file is the
 single version source for the catalog and the package.
 
 ### Beta packages from GitHub
 
-While the project is in beta, prerelease packages (`0.11.1-beta.1`, …) are published to the
+While the project is in beta, prerelease packages (`0.12.0-beta.1`, …) are published to the
 **GitHub Packages** NuGet feed of the repository owner. Replace `<OWNER>` with the GitHub account or
 organization that hosts the repository, `<GITHUB_USER>` with your GitHub user name and `<TOKEN>` with
 your token.
@@ -117,8 +117,8 @@ Install or update the prerelease tool (again from outside the clone):
 ```bash
 dotnet tool install -g Reins --prerelease                 # latest beta
 dotnet tool update  -g Reins --prerelease                 # move to the newest beta
-dotnet tool install -g Reins --version 0.11.1-beta.1      # one exact version
-reins version                                             # 0.11.1 (package 0.11.1-beta.1)
+dotnet tool install -g Reins --version 0.12.0-beta.1      # one exact version
+reins version                                             # 0.12.0 (package 0.12.0-beta.1)
 ```
 
 To go back to an older version, `dotnet tool update` needs `--allow-downgrade`:
@@ -146,7 +146,7 @@ Then run `reins update` in each installed project: it rewrites the old `.claude/
 recognise both names, so a project that is not updated yet stays protected.
 
 If a local build (`*-local`) is installed, uninstall it first (`dotnet tool uninstall -g Reins`):
-in SemVer `0.11.1-local` sorts above `0.11.1-beta.1`, so `update` would not replace it.
+in SemVer `0.12.0-local` sorts above `0.12.0-beta.1`, so `update` would not replace it.
 
 ---
 
@@ -657,7 +657,7 @@ keeps running; stop it, then start it again. What changes for you:
 | a copy of a catalog skill you edited, or one the tool cannot recognise | **moved, never deleted**, to `.agents/custom/migrated/<name>/` with one summary WARN. Copies equal to a known catalog version are replaced |
 | sessions started before D | still resume; `step next` hands out their gate cards |
 
-Your own `.agents/custom/` content is kept. The catalog `VERSION` is now `0.11.1` (it was `0.10.0` before D and was not bumped when D landed), but the tool does not decide by version: it compares the content of each catalog-named copy with the current source, with recorded earlier versions (`core/migrations/history.yml`) and with the source in the previous `pipeline.home` while that still exists.
+Your own `.agents/custom/` content is kept. The catalog `VERSION` is now `0.12.0` (it was `0.10.0` before D and was not bumped when D landed), but the tool does not decide by version: it compares the content of each catalog-named copy with the current source, with recorded earlier versions (`core/migrations/history.yml`) and with the source in the previous `pipeline.home` while that still exists.
 
 ### Pack lane overlays
 
