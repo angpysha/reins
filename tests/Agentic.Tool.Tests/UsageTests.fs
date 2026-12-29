@@ -363,6 +363,129 @@ let ``what cannot be known says why and is no zero`` () =
         Assert.Equal(Ok Usage.NothingToCollect, Usage.collect ws "s0" (at 2.0))
         Assert.False(File.Exists(Usage.usagePath (Runs.sessionDir ws "s0"))))
 
+/// A card as reins left it before it recorded attempts: `outs` are its dispatches, each but the last one refused.
+let private oldCard (ws: string) (session: string) (key: string) (agent: string) (outs: DateTime list) (closed: DateTime) =
+    let sdir = Runs.sessionDir ws session
+    let n: Runs.NewRun =
+        { Key = key; Session = session; EngineRunId = Some "r1"; StepId = key; TaskId = None; Role = "implement"; Agent = agent; AgentLayer = "core"
+          Isolation = "native-subagent"; Host = "claude"; RetryCap = 2; StaleAfterMin = 30; Tier = Escalation.Strong; Model = None }
+    let run, _ = Runs.newRun outs.Head n
+    Runs.writeRun sdir { run with State = RunState.Closed; Attempt = outs.Length; DispatchedAt = Some(Runs.utcStamp (List.last outs)); ClosedAt = Some(Runs.utcStamp closed) }
+    let event (kind: string) (t: DateTime) = Journal.append (Runs.eventsPath sdir) { At = Runs.utcStamp t; Type = kind; Agent = Some agent; Payload = json [ "key" => key ] }
+    for (i, t) in List.indexed outs do
+        if i > 0 then event "handoff_rejected" t
+        event "run_dispatched" t
+
+let private seenIn (ws: string) (session: string) (chat: string) (t: DateTime) = Assert.True(Result.isOk (RunGuard.writeChatBinding ws session chat t))
+
+let private answeredIn (ws: string) (session: string) (chat: string) (t: DateTime) =
+    let a: RunGuard.Attestation = { RunId = "r1"; Gate = "g"; Verdict = "approve"; At = t.ToString "o"; PromptHash = ""; Chat = Some chat; From = None }
+    Assert.True(Result.isOk (RunGuard.appendAnswer ws session a))
+
+[<Fact>]
+let ``a session from before attempts were recorded is found by the chat in the per-user state and the times in the journal`` () =
+    withHost (fun h ws ->
+        sessionAt ws "s1" (at 0.0)
+        oldCard ws "s1" "plan" "architect" [ at 1.0; at 5.0 ] (at 8.0)
+        // two cards of one agent type at the same time: nobody can tell
+        oldCard ws "s1" "left" "developer" [ at 10.0 ] (at 20.0)
+        oldCard ws "s1" "right" "developer" [ at 10.0 ] (at 20.0)
+        agentLog h chatA "a1" "architect" None [ userText (at 1.1) "Read the brief"; answer "msg_1" (at 2.0) 1 ]
+        agentLog h chatA "a2" "architect" None [ userText (at 5.1) "Read the brief"; answer "msg_2" (at 6.0) 2 ]
+        agentLog h chatA "a3" "developer" None [ userText (at 10.1) "Read the brief"; answer "msg_3" (at 11.0) 4 ]
+        agentLog h chatA "a4" "developer" None [ userText (at 10.2) "Read the brief"; answer "msg_4" (at 11.0) 8 ]
+        lines (h.Chat chatA) [ answer "msg_a" (at 3.0) 16; answer "msg_b" (at 30.0) 32 ]
+        Assert.Equal(Ok Usage.NothingToCollect, Usage.collect ws "s1" (at 2.0))
+        seenIn ws "s1" chatA (at 10.0)
+        let records () = Directory.GetFiles(Path.Combine(Runs.sessionDir ws "s1", "runs"), "run.json", SearchOption.AllDirectories) |> Array.sort |> Array.map File.ReadAllText
+        let before = records ()
+        let d = collect ws "s1"
+        Assert.Equal<string list>([ "by_time"; "by_time" ], links d "plan")
+        Assert.Equal<int64 list>([ 1L; 2L ], outputs d "plan")
+        Assert.Equal<string list>([ "none"; "none" ], links d "left" @ links d "right")
+        Assert.Contains("several cards or agents fit", (attemptsOf d "left").Head.Why.Value)
+        Assert.Equal(16L, main d)
+        let again = collect ws "s1"
+        Assert.Equal((d.Runs, d.Orchestration), (again.Runs, again.Orchestration))
+        Assert.Equal<string array>(before, records ()))
+
+[<Fact>]
+let ``an old agent is found by the folder of its card in the prompt, and a long time in the first line changes nothing`` () =
+    withHost (fun h ws ->
+        sessionAt ws "s1" (at 0.0)
+        let brief key = $"Read and follow the brief at /w/_code_agent/s1/runs/{key}/brief.md."
+        // two at the same time, one refused and sent back to the same agent
+        oldCard ws "s1" "left" "developer" [ at 10.0; at 15.0 ] (at 20.0)
+        oldCard ws "s1" "right" "developer" [ at 10.0 ] (at 20.0)
+        oldCard ws "s1" "review" "team-lead" [ at 21.0 ] (at 25.0)
+        oldCard ws "s1" "docs" "tech-writer" [ at 30.0 ] (at 35.0)
+        seenIn ws "s1" chatA (at 10.0)
+        let stale = (json [ "type" => "attachment"; "timestamp" => iso (at -50.0); "attachment" => json [ "type" => "context" ] ]).ToJsonString()
+        agentLog h chatA "a1" "developer" None
+            [ stale; userText (at 10.1) (brief "left" + " See also _code_agent/s1/runs/right/handoff.json"); answer "msg_1" (at 11.0) 1; queued (at 15.1) ("Refused. " + brief "left"); answer "msg_2" (at 16.0) 2 ]
+        agentLog h chatA "a2" "developer" None [ stale; userText (at 10.1) (brief "right"); answer "msg_3" (at 11.0) 4 ]
+        // it names the card of somebody else, and is found by time
+        agentLog h chatA "a3" "team-lead" None [ stale; userText (at 21.1) "Judge _code_agent/s1/runs/left/handoff.json"; answer "msg_4" (at 22.0) 8 ]
+        agentLog h chatA "a4" "tech-writer" None [ stale; userText (at 30.1) "Write it"; answer "msg_5" (at 31.0) 16 ]
+        let d = collect ws "s1"
+        Assert.Equal<int64 list list>([ [ 1L; 2L ]; [ 4L ]; [ 8L ]; [ 16L ] ], [ "left"; "right"; "review"; "docs" ] |> List.map (outputs d))
+        Assert.Equal<string list>([ "exact"; "exact"; "exact"; "by_time"; "by_time" ], [ "left"; "right"; "review"; "docs" ] |> List.collect (links d))
+        Assert.All(d.Runs |> List.collect (fun r -> r.Attempts), fun a -> Assert.True a.Mark.IsNone)
+        let again = collect ws "s1"
+        Assert.Equal((d.Runs, d.Orchestration), (again.Runs, again.Orchestration)))
+
+[<Fact>]
+let ``an old agent that is told about the card of another one keeps its own, and only a hash of a name is kept`` () =
+    withHost (fun h ws ->
+        sessionAt ws "s1" (at 0.0)
+        for key in [ "left"; "right" ] do oldCard ws "s1" key "developer" [ at 10.0 ] (at 20.0)
+        seenIn ws "s1" chatA (at 10.0)
+        agentLog h chatA "a1" "developer" None
+            [ userText (at 10.1) "Do _code_agent/s1/runs/left/brief.md"; answer "msg_1" (at 11.0) 1
+              queued (at 12.0) "It must fit _code_agent/s1/runs/right/handoff.json and _code_agent/zebra/runs/lamp/x"; answer "msg_2" (at 13.0) 2 ]
+        agentLog h chatA "a2" "developer" None [ userText (at 10.1) "Do _code_agent/s1/runs/right/brief.md"; answer "msg_3" (at 11.0) 4; queued (at 12.0) "See _code_agent/zebra/runs/lamp/x"; answer "msg_4" (at 13.0) 8 ]
+        let d = collect ws "s1"
+        Assert.Equal<int64 list>([ 3L; 12L ], outputs d "left" @ outputs d "right")
+        for text in [ everything ws; everything (Path.Combine(h.Root, "state")) ] do Assert.False(text.Contains "zebra" || text.Contains "lamp"))
+
+[<Fact>]
+let ``a message to a marked agent that names another card does not move its calls`` () =
+    withHost (fun h ws ->
+        sessionAt ws "s1" (at 0.0)
+        card (inChat chatA) ws "s1" "new" "developer" [ { Mark = m1; Out = at 1.0; Done = Some(at 20.0) } ]
+        oldCard ws "s1" "old" "developer" [ at 2.0 ] (at 20.0)
+        seenIn ws "s1" chatA (at 2.0)
+        agentLog h chatA "a1" "developer" None [ userText (at 1.1) (prompt m1); answer "msg_1" (at 3.0) 1; queued (at 4.0) "Read _code_agent/s1/runs/old/brief.md"; answer "msg_2" (at 5.0) 2 ]
+        let d = collect ws "s1"
+        Assert.Equal<int64 list>([ 3L ], outputs d "new")
+        Assert.Equal<string list>([ "none" ], links d "old"))
+
+[<Fact>]
+let ``an old card between two chats of its session has no known chat`` () =
+    withHost (fun h ws ->
+        sessionAt ws "s1" (at 0.0)
+        oldCard ws "s1" "first" "architect" [ at 1.0 ] (at 4.0)
+        oldCard ws "s1" "between" "developer" [ at 10.0 ] (at 14.0)
+        oldCard ws "s1" "last" "tester" [ at 25.0 ] (at 28.0)
+        answeredIn ws "s1" chatA (at 5.0)
+        seenIn ws "s1" chatB (at 20.0)
+        agentLog h chatA "a1" "architect" None [ answer "msg_1" (at 2.0) 1 ]
+        agentLog h chatB "a2" "developer" None [ answer "msg_2" (at 11.0) 2 ]
+        agentLog h chatB "a3" "tester" None [ answer "msg_3" (at 26.0) 4 ]
+        let d = collect ws "s1"
+        Assert.Equal<string list>([ "by_time"; "none"; "by_time" ], [ "first"; "between"; "last" ] |> List.collect (links d))
+        Assert.Contains("chat of the attempt is not known", (attemptsOf d "between").Head.Why.Value))
+
+[<Fact>]
+let ``two old sessions in one chat do not count a call of it twice`` () =
+    withHost (fun h ws ->
+        for (session, from) in [ "s1", 0.0; "s2", 1.0 ] do
+            sessionAt ws session (at from)
+            oldCard ws session "plan" "architect" [ at (from + 2.0) ] (at (from + 10.0))
+            seenIn ws session chatA (at (from + 2.0))
+        lines (h.Chat chatA) [ answer "msg_a" (at 1.5) 1; answer "msg_b" (at 2.5) 2; answer "msg_c" (at 9.0) 4; answer "msg_d" (at 10.5) 8 ]
+        Assert.Equal((5L, 10L), (main (collect ws "s1"), main (collect ws "s2"))))
+
 [<Fact>]
 let ``the calls of an earlier engine run of the session stay in its sum`` () =
     withHost (fun h ws ->

@@ -260,6 +260,8 @@ type private Known =
       Archive: string option
       RunKey: string
       Of: Attempts.Attempt
+      /// What names the attempt in the logs: its mark, or `Attempts.cardName` and its number for one from before there were marks.
+      Name: string option
       /// When its agent had to be ready: `step done`, or the next attempt of the card.
       End: DateTime option }
 
@@ -281,10 +283,33 @@ type private Split =
       /// Started by another agent, whose owner it has.
       Inherited: bool }
 
+/// Cards that messages name by their folder, as the attempt they stand for: the one of the agent's type that was out at the
+/// time. A message that names none such, or several, says nothing. Neither does one that comes while the attempt of the
+/// agent is still out: it may as well name the card of somebody else.
+let private withNames (known: Known list) (l: Log) : Log =
+    if not (l.Marks |> List.exists (snd >> isCardName)) then l
+    else
+        let isOut (at: DateTime) (k: Known) = k.Of.DispatchedAt |> Option.exists (fun d -> d <= at) && not (k.End |> Option.exists (fun e -> e < at))
+        let mine = known |> List.filter (fun k -> k.Of.Mark.IsNone && k.Name.IsSome && k.Of.Agent = l.AgentType)
+        let mutable current: Known option = None
+        let marks =
+            [ for (at, m) in l.Marks do
+                  if not (isCardName m) then yield at, m
+                  elif not (current |> Option.exists (isOut at)) then
+                      let cards = m.Split '+'
+                      match mine |> List.filter (fun k -> isOut at k && Array.contains (Attempts.cardName k.Session k.RunKey) cards) with
+                      | [ k ] ->
+                          current <- Some k
+                          yield at, k.Name.Value
+                      | _ -> () ]
+        let named = marks |> List.filter (snd >> isCardName)
+        let nameAt (t: DateTime) = named |> List.filter (fun (at, _) -> at <= t) |> List.tryLast |> Option.map snd |> Option.defaultValue ""
+        { l with Marks = marks; Rows = l.Rows |> List.map (fun r -> if isCardName r.Mark then { r with Mark = nameAt r.At } else r) }
+
 let private splitAgents (known: Known list) (logs: Log list) : Map<string, Split> =
     let agents = logs |> List.filter isSubagent
     let nameOf (l: Log) = l.Folder + "/" + l.Chat + "/" + l.File
-    let byMark = known |> List.choose (fun k -> k.Of.Mark |> Option.map (fun m -> m, k)) |> List.distinctBy fst |> Map.ofList
+    let byMark = known |> List.choose (fun k -> k.Name |> Option.map (fun m -> m, k)) |> List.distinctBy fst |> Map.ofList
     let allMarks = agents |> List.collect (fun l -> l.Marks |> List.map snd)
     let seen = allMarks |> Set.ofList
     /// Attempts whose mark is nowhere: only the time can tell where they are.
@@ -292,7 +317,7 @@ let private splitAgents (known: Known list) (logs: Log list) : Map<string, Split
         known
         |> List.filter (fun k ->
             k.Of.Agent <> "human" && k.Of.AgentChat.IsNone && k.Of.Way <> HostAdapters.sessionWay && k.Of.Chat |> Option.exists (fun c -> c.Host = Attempts.claude)
-            && not (k.Of.Mark |> Option.exists (fun m -> seen |> Set.exists (fun s -> s = m || s.Split '+' |> Array.contains m))))
+            && not (k.Name |> Option.exists (fun m -> seen |> Set.exists (fun s -> s = m || s.Split '+' |> Array.contains m))))
     let fits (chat: string) (agent: string) (t: DateTime) =
         if agent = "" then []
         else
@@ -383,7 +408,7 @@ module private Why =
     let noChat = "the host chat of the attempt is not known"
     let noLog = "the log of the chat is not there"
     let unclear = "several cards or agents fit, and no mark tells which"
-    let notFound = "no agent of the chat has the mark, and none fits by time"
+    let notFound = "no agent of the chat has the mark or names the card, and none fits by time"
 
 type private Work =
     { Runs: (string option * Runs.Run) list
@@ -399,6 +424,7 @@ let private documentOf (w: Work) (problems: ResizeArray<string>) (now: DateTime)
     // the session of a card, with the agents it started (spec 023): all of it is one attempt
     let cardChats = w.Known |> List.choose (fun k -> if k.Of.Host = Attempts.claude then k.Of.AgentChat else None) |> Set.ofList
     let cardLogs, claudeLogs = w.Logs |> List.filter (fun l -> l.Host = Attempts.claude) |> List.partition (fun l -> cardChats.Contains l.Chat)
+    let claudeLogs = claudeLogs |> List.map (withNames w.Known)
     let copilotLogs = w.Logs |> List.filter (fun l -> l.Host = Attempts.copilot)
     let splits = splitAgents w.Known claudeLogs
     let cannotTell = unclear splits
@@ -498,7 +524,7 @@ let private documentOf (w: Work) (problems: ResizeArray<string>) (now: DateTime)
             | Some k ->
                 let rows (link: Link) = match mine.TryGetValue((k, link)) with | true, l -> List.ofSeq l | _ -> []
                 match a.Chat with
-                | _ when a.Mark |> Option.exists marksSeen.Contains -> result Exact None Attempts.claude (rows Exact)
+                | _ when k.Name |> Option.exists marksSeen.Contains -> result Exact None Attempts.claude (rows Exact)
                 | None -> none Why.noChat
                 | Some c when c.Host <> Attempts.claude -> none Why.host
                 | Some _ when List.contains k cannotTell -> none Why.unclear
@@ -647,25 +673,70 @@ let private runsOf (sessionDir: string) : (string option * Runs.Run) list =
         let inArchive = string (Path.GetFileName(string (Path.GetDirectoryName folder))) = "runs.archive"
         (if inArchive then Some(string (Path.GetFileName folder)) else None), run)
 
+/// The chats of a session that its per-user state names.
+let private chatsSeen (project: string) (session: string) : (DateTime * string) list =
+    RunGuard.chatsSeen project session |> List.filter (fun (_, c) -> Attempts.isChatId c)
+
+/// The attempts of a card on Claude Code from before `step next` recorded them. When each went out and came back stands in
+/// the journal of the session; the last one is in the run record too. The chat is the one the per-user state names. With
+/// several it is the one named both before and after the time, else it is not known. There is no mark: an agent is found by
+/// the folder of the card in its prompt, else by time.
+let private recovered (seen: (DateTime * string) list) (events: Lazy<Journal.JournalEvent list>) (run: Runs.Run) : Attempts.Attempt list =
+    let opened = RunGuard.parseTime run.OpenedAt
+    let closed = run.ClosedAt |> Option.bind RunGuard.parseTime
+    let dispatched = run.DispatchedAt |> Option.bind RunGuard.parseTime
+    if run.Host <> Attempts.claude || seen.IsEmpty then []
+    else
+        let chatAt (t: DateTime) : Attempts.Chat option =
+            let before = seen |> List.filter (fun (at, _) -> at <= t) |> List.tryLast |> Option.map snd
+            let after = seen |> List.tryFind (fun (at, _) -> at >= t) |> Option.map snd
+            match before, after with
+            | Some a, Some b when a <> b -> None
+            | _ -> Option.orElse after before |> Option.map (fun id -> { Attempts.Host = Attempts.claude; Attempts.Id = id })
+        let timesOf (kind: string) =
+            [ for e in events.Value do
+                  if e.Type = kind && (match e.Payload["key"] with :? JsonValue as v -> (match v.TryGetValue<string>() with | true, k -> k = run.Key | _ -> false) | _ -> false) then
+                      match RunGuard.parseTime e.At with
+                      // the key can stand for a card of an earlier engine run too
+                      | Some t when opened |> Option.forall (fun o -> o <= t) && closed |> Option.forall (fun c -> t <= c) -> yield t
+                      | _ -> () ]
+            |> List.sort
+        let out = (timesOf "run_dispatched" @ Option.toList dispatched) |> List.distinct |> List.sort
+        let refused = timesOf "handoff_rejected"
+        out
+        |> List.mapi (fun i t ->
+            let back =
+                match List.tryItem (i + 1) out with
+                | None -> closed
+                | Some next -> refused |> List.filter (fun r -> r >= t && r <= next) |> List.tryLast
+            { N = i + 1; Attempt = i + 1; Mark = None; Agent = run.Agent; Host = run.Host; Chat = chatAt t; AgentChat = None
+              Way = HostAdapters.subagentWay; Folder = None; DispatchedAt = Some t; StartAgainAt = None; ResumedAt = None
+              DoneAt = back; DoneChat = back |> Option.bind chatAt })
+
 let private knownOf (project: string) (session: string) (runs: (string option * Runs.Run) list) : Known list =
     // the run record gets the session of a card on Claude Code only when the card is done
     let withChat (a: Attempts.Attempt) =
         match a.AgentChat, a.Mark with
         | None, Some mark when a.Way = HostAdapters.sessionWay -> { a with AgentChat = StepSessions.bindingOf project session mark |> Option.map (fun b -> b.Chat) }
         | _ -> a
+    let seen = lazy (chatsSeen project session)
+    let events = lazy (try fst (Journal.readAll (Runs.eventsPath (Runs.sessionDir project session))) with _ -> [])
     [ for (archive, run) in runs do
-          let attempts = Attempts.ofRun run |> List.map withChat
+          let attempts, nameOf =
+              match Attempts.ofRun run with
+              | [] -> recovered seen.Value events run, (fun (a: Attempts.Attempt) -> if a.Agent = "human" then None else Some $"{Attempts.cardName session run.Key}#{a.N}")
+              | recorded -> List.map withChat recorded, (fun a -> a.Mark)
           for (i, a) in List.indexed attempts do
               let next = attempts |> List.tryItem (i + 1) |> Option.bind (fun n -> n.DispatchedAt)
-              yield { Session = session; Archive = archive; RunKey = run.Key; Of = a; End = a.DoneAt |> Option.orElse next } ]
+              yield { Session = session; Archive = archive; RunKey = run.Key; Of = a; Name = nameOf a; End = a.DoneAt |> Option.orElse next } ]
 
 let private cardsOf (known: Known list) : string list = known |> List.map (fun k -> identity k.RunKey k.Of.Mark k.Of.N k.Of.DispatchedAt) |> List.distinct
 
 /// The state is of the session with these attempts, not of one that had the same name before.
 let private isOf (known: Known list) (s: State) : bool = s.Cards.IsEmpty || (let cards = Set.ofList (cardsOf known) in s.Cards |> List.exists cards.Contains)
 
-/// Attempts of the other sessions of the workspace that ran in one of `chats`. Most run records name none of them, and are
-/// not parsed.
+/// Attempts of the other sessions of the workspace that ran in one of `chats`. Most sessions name none of them, and their run
+/// records are not parsed.
 let private knownElsewhere (project: string) (session: string) (chats: Attempts.Chat list) : Known list =
     let ids = chats |> List.map (fun c -> c.Id) |> List.distinct
     let folders (dir: string) = try Directory.GetDirectories dir |> Array.toList with _ -> []
@@ -674,7 +745,8 @@ let private knownElsewhere (project: string) (session: string) (chats: Attempts.
           if name <> session then
               let files = [ for runs in Path.Combine(sdir, "runs") :: folders (Path.Combine(sdir, "runs.archive")) do for d in folders runs -> Path.Combine(d, "run.json") ]
               let named = files |> List.exists (fun f -> try File.Exists f && (let t = Registry.readShared f in ids |> List.exists t.Contains) with _ -> false)
-              if named then yield! knownOf project name (runsOf sdir) ]
+              // the record of an older run names no chat, the per-user state does
+              if named || chatsSeen project name |> List.exists (fun (_, c) -> List.contains c ids) then yield! knownOf project name (runsOf sdir) ]
 
 /// Since when the main chat may be at work for the session: when `state.json` says it was made, but not before its folder
 /// was and not after its first card. An agent writes `state.json`, so the time alone is not enough. It often holds a day
@@ -741,7 +813,7 @@ let private sharing (late: unit -> bool) (project: string) (session: string) (lo
 
 type Outcome =
     | Written of Document
-    /// No attempt of the session names a chat: it is from before usage was collected.
+    /// No attempt is recorded, and none can be recovered: the session is from before usage was collected.
     | NothingToCollect
 
 let lockWaitMs = 5000
@@ -811,7 +883,7 @@ let collectWith (late: unit -> bool) (waitMs: int) (project: string) (session: s
     | None -> Error "the session name is refused"
     | Some state ->
     let runs = runsOf sessionDir
-    if runs |> List.forall (fun (_, r) -> (Attempts.ofRun r).IsEmpty) then Ok NothingToCollect
+    if (knownOf project session runs).IsEmpty then Ok NothingToCollect
     else
         let prices, noPrices =
             match Pricing.shipped () with

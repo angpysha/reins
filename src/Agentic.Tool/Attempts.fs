@@ -66,6 +66,19 @@ let private markInText = Regex(@"\[reins:([2-9a-hjkmnp-z]{10})\]", RegexOptions.
 /// The marks in a text, each once.
 let marksIn (text: string) : string list = [ for m in markInText.Matches text -> m.Groups[1].Value ] |> List.distinct
 
+let private cardInText = Regex(@"_code_agent[\\/]+([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})[\\/]+runs[\\/]+([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})[\\/]+(brief\.md\b)?", RegexOptions.Compiled)
+
+/// A card as it is kept from a log: a hash, since what stands in a path there can be any words. With a `/`, which no mark has.
+let cardName (session: string) (key: string) : string =
+    "/" + Convert.ToHexString(SHA256.HashData(Text.Encoding.UTF8.GetBytes(session + "/" + key))).ToLowerInvariant().Substring(0, 32)
+
+/// The cards whose folder a text names (`cardName`), each once: with a brief only the ones whose brief it is. Before
+/// there were marks this was all a prompt said about its card. The text can also name the card of somebody else.
+let cardsIn (text: string) : string list =
+    let all = [ for m in cardInText.Matches text -> cardName m.Groups[1].Value m.Groups[2].Value, m.Groups[3].Success ]
+    let briefs = all |> List.filter snd
+    (if briefs.IsEmpty then all else briefs) |> List.map fst |> List.distinct |> List.truncate 8
+
 // ---------------------------------------------------------------------------
 // Chat
 // ---------------------------------------------------------------------------

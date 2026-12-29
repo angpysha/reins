@@ -919,6 +919,21 @@ let private lastBinding (root: string) (session: string) (field: string) : strin
 let lastChat (root: string) (session: string) : string option = lastBinding root session "chat"
 let lastEntry (root: string) (session: string) : string option = lastBinding root session "entry"
 
+/// The chats of a session in its per-user state, with the time each was seen: the binding and the answers of the human,
+/// oldest first. A run record from before 020 FR-026 names no chat; this tells where its cards went out.
+let chatsSeen (root: string) (session: string) : (DateTime * string) list =
+    let read (file: string) = try (match JsonNode.Parse(File.ReadAllText file) with :? JsonObject as o -> Some o | _ -> None) with _ -> None
+    let seen (chat: string option) (at: string option) = Option.map2 (fun a c -> a, c) (at |> Option.bind parseTime) chat |> Option.toList
+    match chatPath root session with
+    | None -> []
+    | Some binding ->
+        let answers = try Directory.GetFiles(string (Path.GetDirectoryName binding), "*.answers.json") |> Array.toList with _ -> []
+        [ match (if File.Exists binding then read binding else None) with
+          | Some o -> yield! seen (str o "chat") (str o "at")
+          | None -> ()
+          for a in answers |> List.choose read |> List.collect answersOfJson do yield! seen a.Chat (Some a.At) ]
+        |> List.sort
+
 /// The chat bound to a session: written within `seconds` before `now`.
 let chatBindingWithin (seconds: float) (root: string) (session: string) (now: DateTime) : string option =
     try

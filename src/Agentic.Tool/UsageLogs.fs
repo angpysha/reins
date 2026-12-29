@@ -41,7 +41,8 @@ type Row =
       Modifiers: Pricing.Modifier list
       /// Copilot: 1e9 = one AI credit.
       NanoCredits: int64 option
-      /// The mark the agent worked under: empty before the first one, `a+b` when one message held two.
+      /// The mark the agent worked under: empty before the first one, `a+b` when one message held two. Without marks the
+      /// cards its messages name (`isCardName`).
       Mark: string }
 
 /// One log file, how far it is read, and what was in it.
@@ -62,7 +63,8 @@ type Log =
       Parent: string option
       /// Started by another agent, whether or not the log says by which one.
       Nested: bool
-      /// Time of the first record.
+      /// Time of the first message, else of the first record. Claude Code puts records before the message that can be hours
+      /// older than the agent.
       First: DateTime option
       /// A Copilot chat that started subagents: their calls cannot be told from its own.
       HasSubagents: bool
@@ -296,10 +298,17 @@ let private messageText (line: JsonElement) : string option =
         | _ -> None
     | _ -> None
 
-let private marksOf (line: JsonElement) : string =
-    match messageText line |> Option.map Attempts.marksIn with
-    | Some(_ :: _ as marks) -> String.Join('+', List.sort marks)
-    | _ -> ""
+/// Cards that a message names by their folder stand for a mark (`Attempts.cardsIn`). A mark has none of this letter.
+let isCardName (mark: string) : bool = mark.Contains '/'
+
+/// `cards`: no mark was given yet, so the folder of a card counts too.
+let private marksOf (cards: bool) (line: JsonElement) : string =
+    match messageText line with
+    | None -> ""
+    | Some text ->
+        match Attempts.marksIn text with
+        | [] when cards -> String.Join('+', Attempts.cardsIn text |> List.sort)
+        | marks -> String.Join('+', List.sort marks)
 
 /// Does Copilot say at least how many tokens went in and came out?
 let private isTold (u: JsonElement) : bool = (int64Of "inputTokens" u).IsSome && (int64Of "outputTokens" u).IsSome
@@ -407,6 +416,8 @@ let private bytesOf (s: string) = Encoding.UTF8.GetBytes s
 let private assistantBytes = bytesOf "\"assistant\""
 let private usageBytes = bytesOf "\"usage\""
 let private markBytes = bytesOf Attempts.markPrefix
+let private cardBytes = bytesOf "_code_agent"
+let private userBytes = bytesOf "\"user\""
 let private recordBytes = bytesOf "\"session.usage_record\""
 let private shutdownBytes = bytesOf "\"session.shutdown\""
 let private subagentBytes = bytesOf "\"subagent.started\""
@@ -457,6 +468,7 @@ let readOn (path: string) (found: Log) (before: Log option) (late: unit -> bool)
     let marks = ResizeArray(if goesOn then old.Marks else [])
     let mutable mark = if marks.Count = 0 then "" else snd marks[marks.Count - 1]
     let mutable first = if goesOn then old.First else None
+    let mutable begun = first.IsSome
     let mutable damaged = if goesOn then old.Damaged else 0
     let mutable unreadable = if goesOn then old.Unreadable else 0
     let mutable unreadableTotals = 0
@@ -470,13 +482,20 @@ let readOn (path: string) (found: Log) (before: Log option) (late: unit -> bool)
     let has (line: ReadOnlyMemory<byte>) (what: byte[]) = line.Span.IndexOf(ReadOnlySpan what) >= 0
     let onLine (line: ReadOnlyMemory<byte>) =
         if first.IsNone && not line.IsEmpty then parse line false (fun e -> first <- time e)
+        if agent && not begun && has line userBytes then
+            parse line false (fun e ->
+                match (if str "type" e = Some "user" then time e else None) with
+                | Some t ->
+                    first <- Some t
+                    begun <- true
+                | None -> ())
         if found.Host = Attempts.claude then
             if has line assistantBytes && has line usageBytes then
                 // a side chain in the main file (an older version) is a subagent, which cannot be told apart there
                 parse line true (fun e -> if agent || not (isTrue "isSidechain" e) then (match claudeRows e mark with Some rows -> put true rows | None -> unreadable <- unreadable + 1))
-            elif agent && has line markBytes then
-                parse line true (fun e ->
-                    match marksOf e with
+            elif agent && (has line markBytes || has line cardBytes) then
+                parse line (has line markBytes) (fun e ->
+                    match marksOf (mark = "" || isCardName mark) e with
                     | "" -> ()
                     | m ->
                         mark <- m
