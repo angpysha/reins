@@ -1081,7 +1081,8 @@ let collectQuietly (project: string) (session: string) : unit =
     try
         let clock = Diagnostics.Stopwatch.StartNew()
         let work =
-            Threading.Tasks.Task.Run(fun () ->
+            // not of the pool: a busy one would not begin in time
+            Piped.onThread (fun () ->
                 try collectWith (fun () -> clock.ElapsedMilliseconds > int64 quietBudgetMs) 0 project session DateTime.UtcNow |> ignore
                 with _ -> ())
         // A disk that hangs is left behind: both files are written by a rename, so neither is ever half done.

@@ -70,7 +70,7 @@ let private shutdown (t: DateTime) (out: int) =
     let metrics = json [ "requests" => json [ "count" => 3; "cost" => 1 ]; "usage" => json [ "inputTokens" => 100; "cacheReadTokens" => 60; "cacheWriteTokens" => 0; "outputTokens" => out; "reasoningTokens" => 0 ] ]
     (json [ "type" => "session.shutdown"; "timestamp" => iso t; "data" => json [ "modelMetrics" => json [ "gpt-6-luna" => metrics ] ] ]).ToJsonString()
 
-type private Host =
+type Host =
     { Root: string
       Claude: string
       Copilot: string }
@@ -93,7 +93,7 @@ let private agentLog (h: Host) (chat: string) (id: string) (kind: string) (paren
     lines (h.Agent(chat, id)) xs
     writeMeta h chat id kind parent "a task"
 
-let private withHost (f: Host -> string -> unit) =
+let withHost (f: Host -> string -> unit) =
     withRoot (fun root ->
         let h = { Root = root; Claude = Path.Combine(root, "claude", "projects"); Copilot = Path.Combine(root, "copilot", "session-state") }
         let ws = Path.Combine(root, "ws")
@@ -153,7 +153,7 @@ let private m1, m2, m3, m4, m5 = "aaaaaaaaa2", "bbbbbbbbb3", "ccccccccc4", "dddd
 /// Two parallel cards in one chat. `plan` was refused and sent on to the agent that was still running; it started an agent of
 /// its own. Somebody started a developer outside reins, a second session works in the same chat, and the chat goes on after
 /// both. Every output is another power of two, so a sum says which calls are in it.
-let private busy (h: Host) (ws: string) =
+let busy (h: Host) (ws: string) =
     sessionAt ws "s1" (at 0.0)
     sessionAt ws "s2" (at 0.0)
     card (inChat chatA) ws "s1" "plan" "developer" [ { Mark = m1; Out = at 2.0; Done = Some(at 10.0) }; { Mark = m2; Out = at 11.0; Done = Some(at 20.0) } ]

@@ -10,7 +10,7 @@ open Xunit
 open Agentic.Tool
 
 /// `f` while more work waits for the pool than it gets threads for in a long time.
-let private whileBusy (f: unit -> unit) =
+let whileBusy (f: unit -> 'a) : 'a =
     let mutable workers, io = 0, 0
     ThreadPool.GetMinThreads(&workers, &io)
     use go = new ManualResetEvent(false)

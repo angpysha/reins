@@ -66,6 +66,7 @@
     <Compile Include="UnreadTests.fs" />
     <Compile Include="AnswerRecordTests.fs" />
     <Compile Include="UsageTests.fs" />
+    <Compile Include="UsageBusyTests.fs" />
     <Compile Include="WorktreeTests.fs" />
     <Compile Include="DashboardTests.fs" />
     <Compile Include="ChatTranscriptsTests.fs" />

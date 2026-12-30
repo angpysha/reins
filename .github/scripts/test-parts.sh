@@ -37,8 +37,10 @@ named_parts() {
         "RepoReviewTests CommittedOtherwiseTests UnreadTests ReviewMarksTests KeysTests ReviewTriageTests SemanticTests
          ReposTests"
       )
-      # on a slow macOS machine the last part ran into the time limit
+      # a slow macOS machine takes twice the time, and parts ran into the limit: SignedAnswerTests and WayBackTests go to
+      # the last part there, and two of its heaviest classes are a part of their own
       if [ "$1" = macos-latest ]; then
+        NAMED[1]="ReviewPushTests ReviewFixTests ReviewGitTests RoutingTests ReviewStoreTests"
         NAMED+=("PaceTests ReviewPartsTests")
       fi ;;
     *)
