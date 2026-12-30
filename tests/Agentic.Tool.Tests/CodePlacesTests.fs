@@ -376,5 +376,7 @@ let ``a long command with many quotes is read in time that grows with it`` () =
         for text in [ "'a'"; "'a b"; "a'"; "`x'y"; "aaaa" ] do
             measure text 100 |> ignore
             // 25 and 100 KB: four times the text, not sixteen times the time; what is quick is not compared
-            let short, long = measure text (25_000 / text.Length), measure text (100_000 / text.Length)
+            // The best of three: a machine that stands still for a second makes no command slow, and what grows too fast does so each time
+            let best (size: int) = List.min [ for _ in 1..3 -> measure text (size / text.Length) ]
+            let short, long = best 25_000, best 100_000
             Assert.True(long < 1.0 || long < 10.0 * short, $"{text}: {short:F2} s, {long:F2} s"))
