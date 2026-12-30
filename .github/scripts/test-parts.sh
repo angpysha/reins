@@ -36,7 +36,11 @@ named_parts() {
          ReviewPackageTests"
         "RepoReviewTests CommittedOtherwiseTests UnreadTests ReviewMarksTests KeysTests ReviewTriageTests SemanticTests
          ReposTests"
-      ) ;;
+      )
+      # on a slow macOS machine the last part ran into the time limit
+      if [ "$1" = macos-latest ]; then
+        NAMED+=("PaceTests ReviewPartsTests")
+      fi ;;
     *)
       echo "test-parts: unknown OS '$1'" >&2
       exit 2 ;;
